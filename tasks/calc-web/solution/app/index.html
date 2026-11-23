@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scientific Calculator</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="calc" aria-label="Scientific calculator">
+  <div class="screen">
+    <span class="mode" data-testid="mode">DEG</span>
+    <output class="display" data-testid="display" aria-live="polite">0</output>
+  </div>
+  <div class="keys">
+    <button data-key="mode" class="fn">DEG/RAD</button>
+    <button data-key="clear" class="danger">AC</button>
+    <button data-key="back" class="fn">&#9003;</button>
+    <button data-key="(" class="fn">(</button>
+    <button data-key=")" class="fn">)</button>
+
+    <button data-key="sin" class="fn">sin</button>
+    <button data-key="cos" class="fn">cos</button>
+    <button data-key="tan" class="fn">tan</button>
+    <button data-key="pow" class="fn">x<sup>y</sup></button>
+    <button data-key="/" class="op">&divide;</button>
+
+    <button data-key="log" class="fn">log</button>
+    <button data-key="7">7</button>
+    <button data-key="8">8</button>
+    <button data-key="9">9</button>
+    <button data-key="*" class="op">&times;</button>
+
+    <button data-key="ln" class="fn">ln</button>
+    <button data-key="4">4</button>
+    <button data-key="5">5</button>
+    <button data-key="6">6</button>
+    <button data-key="-" class="op">&minus;</button>
+
+    <button data-key="sqrt" class="fn">&radic;</button>
+    <button data-key="1">1</button>
+    <button data-key="2">2</button>
+    <button data-key="3">3</button>
+    <button data-key="+" class="op">+</button>
+
+    <button data-key="fact" class="fn">n!</button>
+    <button data-key="pi" class="fn">&pi;</button>
+    <button data-key="0">0</button>
+    <button data-key=".">.</button>
+    <button data-key="=" class="eq">=</button>
+    <button data-key="e" class="fn">e</button>
+  </div>
+</main>
+<script src="calc.js"></script>
+</body>
+</html>

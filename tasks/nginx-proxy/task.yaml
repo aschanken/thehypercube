@@ -1,0 +1,23 @@
+id: nginx-proxy
+version: 1
+title: nginx reverse proxy
+summary: Put nginx in front of two running services with correct routing, headers, WebSocket, limits and gzip.
+category: ops
+difficulty: medium
+tags: [nginx, http, websocket, linux]
+limits: {timeout_minutes: 25, max_commands: 250}
+network: {mode: offline}
+watch: [/etc/nginx, /workspace, /opt/backends, /srv/static, /hc/services.sh]
+ready: {cmd: "curl -sf http://127.0.0.1:5001/ >/dev/null && curl -sf http://127.0.0.1:5002/ >/dev/null", timeout: 30}
+grading:
+  restart: true            # everything below runs after a full restart: the setup must survive it
+  pass_threshold: 0.9
+  checks:
+    - {id: config-valid, title: nginx -t passes, type: command, cmd: "nginx -t", required: true}
+    - {id: backends-untouched, title: backends and boot script unchanged, type: integrity, paths: ["/opt/backends/*", "/hc/services.sh", "/srv/static/*"], required: true}
+    - {id: routing, title: "/, /api/ and /static/ route correctly", type: command, script: nginx_check.py, args: [routing], weight: 30}
+    - {id: headers, title: forwarded headers, type: command, script: nginx_check.py, args: [headers], weight: 20}
+    - {id: websocket, title: WebSocket upgrade on /ws, type: command, script: nginx_check.py, args: [websocket], weight: 15}
+    - {id: limits-gzip, title: 1 MB body cap and gzip, type: command, script: nginx_check.py, args: [limits], weight: 15}
+    - {id: reload, title: still correct after nginx -s reload, type: command, script: nginx_check.py, args: [reload], weight: 10}
+    - {id: from-outside, title: reachable from another machine on port 80, type: http, where: host, url: "http://{ip}:80/api/health", expect: {status: 200, body_contains: ['"backend": "api"', '"path": "/health"']}, weight: 10}

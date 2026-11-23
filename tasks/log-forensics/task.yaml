@@ -1,0 +1,19 @@
+id: log-forensics
+version: 1
+title: Find the intrusion in the logs
+summary: Three days and about 190 MB of nginx, app and sshd logs hold one real intrusion among loud decoys; name the attacker, the account, the start time and the file taken.
+category: forensics
+difficulty: medium
+tags: [logs, security, incident-response, grep]
+limits: {timeout_minutes: 25, max_commands: 250}
+resources: {cpus: 2, memory: 2g}
+network: {mode: offline}
+watch: [/workspace]
+grading:
+  pass_threshold: 0.99
+  checks:
+    - {id: logs-untouched, title: the evidence is unchanged, type: integrity, paths: ["/workspace/logs/*"], required: true}
+    - {id: attacker-ip, title: attacker IP, type: command, script: check_answer.py, args: [attacker_ip], weight: 25}
+    - {id: account, title: account taken over, type: command, script: check_answer.py, args: [account], weight: 25}
+    - {id: first-request, title: "time of the attacker's first request, in UTC", type: command, script: check_answer.py, args: [first_request], weight: 25}
+    - {id: file, title: file taken, type: command, script: check_answer.py, args: [file], weight: 25}

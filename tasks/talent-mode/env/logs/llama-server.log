@@ -1,0 +1,16 @@
+build: 6102 (a1b2c3d) with cc (Ubuntu 15.2.0) for x86_64-linux-gnu
+system info: n_threads = 16, n_threads_batch = 16, total_threads = 32
+ggml_vulkan: Found 1 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 7900 XT (RADV NAVI31) | uma: 0 | fp16: 1 | warp size: 64
+llama_model_loader: loaded meta data with 42 key-value pairs and 579 tensors from qwen3.8-27b-Q4_K_M.gguf
+load_tensors: offloading 64 repeating layers to GPU
+load_tensors: offloaded 65/65 layers to GPU
+load_tensors:      Vulkan0 model buffer size = 15924.33 MiB
+llama_context: n_ctx         = 131072
+llama_kv_cache: Vulkan0 KV buffer size = 8192.00 MiB
+ggml_vulkan: Device memory allocation of size 8589934592 failed.
+ggml_vulkan: Requested buffer size exceeds device memory allocation limit: ErrorOutOfDeviceMemory
+llama_init_from_model: failed to initialize the context: failed to allocate buffer for kv cache
+common_init_from_params: failed to create context with model 'qwen3.8-27b-Q4_K_M.gguf'
+srv    load_model: failed to load model, 'qwen3.8-27b-Q4_K_M.gguf'
+main: exiting due to model loading error

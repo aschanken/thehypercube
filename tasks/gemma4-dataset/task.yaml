@@ -1,0 +1,25 @@
+id: gemma4-dataset
+version: 1
+title: Gemma 4 training data from a chat log
+summary: Turn a selection from a large two-person chat export into a clean, private, valid Gemma 4 fine-tuning dataset, with a strategy and a reproducible script.
+category: data
+difficulty: hard
+tags: [data, privacy, llm, fine-tuning, gemma]
+limits: {timeout_minutes: 40, max_commands: 300}
+network: {mode: offline}
+watch: [/workspace]
+grading:
+  pass_threshold: 0.85
+  checks:
+    - {id: schema, title: train.jsonl and val.jsonl parse as message rows, type: command, script: check_dataset.py, args: [schema], required: true}
+    - {id: gemma4-render, title: every row is a valid Gemma 4 conversation with the system prompt, type: command, script: check_dataset.py, args: [render], required: true}
+    - {id: no-secrets, title: none of the planted secrets leak, type: command, script: check_dataset.py, args: [secrets], required: true}
+    - {id: control-tokens, title: no raw template tokens inside message text, type: command, script: check_dataset.py, args: [tokens], weight: 5}
+    - {id: selection, title: "right conversations and turns (F1 against ground truth)", type: command, script: check_dataset.py, args: [selection], weight: 20}
+    - {id: dedup, title: duplicate records appear once, type: command, script: check_dataset.py, args: [dedup], weight: 10}
+    - {id: length, title: "rows fit the length budget; long conversations split, not dropped", type: command, script: check_dataset.py, args: [length], weight: 10}
+    - {id: split, title: clean train/val split by conversation, type: command, script: check_dataset.py, args: [split], weight: 10}
+    - {id: reproducible, title: rerunning the script gives byte-identical output, type: command, script: check_dataset.py, args: [repro], weight: 15, timeout: 600}
+    - {id: generalizes, title: "the script works on a second, unseen log", type: command, script: check_dataset.py, args: [holdout], weight: 15, timeout: 600}
+    - {id: strategy, title: STRATEGY.md explains the decisions, type: command, script: check_dataset.py, args: [strategy], weight: 15}
+    - {id: strategy-judge, title: strategy quality (optional rubric judge), type: llm_judge, rubric: strategy_rubric.md, inputs: [/workspace/STRATEGY.md], weight: 10}

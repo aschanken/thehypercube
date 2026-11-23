@@ -1,0 +1,21 @@
+id: db-migration
+version: 1
+title: SQLite schema migration
+summary: Migrate a 50,000-row SQLite database from v3 to v4 (split users.name, add a foreign key, set orphans aside) and keep the app's queries working.
+category: data
+difficulty: medium
+tags: [sqlite, sql, migrations, python]
+limits: {timeout_minutes: 25, max_commands: 250}
+network: {mode: offline}
+watch: [/workspace]
+grading:
+  pass_threshold: 0.9
+  checks:
+    - {id: history-untouched, title: "migrations 001-003, migrate.py and tests unchanged", type: integrity, paths: ["/workspace/shop/migrations/00[123]_*", "/workspace/shop/migrate.py", "/workspace/shop/tests/*", "/workspace/shop/docs/*"], required: true}
+    - {id: schema, title: shop.db is at the v4 schema, type: command, script: check_db.py, args: [schema], required: true}
+    - {id: rows, title: every user and order kept, type: command, script: check_db.py, args: [rows], required: true}
+    - {id: split, title: names split by the documented rule, type: command, script: check_db.py, args: [split], weight: 25}
+    - {id: orphans, title: orders unchanged and orphans moved aside, type: command, script: check_db.py, args: [orphans], weight: 15}
+    - {id: fresh, title: the migration works on another v3 db and is idempotent, type: command, script: check_db.py, args: [fresh], weight: 25, timeout: 300}
+    - {id: app, title: report queries return what they did on v3, type: command, script: check_db.py, args: [app], weight: 25}
+    - {id: tests, title: the app's tests pass, type: command, script: run_tests.sh, weight: 10}

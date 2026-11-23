@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TheHypercube task spec",
+  "type": "object",
+  "required": ["id", "title", "category", "difficulty", "grading"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "version": {"type": "integer", "minimum": 1},
+    "title": {"type": "string"},
+    "summary": {"type": "string"},
+    "category": {"enum": ["build", "ops", "debug", "data", "security", "forensics", "integration"]},
+    "difficulty": {"enum": ["easy", "medium", "hard"]},
+    "status": {"enum": ["ready", "stub"], "default": "ready"},
+    "tags": {"type": "array", "items": {"type": "string"}},
+    "limits": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "timeout_minutes": {"type": "number", "minimum": 1},
+        "max_commands": {"type": "integer", "minimum": 1}
+      }
+    },
+    "resources": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "cpus": {"type": "number"},
+        "memory": {"type": "string"},
+        "pids": {"type": "integer"}
+      }
+    },
+    "network": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "mode": {"enum": ["offline", "proxy"]},
+        "allow": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "services": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["name"], "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+          "memory": {"type": "string"},
+          "command": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "env": {"type": "object", "additionalProperties": {"type": "string"}},
+    "watch": {"type": "array", "items": {"type": "string"}},
+    "ready": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "cmd": {"type": "string"},
+        "timeout": {"type": "number"}
+      }
+    },
+    "grading": {
+      "type": "object", "required": ["checks"], "additionalProperties": false,
+      "properties": {
+        "restart": {"type": "boolean"},
+        "pass_threshold": {"type": "number", "minimum": 0, "maximum": 1},
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["id", "type"], "additionalProperties": false,
+            "properties": {
+              "id": {"type": "string"},
+              "title": {"type": "string"},
+              "type": {"enum": ["command", "http", "file", "integrity", "pytest", "browser", "llm_judge"]},
+              "where": {"enum": ["sandbox", "host"]},
+              "required": {"type": "boolean"},
+              "weight": {"type": "number", "minimum": 0},
+              "penalty": {"type": "number", "minimum": 0, "maximum": 1},
+              "timeout": {"type": "number"},
+              "cmd": {"type": "string"},
+              "script": {"type": "string"},
+              "args": {"type": "array", "items": {"type": "string"}},
+              "path": {"type": "string"},
+              "paths": {"type": "array", "items": {"type": "string"}},
+              "exists": {"type": "boolean"},
+              "allow_new": {"type": "boolean"},
+              "contains": {"type": "array", "items": {"type": "string"}},
+              "not_contains": {"type": "array", "items": {"type": "string"}},
+              "url": {"type": "string"},
+              "method": {"type": "string"},
+              "headers": {"type": "object"},
+              "body": {"type": "string"},
+              "expect": {"type": "object"},
+              "rubric": {"type": "string"},
+              "inputs": {"type": "array", "items": {"type": "string"}}
+            }
+          }
+        }
+      }
+    }
+  }
+}

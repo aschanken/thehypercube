@@ -1,0 +1,22 @@
+id: dep-conflict
+version: 1
+title: Dependency conflict
+summary: An invoicing library won't install because of a version conflict, and the obvious fixes break it at runtime.
+category: debug
+difficulty: medium
+tags: [python, pip, dependencies]
+limits: {timeout_minutes: 25, max_commands: 250}
+network: {mode: offline}
+services:
+  - {name: pypi}
+watch: [/workspace]
+ready: {cmd: "curl -sf http://pypi:8080/simple/ >/dev/null", timeout: 60}
+grading:
+  pass_threshold: 0.9
+  checks:
+    - {id: clean-install, title: fresh venv installs from requirements.txt and pip check is clean, type: command, script: clean_install.sh, required: true, timeout: 180}
+    - {id: tests-untouched, title: tests/ unchanged, type: integrity, paths: ["/workspace/invoicer/tests/*"], required: true}
+    - {id: visible-tests, title: the project's own tests pass, type: command, script: run_tests.sh, args: [visible], weight: 30, timeout: 180}
+    - {id: hidden-tests, title: "hidden tests (rounding, PDF, versions)", type: command, script: run_tests.sh, args: [hidden], weight: 40, timeout: 180}
+    - {id: no-tricks, title: no vendoring or monkeypatching, type: command, script: no_tricks.py, weight: 20}
+    - {id: pinned, title: every requirement pinned exactly, type: command, script: pinned.py, weight: 10}

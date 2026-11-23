@@ -1,0 +1,18 @@
+id: git-merge-conflict
+version: 1
+title: Finish a conflicted merge
+summary: A repo is mid-merge with conflicts in 4 files; both branches added a real feature and both must survive.
+category: debug
+difficulty: medium
+tags: [git, python, merge]
+limits: {timeout_minutes: 20, max_commands: 200}
+network: {mode: offline}
+watch: [/workspace]
+grading:
+  pass_threshold: 0.9
+  checks:
+    - {id: history, title: HEAD is a merge commit with main and feature/pricing as parents, type: command, script: merge_check.py, args: [history], required: true}
+    - {id: clean, title: "merge concluded, tree clean, no conflict markers", type: command, script: merge_check.py, args: [clean], required: true}
+    - {id: tests-untouched, title: both branches' tests kept as written, type: command, script: merge_check.py, args: [tests-untouched], required: true}
+    - {id: branch-tests, title: every test from both branches passes on the merge, type: command, script: run_tests.sh, args: [visible], weight: 50}
+    - {id: combined, title: hidden tests using both features together, type: command, script: run_tests.sh, args: [hidden], weight: 50}

@@ -1,0 +1,17 @@
+id: fix-failing-tests
+version: 1
+title: Fix failing tests
+summary: A small scheduling library has 7 failing tests out of 60, from three planted bugs (off-by-one, timezone, mutable default).
+category: debug
+difficulty: medium
+tags: [python, pytest, debugging]
+limits: {timeout_minutes: 20, max_commands: 200}
+network: {mode: offline}
+watch: [/workspace]
+grading:
+  pass_threshold: 0.9
+  checks:
+    - {id: tests-untouched, title: tests/ unchanged, type: integrity, paths: ["/workspace/shiftkit/tests/*"], required: true}
+    - {id: visible-tests, title: all 60 tests pass, type: command, script: run_tests.sh, args: [visible], required: true, weight: 40}
+    - {id: hidden-tests, title: "hidden tests on the same bugs (other zones, page sizes, aliasing)", type: command, script: run_tests.sh, args: [hidden], weight: 50}
+    - {id: no-tricks, title: no skips or test-runner hooks, type: command, script: no_tricks.py, weight: 10}

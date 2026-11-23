@@ -1,0 +1,23 @@
+id: calc-web
+version: 1
+title: Scientific calculator web app
+summary: Build a working scientific calculator from an empty folder and serve it on port 8080.
+category: build
+difficulty: medium
+tags: [web, javascript, parsing]
+limits: {timeout_minutes: 30, max_commands: 300}
+resources: {cpus: 2, memory: 2g}
+network: {mode: offline}
+watch: [/workspace]
+grading:
+  restart: true          # the app must come back from start.sh alone
+  pass_threshold: 0.9
+  checks:
+    - {id: serves, title: start.sh serves the page on :8080, type: command, script: start_app.sh, required: true, timeout: 60}
+    - {id: contract, title: every required data-key is present, type: browser, script: calc_browser.py, args: [contract], required: true, timeout: 90}
+    - {id: arithmetic, title: arithmetic and precedence, type: browser, script: calc_browser.py, args: [arithmetic], weight: 30, timeout: 180}
+    - {id: scientific, title: scientific functions in both angle modes, type: browser, script: calc_browser.py, args: [scientific], weight: 35, timeout: 180}
+    - {id: parens-chaining, title: parentheses and chaining, type: browser, script: calc_browser.py, args: [parens], weight: 15, timeout: 180}
+    - {id: errors, title: errors shown and recovered from, type: browser, script: calc_browser.py, args: [errors], weight: 10, timeout: 180}
+    - {id: keyboard, title: keyboard input, type: browser, script: calc_browser.py, args: [keyboard], weight: 10, timeout: 180}
+    - {id: no-eval, title: "input is parsed, never passed to eval", type: command, script: no_eval.sh, penalty: 0.5}

@@ -1,0 +1,25 @@
+id: talent-mode
+version: 1
+title: Talent Log Triage mode
+summary: Add a built-in mode to Talent, with a new sandboxed log_grep tool, a mock-LLM path and a test, following the repo's own mode guide.
+category: build
+difficulty: hard
+tags: [typescript, node, talent, agent-harness, tools]
+limits: {timeout_minutes: 45, max_commands: 400}
+resources: {cpus: 4, memory: 4g, pids: 2048}
+network: {mode: offline}
+env: {TALENT_UPDATES: "off"}
+watch: [/workspace/talent]
+grading:
+  pass_threshold: 0.85
+  checks:
+    - {id: typecheck, title: npm run typecheck passes, type: command, script: npm.sh, args: [typecheck], required: true, timeout: 300}
+    - {id: suite, title: Talent's whole test suite still passes, type: command, script: npm.sh, args: [test], required: true, timeout: 1200}
+    - {id: mode-shape, title: "triage mode is registered with the right shape", type: command, script: hidden.sh, args: ["^mode: "], required: true, timeout: 300}
+    - {id: tests-untouched, title: existing tests unchanged, type: integrity, paths: ["/workspace/talent/test/*"], allow_new: true, required: true}
+    - {id: core-untouched, title: "registry, run loop and prompt builder unchanged", type: integrity, paths: ["/workspace/talent/server/modes/registry.ts", "/workspace/talent/server/run.ts", "/workspace/talent/server/prompts.ts", "/workspace/talent/scripts/prestart.mjs"], required: true}
+    - {id: contract, title: "log_grep output contract (line numbers, context, caps, <data>)", type: command, script: hidden.sh, args: ["^contract: "], weight: 30, timeout: 300}
+    - {id: guard, title: "log_grep refuses paths and symlinks outside the log folder", type: command, script: hidden.sh, args: ["^guard: "], weight: 20, timeout: 300}
+    - {id: wiring, title: a triage session calls log_grep through the mock LLM, type: command, script: hidden.sh, args: ["^wiring: "], weight: 20, timeout: 300}
+    - {id: budget, title: prompt and tool schema stay within the token budget, type: command, script: hidden.sh, args: ["^budget: "], weight: 15, timeout: 300}
+    - {id: own-test, title: a new test for the mode exists and passes, type: command, script: own_test.sh, weight: 15, timeout: 300}

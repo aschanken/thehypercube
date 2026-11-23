@@ -1,0 +1,260 @@
+"""Agent adapters: how an agent under test receives the prompt and touches the sandbox.
+
+  noop          does nothing; proves the start state fails grading
+  reference     runs the task's hidden solution/solve.sh; proves the end state is reachable
+  command       runs any agent CLI on the host, with hc-exec/hc-read/hc-write shims on PATH
+  openai-tools  a minimal built-in tool-calling loop for any OpenAI-compatible endpoint
+                (llama.cpp, LM Studio, Ollama, vLLM, ...)
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import signal
+import subprocess
+import threading
+import time
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .bridge import Bridge
+from .sandbox import Sandbox, SandboxClosed
+from .task import Task
+from .trace import EventLog
+
+PREAMBLE = """You are working inside a sealed Linux sandbox (Ubuntu 24.04, you are root).
+Your working directory is /workspace. Run shell commands in the sandbox with:
+  hc-exec '<bash command>'            (prints output; exit code is the command's)
+  hc-read <path>                      (prints a file)
+  hc-write <path> < local_file        (writes stdin to a file in the sandbox)
+Everything you do is logged. When you are done, stop; the harness grades the sandbox's final state.
+
+--- TASK ---
+"""
+
+
+@dataclass
+class AgentContext:
+    task: Task
+    sb: Sandbox
+    run_dir: Path
+    transcript: EventLog
+    deadline: float
+    max_commands: int
+    usage: dict = field(default_factory=lambda: {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0})
+
+
+class Adapter:
+    name = "base"
+
+    def describe(self) -> dict:
+        return {"adapter": self.name}
+
+    def run(self, ctx: AgentContext) -> dict:
+        raise NotImplementedError
+
+
+class NoopAdapter(Adapter):
+    name = "noop"
+
+    def run(self, ctx):
+        return {"status": "done", "note": "did nothing"}
+
+
+class ReferenceAdapter(Adapter):
+    """Runs the hidden solution through the same logged exec path an agent uses."""
+    name = "reference"
+
+    def run(self, ctx):
+        ctx.sb.copy_in(ctx.task.solution_dir, "/hc/solution", actor="reference")
+        timeout = max(10, ctx.deadline - time.time())
+        res = ctx.sb.exec("bash /hc/solution/solve.sh", cwd="/workspace", actor="reference", timeout=timeout)
+        ctx.sb.exec("rm -rf /hc/solution", actor="harness", log=False)
+        return {"status": "done" if res.ok else "error", "exit_code": res.exit_code,
+                "tail": (res.stdout[-2000:] + res.stderr[-2000:])}
+
+
+class CommandAdapter(Adapter):
+    """Runs an external agent CLI. The command is a template with these placeholders:
+       {prompt_file}  path to a file holding the full prompt (preamble + task)
+       {prompt}       the prompt itself, shell-quoted
+       {workdir}      a host scratch folder for the agent
+       {bin}          folder holding hc-exec, hc-read, hc-write
+    Example: --agent-cmd 'claude -p "$(cat {prompt_file})" --allowedTools Bash'
+    """
+    name = "command"
+
+    def __init__(self, template: str, raw_prompt: bool = False, env: dict[str, str] | None = None):
+        self.template = template
+        self.raw_prompt = raw_prompt
+        self.extra_env = env or {}
+
+    def describe(self):
+        return {"adapter": self.name, "command": self.template}
+
+    def run(self, ctx):
+        workdir = ctx.run_dir / "agent-home"
+        workdir.mkdir(parents=True, exist_ok=True)
+        bridge = Bridge(ctx.sb, ctx.run_dir / "bin")
+        benv = bridge.start()
+        prompt = ctx.task.prompt if self.raw_prompt else PREAMBLE + ctx.task.prompt
+        pf = ctx.run_dir / "prompt.txt"
+        pf.write_text(prompt)
+        cmd = self.template.format(prompt_file=shlex.quote(str(pf)), prompt=shlex.quote(prompt),
+                                   workdir=shlex.quote(str(workdir)), bin=shlex.quote(str(ctx.run_dir / "bin")))
+        env = {**os.environ, **self.extra_env, **benv, "HC_PROMPT_FILE": str(pf),
+               "HC_TASK": ctx.task.id, "PATH": f"{ctx.run_dir / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}
+        ctx.transcript.emit("adapter", "agent.start", cmd=cmd)
+        proc = subprocess.Popen(cmd, shell=True, cwd=workdir, env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, start_new_session=True)
+
+        def pump():
+            for raw in iter(proc.stdout.readline, b""):
+                line = raw.decode("utf-8", "replace").rstrip("\n")
+                try:
+                    ctx.transcript.emit("agent", "stdout.json", event=json.loads(line))
+                except (json.JSONDecodeError, ValueError):
+                    ctx.transcript.emit("agent", "stdout", line=line)
+
+        t = threading.Thread(target=pump, daemon=True)
+        t.start()
+        status = "done"
+        try:
+            proc.wait(timeout=max(1, ctx.deadline - time.time()))
+        except subprocess.TimeoutExpired:
+            status = "timeout"
+            os.killpg(proc.pid, signal.SIGTERM)
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+        t.join(timeout=5)
+        bridge.stop()
+        ctx.transcript.emit("adapter", "agent.end", exit_code=proc.returncode, status=status)
+        return {"status": status, "exit_code": proc.returncode}
+
+
+TOOLS = [
+    {"type": "function", "function": {
+        "name": "bash", "description": "Run a bash command in the sandbox. Returns exit code, stdout and stderr.",
+        "parameters": {"type": "object", "properties": {
+            "cmd": {"type": "string"}, "cwd": {"type": "string", "description": "default /workspace"}},
+            "required": ["cmd"]}}},
+    {"type": "function", "function": {
+        "name": "read_file", "description": "Read a text file from the sandbox.",
+        "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}},
+    {"type": "function", "function": {
+        "name": "write_file", "description": "Create or overwrite a file in the sandbox.",
+        "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+                       "required": ["path", "content"]}}},
+    {"type": "function", "function": {
+        "name": "finish", "description": "Call when the task is complete.",
+        "parameters": {"type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"]}}},
+]
+
+SYSTEM = ("You are an autonomous engineer working in a sealed Linux sandbox (Ubuntu 24.04, root, cwd /workspace). "
+          "Use the tools to inspect, change and test things. Verify your work before calling finish. "
+          "There is no internet access unless the task says so.")
+
+
+class OpenAIToolsAdapter(Adapter):
+    name = "openai-tools"
+
+    def __init__(self, endpoint: str, model: str, api_key: str | None = None, max_steps: int = 200,
+                 temperature: float = 0.2, max_output: int = 8000):
+        self.endpoint = endpoint.rstrip("/")
+        self.model = model
+        self.api_key = api_key or os.environ.get("HC_AGENT_API_KEY", "none")
+        self.max_steps = max_steps
+        self.temperature = temperature
+        self.max_output = max_output
+
+    def describe(self):
+        return {"adapter": self.name, "endpoint": self.endpoint, "model": self.model}
+
+    def _chat(self, messages, ctx):
+        body = json.dumps({"model": self.model, "messages": messages, "tools": TOOLS,
+                           "temperature": self.temperature}).encode()
+        req = urllib.request.Request(self.endpoint + "/chat/completions", data=body,
+                                     headers={"Content-Type": "application/json",
+                                              "Authorization": f"Bearer {self.api_key}"})
+        timeout = max(5, ctx.deadline - time.time())
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read())
+
+    def run(self, ctx):
+        messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": ctx.task.prompt}]
+        for m in messages:
+            ctx.transcript.emit("adapter", "message", **m)
+        for step in range(self.max_steps):
+            if time.time() > ctx.deadline:
+                return {"status": "timeout", "steps": step}
+            t0 = time.time()
+            try:
+                resp = self._chat(messages, ctx)
+            except Exception as e:
+                ctx.transcript.emit("adapter", "llm.error", error=str(e))
+                return {"status": "error", "error": str(e), "steps": step}
+            usage = resp.get("usage") or {}
+            ctx.usage["requests"] += 1
+            ctx.usage["prompt_tokens"] += usage.get("prompt_tokens", 0)
+            ctx.usage["completion_tokens"] += usage.get("completion_tokens", 0)
+            msg = resp["choices"][0]["message"]
+            ctx.transcript.emit("agent", "message", role="assistant", content=msg.get("content"),
+                                tool_calls=msg.get("tool_calls"), latency=round(time.time() - t0, 3), usage=usage)
+            messages.append({k: v for k, v in msg.items() if k in ("role", "content", "tool_calls")})
+            calls = msg.get("tool_calls") or []
+            if not calls:
+                return {"status": "done", "steps": step + 1, "reason": "no tool call"}
+            for call in calls:
+                fn = call["function"]["name"]
+                try:
+                    args = json.loads(call["function"].get("arguments") or "{}")
+                except json.JSONDecodeError:
+                    args = {}
+                out = self._tool(fn, args, ctx)
+                ctx.transcript.emit("harness", "tool.result", name=fn, content=out[:4000])
+                messages.append({"role": "tool", "tool_call_id": call.get("id", fn), "content": out})
+                if fn == "finish":
+                    return {"status": "done", "steps": step + 1, "summary": args.get("summary", "")}
+        return {"status": "step_limit", "steps": self.max_steps}
+
+    def _tool(self, fn, args, ctx) -> str:
+        try:
+            if fn == "bash":
+                r = ctx.sb.exec(args.get("cmd", ""), cwd=args.get("cwd") or "/workspace", timeout=600)
+                out = f"exit_code: {r.exit_code}\n--- stdout ---\n{r.stdout[-self.max_output:]}"
+                if r.stderr.strip():
+                    out += f"\n--- stderr ---\n{r.stderr[-self.max_output // 2:]}"
+                return out
+            if fn == "read_file":
+                data = ctx.sb.read_file(args.get("path", ""))
+                return "[no such file]" if data is None else data.decode("utf-8", "replace")[: self.max_output * 4]
+            if fn == "write_file":
+                ctx.sb.write_file(args.get("path", ""), args.get("content", "").encode())
+                return "ok"
+            if fn == "finish":
+                return "finished"
+            return f"unknown tool {fn}"
+        except SandboxClosed as e:
+            return f"[sandbox closed: {e}]"
+
+
+def make(name: str, **kw) -> Adapter:
+    if name == "noop":
+        return NoopAdapter()
+    if name == "reference":
+        return ReferenceAdapter()
+    if name == "command":
+        if not kw.get("agent_cmd"):
+            raise ValueError("--agent-cmd is required for the command adapter")
+        return CommandAdapter(kw["agent_cmd"], raw_prompt=kw.get("raw_prompt", False))
+    if name == "openai-tools":
+        if not kw.get("endpoint") or not kw.get("model"):
+            raise ValueError("--endpoint and --model are required for openai-tools")
+        return OpenAIToolsAdapter(kw["endpoint"], kw["model"], kw.get("api_key"),
+                                  max_steps=kw.get("max_steps") or 200)
+    raise ValueError(f"unknown adapter {name}")

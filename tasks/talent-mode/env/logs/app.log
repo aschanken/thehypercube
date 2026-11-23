@@ -1,0 +1,15 @@
+2026-11-20T08:00:01.112Z info  talent starting, data dir ./data
+2026-11-20T08:00:01.140Z info  settings loaded (endpoint http://127.0.0.1:8091/v1)
+2026-11-20T08:00:01.203Z info  modes: 8 built-in, 2 custom
+2026-11-20T08:00:01.377Z warn  research: searxng not reachable at http://127.0.0.1:8889, falling back to bing
+2026-11-20T08:00:02.010Z info  listening on 127.0.0.1:7420
+2026-11-20T09:14:55.731Z info  conversation c_81 started (mode research)
+2026-11-20T09:15:20.002Z warn  engine slow: first token after 18.4 s
+2026-11-20T09:16:03.454Z error engine request failed: connect ECONNREFUSED 127.0.0.1:8091
+2026-11-20T09:16:03.455Z error run c_81 aborted: model endpoint unreachable
+2026-11-20T09:16:05.001Z info  doctor: llama.cpp not running (pid file stale)
+2026-11-20T09:30:00.000Z info  updates: checking origin/main
+2026-11-20T09:30:01.300Z info  updates: up to date
+2026-11-20T10:02:11.870Z info  restarting on operator request
+2026-11-20T10:02:12.031Z error listen EADDRINUSE: address already in use 127.0.0.1:7420
+2026-11-20T10:02:12.032Z fatal talent exited with code 1

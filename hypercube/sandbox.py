@@ -1,0 +1,263 @@
+"""One sealed Docker sandbox per run: a private network, optional service sidecars, an optional
+egress proxy, and the task container itself. Every command goes through `exec`, which logs it."""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import shlex
+import subprocess
+import tarfile
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import docker as dk
+from .config import PACKAGE_DIR, settings
+from .trace import EventLog, clip
+
+
+@dataclass
+class ExecResult:
+    exit_code: int
+    stdout: str
+    stderr: str
+    duration: float
+    timed_out: bool = False
+
+    @property
+    def ok(self) -> bool:
+        return self.exit_code == 0
+
+    def as_dict(self) -> dict:
+        return {"exit_code": self.exit_code, "stdout": self.stdout, "stderr": self.stderr,
+                "duration": round(self.duration, 3), "timed_out": self.timed_out}
+
+
+class SandboxClosed(RuntimeError):
+    pass
+
+
+class Sandbox:
+    def __init__(self, run_id: str, image: str, trace: EventLog, *, resources: dict,
+                 network_mode: str = "offline", allow_hosts: list[str] | None = None,
+                 services: list[dict] | None = None, base_image: str | None = None,
+                 env: dict[str, str] | None = None, run_dir: Path | None = None):
+        self.run_id = run_id
+        self.image = image
+        self.trace = trace
+        self.resources = resources
+        self.network_mode = network_mode
+        self.allow_hosts = allow_hosts or []
+        self.services = services or []
+        self.base_image = base_image
+        self.env = env or {}
+        self.run_dir = run_dir
+        self.name = f"hc-{run_id}"
+        self.net = f"hc-net-{run_id}"
+        self.sidecars: list[str] = []
+        self.ip: str | None = None
+        self._open_for_agent = False
+        self._lock = threading.Lock()
+        self.deadline: float | None = None
+        self.command_count = 0
+        self.max_commands: int | None = None
+
+    # ---------- lifecycle ----------
+    def start(self) -> None:
+        dk.docker("network", "create", "--internal", "--label", "hypercube=1", self.net, timeout=60)
+        self.trace.emit("harness", "network.create", name=self.net, internal=True, mode=self.network_mode)
+        for svc in self.services:
+            name = f"{self.name}-{svc['name']}"
+            dk.docker("run", "-d", "--name", name, "--label", "hypercube=1", "--network", self.net,
+                      "--network-alias", svc["name"], "--memory", svc.get("memory", "512m"),
+                      svc["image"], *svc.get("command", []), timeout=120)
+            self.sidecars.append(name)
+            self.trace.emit("harness", "service.start", name=svc["name"], image=svc["image"])
+        env = dict(self.env)
+        if self.network_mode == "proxy":
+            self._start_proxy()
+            env.update({"HTTP_PROXY": "http://proxy:3128", "HTTPS_PROXY": "http://proxy:3128",
+                        "http_proxy": "http://proxy:3128", "https_proxy": "http://proxy:3128",
+                        "NO_PROXY": "localhost,127.0.0.1," + ",".join(s["name"] for s in self.services)})
+        args = ["run", "-d", "--name", self.name, "--hostname", "sandbox", "--label", "hypercube=1",
+                "--network", self.net, "--network-alias", "sandbox",
+                "--cpus", str(self.resources.get("cpus", 2)),
+                "--memory", str(self.resources.get("memory", "2g")),
+                "--pids-limit", str(self.resources.get("pids", 1024))]
+        for k, v in env.items():
+            args += ["-e", f"{k}={v}"]
+        args.append(self.image)
+        dk.docker(*args, timeout=120)
+        self.ip = self._inspect_ip()
+        self.trace.emit("harness", "container.start", name=self.name, image=self.image, ip=self.ip,
+                        resources=self.resources)
+
+    def _start_proxy(self) -> None:
+        name = f"{self.name}-proxy"
+        allow = ",".join(self.allow_hosts) or "-"
+        dk.docker("run", "-d", "--name", name, "--label", "hypercube=1", "--network", self.net,
+                  "--network-alias", "proxy", "-e", "HC_AUDIT_OFF=1", "--entrypoint", "sleep",
+                  self.base_image, "infinity", timeout=120)
+        dk.docker("network", "connect", "bridge", name, timeout=60)
+        proxy_src = (PACKAGE_DIR / "proxy.py").read_bytes()
+        self._put_bytes(name, "/hc/proxy.py", proxy_src)
+        dk.docker("exec", "-d", name, "python3", "/hc/proxy.py", "--port", "3128", "--allow", allow,
+                  "--log", "/var/log/hc/network.jsonl", "--run", self.run_id, timeout=30)
+        self.sidecars.append(name)
+        self.trace.emit("harness", "proxy.start", allow=self.allow_hosts)
+
+    def _inspect_ip(self) -> str | None:
+        p = dk.docker("inspect", "-f", "{{json .NetworkSettings.Networks}}", self.name, timeout=30)
+        nets = json.loads(p.stdout or b"{}")
+        net = nets.get(self.net) or next(iter(nets.values()), {})
+        return net.get("IPAddress") or None
+
+    def restart(self) -> None:
+        dk.docker("restart", "-t", "5", self.name, timeout=120)
+        self.ip = self._inspect_ip()
+        self.trace.emit("harness", "container.restart", ip=self.ip)
+
+    def collect_logs(self, dest: Path) -> None:
+        """Copy in-container logs (audit hook, services, proxy) into the run folder."""
+        dest.mkdir(parents=True, exist_ok=True)
+        for container, src, name in [(self.name, "/var/log/hc/audit.log", "audit.log"),
+                                     (self.name, "/var/log/hc/services.log", "services.log"),
+                                     (f"{self.name}-proxy", "/var/log/hc/network.jsonl", "network.jsonl")]:
+            if container not in (self.name, *self.sidecars):
+                continue
+            data = self._get_bytes(container, src)
+            if data is not None:
+                (dest / name).write_bytes(data)
+
+    def destroy(self) -> None:
+        for c in [self.name, *self.sidecars]:
+            dk.docker("rm", "-f", "-v", c, check=False, timeout=60)
+        dk.docker("network", "rm", self.net, check=False, timeout=60)
+        self.trace.emit("harness", "sandbox.destroy")
+
+    # ---------- agent access control ----------
+    def open_for_agent(self, deadline: float | None, max_commands: int | None) -> None:
+        self._open_for_agent = True
+        self.deadline = deadline
+        self.max_commands = max_commands
+
+    def close_for_agent(self) -> None:
+        self._open_for_agent = False
+
+    def _check_agent_budget(self) -> None:
+        if not self._open_for_agent:
+            raise SandboxClosed("the sandbox is closed to the agent")
+        if self.deadline and time.time() > self.deadline:
+            raise SandboxClosed("time limit reached")
+        if self.max_commands and self.command_count >= self.max_commands:
+            raise SandboxClosed("command limit reached")
+
+    # ---------- exec ----------
+    def exec(self, cmd: str, *, cwd: str = "/workspace", timeout: float = 600, actor: str = "agent",
+             env: dict[str, str] | None = None, stdin: bytes | None = None, log: bool = True) -> ExecResult:
+        """Run a bash command inside the sandbox. `actor` is agent, harness, reference or grader."""
+        if actor == "agent":
+            with self._lock:
+                self._check_agent_budget()
+                self.command_count += 1
+            if self.deadline:
+                timeout = max(1.0, min(timeout, self.deadline - time.time()))
+        args = ["exec", "-i", "-w", cwd]
+        for k, v in (env or {}).items():
+            args += ["-e", f"{k}={v}"]
+        if actor in ("grader", "harness"):
+            args += ["-e", "HC_AUDIT_OFF=1"]  # the audit log records the agent, not the harness
+        t = int(max(1, timeout))
+        args += [self.name, "timeout", "-k", "5", str(t), "bash", "-c", cmd]
+        start = time.time()
+        if log:
+            self.trace.emit(actor, "exec.start", cmd=cmd, cwd=cwd, timeout=t)
+        try:
+            p = subprocess.run(["docker", *args], input=stdin or b"", stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, timeout=t + 30)
+            code, out, err = p.returncode, p.stdout, p.stderr
+        except subprocess.TimeoutExpired as e:
+            code, out, err = 124, e.stdout or b"", (e.stderr or b"") + b"\n[harness: hard timeout]"
+        dur = time.time() - start
+        timed_out = code == 124
+        lim = settings.trace_output_limit
+        so, so_drop = clip(out, lim)
+        se, se_drop = clip(err, lim)
+        res = ExecResult(code, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"), dur, timed_out)
+        if log:
+            self.trace.emit(actor, "exec.end", cmd=cmd, cwd=cwd, exit_code=code, duration=round(dur, 3),
+                            timed_out=timed_out, stdout=so, stderr=se,
+                            stdout_bytes=len(out), stderr_bytes=len(err),
+                            stdout_dropped=so_drop, stderr_dropped=se_drop)
+        return res
+
+    # ---------- files ----------
+    def write_file(self, path: str, content: bytes, *, actor: str = "agent", mode: int = 0o644) -> None:
+        if actor == "agent":
+            with self._lock:
+                self._check_agent_budget()
+                self.command_count += 1
+        self.trace.emit(actor, "file.write", path=path, bytes=len(content),
+                        preview=content[:2000].decode("utf-8", "replace"))
+        self.exec(f"mkdir -p {shlex.quote(str(Path(path).parent))}", actor="harness", log=False)
+        self._put_bytes(self.name, path, content, mode)
+
+    def read_file(self, path: str, *, actor: str = "agent", limit: int = 2_000_000) -> bytes | None:
+        if actor == "agent":
+            with self._lock:
+                self._check_agent_budget()
+                self.command_count += 1
+        data = self._get_bytes(self.name, path)
+        self.trace.emit(actor, "file.read", path=path, bytes=None if data is None else len(data))
+        return None if data is None else data[:limit]
+
+    def copy_in(self, src: Path, dest: str, *, actor: str = "harness") -> None:
+        """Copy a host directory's contents into the sandbox at dest."""
+        self.exec(f"mkdir -p {shlex.quote(dest)}", actor="harness", log=False)
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            for p in sorted(src.rglob("*")):
+                if "__pycache__" in p.parts:
+                    continue
+                tar.add(p, arcname=p.relative_to(src).as_posix(), recursive=False)
+        dk.docker("cp", "-", f"{self.name}:{dest}", input=buf.getvalue(), timeout=300)
+        self.trace.emit(actor, "copy.in", src=src.name, dest=dest)
+
+    def tar_out(self, cmd: str, timeout: float = 600) -> bytes:
+        """Run a command that writes a tar stream to stdout; returns the raw bytes (unlogged)."""
+        p = subprocess.run(["docker", "exec", "-e", "HC_AUDIT_OFF=1", self.name, "bash", "-c", cmd],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+        return p.stdout
+
+    def _put_bytes(self, container: str, path: str, data: bytes, mode: int = 0o644) -> None:
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            info = tarfile.TarInfo(Path(path).name)
+            info.size = len(data)
+            info.mode = mode
+            info.mtime = int(time.time())
+            tar.addfile(info, io.BytesIO(data))
+        dk.docker("exec", container, "mkdir", "-p", str(Path(path).parent), timeout=30)
+        dk.docker("cp", "-", f"{container}:{Path(path).parent}", input=buf.getvalue(), timeout=120)
+
+    def _get_bytes(self, container: str, path: str) -> bytes | None:
+        p = subprocess.run(["docker", "cp", f"{container}:{path}", "-"], stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=300)
+        if p.returncode != 0:
+            return None
+        try:
+            with tarfile.open(fileobj=io.BytesIO(p.stdout)) as tar:
+                m = tar.next()
+                if m is None or not m.isfile():
+                    return None
+                f = tar.extractfile(m)
+                return f.read() if f else None
+        except tarfile.TarError:
+            return None
+
+
+def b64(data: bytes) -> str:
+    return base64.b64encode(data).decode()

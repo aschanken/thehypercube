@@ -1,0 +1,7 @@
+#!/bin/bash
+# Container init: start the task's services (if any), then idle so the harness can exec in.
+trap - DEBUG
+if [ -x /hc/services.sh ]; then
+  HC_AUDIT_OFF=1 /hc/services.sh >> /var/log/hc/services.log 2>&1 &
+fi
+exec sleep infinity

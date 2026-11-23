@@ -1,0 +1,193 @@
+"""Runs one task with one agent: build -> seal -> snapshot -> agent -> grade -> record."""
+
+from __future__ import annotations
+
+import json
+import platform
+import secrets
+import subprocess
+import time
+import traceback
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import __version__
+from . import docker as dk
+from . import snapshot
+from .adapters import Adapter, AgentContext
+from .config import PACKAGE_DIR, settings
+from .grading import GRADER_MOUNT, Grader, summarize
+from .sandbox import Sandbox
+from .task import Task
+from .trace import EventLog
+
+
+# ---------------- images ----------------
+def base_tag() -> str:
+    ca = dk.build_ca_bytes()
+    h = dk.hash_tree(PACKAGE_DIR / "images" / "base", extra=settings.base_image + str(len(ca)))
+    return f"hypercube/base:{h}"
+
+
+def ensure_base(log_dir: Path | None = None) -> str:
+    tag = base_tag()
+    if dk.image_exists(tag):
+        return tag
+    ca = dk.build_ca_bytes()
+    with dk.staged_context(PACKAGE_DIR / "images" / "base",
+                           {"ca/bundle.crt": ca} if ca else None) as ctx:
+        dk.build(Path(ctx), tag, {"BASE": settings.base_image},
+                 log_path=(log_dir / "build-base.log") if log_dir else None)
+    return tag
+
+
+def ensure_image(context: Path, name: str, base: str, log_dir: Path | None = None) -> str:
+    """Build a task or service image. An optional prepare.sh in the context runs first, on the host, in a
+    staged copy (for example to export a pinned snapshot of a repository into the build context)."""
+    prepare = context / "prepare.sh"
+    if not prepare.exists():
+        tag = f"hypercube/{name}:{dk.hash_tree(context, extra=base)}"
+        if not dk.image_exists(tag):
+            dk.build(context, tag, {"HC_BASE": base}, log_path=(log_dir / f"build-{name}.log") if log_dir else None)
+        return tag
+    with dk.staged_context(context) as staged:
+        p = subprocess.run(["bash", "prepare.sh"], cwd=staged, capture_output=True, text=True)
+        if p.returncode != 0:
+            raise dk.DockerError(f"{name}: prepare.sh failed: {p.stderr[-2000:]}")
+        tag = f"hypercube/{name}:{dk.hash_tree(Path(staged), extra=base)}"
+        if not dk.image_exists(tag):
+            dk.build(Path(staged), tag, {"HC_BASE": base}, log_path=(log_dir / f"build-{name}.log") if log_dir else None)
+    return tag
+
+
+def build_task(task: Task, log_dir: Path | None = None) -> dict:
+    base = ensure_base(log_dir)
+    out = {"base": base, "task": ensure_image(task.env_dir, f"task-{task.id}", base, log_dir), "services": {}}
+    for svc in task.spec.get("services", []):
+        out["services"][svc["name"]] = ensure_image(task.service_dir(svc["name"]),
+                                                    f"svc-{task.id}-{svc['name']}", base, log_dir)
+    return out
+
+
+# ---------------- run ----------------
+def new_run_id(task: Task, adapter: Adapter) -> str:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    return f"{task.id}-{adapter.name}-{stamp}-{secrets.token_hex(2)}"
+
+
+def wait_ready(sb: Sandbox, task: Task) -> bool:
+    ready = task.spec.get("ready")
+    if not ready:
+        return True
+    deadline = time.time() + ready.get("timeout", 60)
+    while time.time() < deadline:
+        if sb.exec(ready["cmd"], actor="harness", log=False, timeout=20).ok:
+            sb.trace.emit("harness", "ready")
+            return True
+        time.sleep(1)
+    sb.trace.emit("harness", "ready.timeout", cmd=ready["cmd"])
+    return False
+
+
+def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | None = None,
+        timeout_minutes: float | None = None, label: str | None = None, quiet: bool = False) -> dict:
+    if task.status != "ready":
+        raise RuntimeError(f"task {task.id} is a {task.status}; it cannot run yet")
+    run_id = new_run_id(task, adapter)
+    run_dir = (runs_dir or settings.runs_dir) / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    trace = EventLog(run_dir / "trace.jsonl", run_id)
+    transcript = EventLog(run_dir / "transcript.jsonl", run_id)
+    say = (lambda *a: None) if quiet else (lambda *a: print(f"[{run_id}]", *a, flush=True))
+    phases: dict[str, float] = {}
+    manifest = {"run_id": run_id, "label": label, "hypercube": __version__,
+                "task": {"id": task.id, "version": task.version, "title": task.spec["title"],
+                         "category": task.spec["category"], "difficulty": task.spec["difficulty"]},
+                "agent": adapter.describe(), "limits": dict(task.limits), "resources": task.resources,
+                "network": task.network, "host": {"platform": platform.platform(), "python": platform.python_version()},
+                "started": datetime.now(timezone.utc).isoformat()}
+    if timeout_minutes:
+        manifest["limits"]["timeout_minutes"] = timeout_minutes
+    sb = None
+    result: dict = {}
+    try:
+        t = time.time()
+        say("build")
+        images = build_task(task, run_dir / "build")
+        manifest["images"] = images
+        phases["build"] = time.time() - t
+
+        t = time.time()
+        say("seal")
+        services = [{**s, "image": images["services"][s["name"]]} for s in task.spec.get("services", [])]
+        sb = Sandbox(run_id, images["task"], trace, resources=task.resources,
+                     network_mode=task.network["mode"], allow_hosts=task.network["allow"],
+                     services=services, base_image=images["base"], env=task.spec.get("env", {}), run_dir=run_dir)
+        sb.start()
+        if task.fixtures_dir.exists():
+            sb.copy_in(task.fixtures_dir, "/workspace")
+        manifest["ready"] = wait_ready(sb, task)
+        phases["seal"] = time.time() - t
+
+        t = time.time()
+        before = snapshot.take(sb, task.watch, "before", run_dir)
+        sb.exec(": > /var/log/hc/audit.log", actor="harness", log=False)
+        phases["snapshot_before"] = time.time() - t
+
+        t = time.time()
+        say(f"agent: {adapter.name}")
+        limit_s = manifest["limits"]["timeout_minutes"] * 60
+        deadline = time.time() + limit_s
+        sb.open_for_agent(deadline, task.limits["max_commands"])
+        ctx = AgentContext(task, sb, run_dir, transcript, deadline, task.limits["max_commands"])
+        trace.emit("harness", "agent.start", adapter=adapter.describe())
+        try:
+            agent_result = adapter.run(ctx)
+        except Exception as e:
+            agent_result = {"status": "crash", "error": f"{type(e).__name__}: {e}",
+                            "traceback": traceback.format_exc()[-4000:]}
+        sb.close_for_agent()
+        trace.emit("harness", "agent.end", result={k: v for k, v in agent_result.items() if k != "traceback"})
+        manifest["agent_result"] = agent_result
+        manifest["usage"] = ctx.usage
+        manifest["commands"] = sb.command_count
+        phases["agent"] = time.time() - t
+
+        t = time.time()
+        say("grade")
+        after = snapshot.take(sb, task.watch, "after", run_dir)
+        sb.collect_logs(run_dir / "container-logs")  # before any restart, so nothing is lost
+        fs = snapshot.diff(before, after, run_dir)
+        if task.grading["restart"]:
+            sb.restart()
+            wait_ready(sb, task)
+        if task.grader_dir.exists():
+            sb.copy_in(task.grader_dir, GRADER_MOUNT, actor="grader")
+        checks = Grader(task, sb, run_dir, before, after).run_all()
+        result = summarize(task, checks)
+        phases["grade"] = time.time() - t
+        manifest["fs_summary"] = {"added": len(fs["added"]), "changed": len(fs["changed"]),
+                                  "deleted": len(fs["deleted"]), "ports_opened": fs["ports_opened"]}
+        sb.collect_logs(run_dir / "container-logs" / "after-grading")
+    except Exception as e:
+        manifest["harness_error"] = f"{type(e).__name__}: {e}"
+        manifest["harness_traceback"] = traceback.format_exc()[-6000:]
+        result = result or {"task": task.id, "passed": False, "score": 0.0, "infra_errors": ["harness"], "checks": []}
+        say("harness error:", manifest["harness_error"])
+    finally:
+        if sb and not keep:
+            sb.destroy()
+        elif sb:
+            manifest["kept_container"] = sb.name
+        manifest["phases"] = {k: round(v, 2) for k, v in phases.items()}
+        manifest["ended"] = datetime.now(timezone.utc).isoformat()
+        manifest["result"] = {k: result.get(k) for k in ("passed", "score", "infra_errors")}
+        net = run_dir / "container-logs" / "network.jsonl"
+        if net.exists():
+            (run_dir / "network.jsonl").write_bytes(net.read_bytes())
+        (run_dir / "grades.json").write_text(json.dumps(result, indent=1))
+        (run_dir / "manifest.json").write_text(json.dumps(manifest, indent=1, default=str))
+        trace.close()
+        transcript.close()
+    say(f"{'PASS' if result.get('passed') else 'FAIL'} score={result.get('score')} -> {run_dir}")
+    return {"run_dir": str(run_dir), "manifest": manifest, "result": result}
