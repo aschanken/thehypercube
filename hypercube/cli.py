@@ -84,6 +84,9 @@ def cmd_replay(a):
 def cmd_doctor(a):
     problem = dk.available()
     print("docker:", "ok" if not problem else problem)
+    if not problem:
+        print("buildx:", "ok (BuildKit)" if dk.has_buildx() else
+              "missing; using the legacy builder (works, slower; install docker-buildx for BuildKit)")
     print("base image:", settings.base_image)
     print("build proxy:", settings.build_proxy or "-", "| build CA:", settings.build_ca or "-")
     try:

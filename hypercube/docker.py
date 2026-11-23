@@ -62,10 +62,22 @@ def image_exists(tag: str) -> bool:
     return docker("image", "inspect", tag, check=False, timeout=30).returncode == 0
 
 
+_BUILDX: bool | None = None
+
+
+def has_buildx() -> bool:
+    """BuildKit via the buildx plugin. Without it Docker falls back to the legacy builder, which takes no --progress."""
+    global _BUILDX
+    if _BUILDX is None:
+        _BUILDX = subprocess.run(["docker", "buildx", "version"], stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL).returncode == 0
+    return _BUILDX
+
+
 def build(context: Path, tag: str, build_args: dict[str, str] | None = None,
           log_path: Path | None = None, quiet: bool = True) -> None:
     """Build an image. Build-time proxy and CA settings never reach the runtime container."""
-    args = ["build", "-t", tag, "--progress=plain"]
+    args = ["build", "-t", tag] + (["--progress=plain"] if has_buildx() else [])
     for k, v in (build_args or {}).items():
         args += ["--build-arg", f"{k}={v}"]
     if settings.build_proxy:
