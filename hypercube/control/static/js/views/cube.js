@@ -97,7 +97,7 @@ export function CubeView() {
         ${live.length ? live.map((r) => html`<${Occupied} key=${r.run_id} run=${r} />`) : html`<${Empty} title="Every room is empty">Nothing is running. Send a subject in from the launch bay.<//>`}
       <//>
       <${Plate} title="Queue" meta=${queue.length ? `${queue.length} waiting` : 'empty'}>
-        ${queue.length ? queue.map((c) => html`<${CampaignRow} c=${c} />`) : html`<p class="quiet">Nothing is waiting behind the current campaign.</p>`}
+        ${queue.length ? queue.map((c) => html`<${CampaignRow} c=${c} />`) : html`<p class="quiet">${live.length ? 'Nothing is waiting behind the current campaign.' : 'Nothing is waiting.'}</p>`}
         <${Btn} href="#/launch" kind="lamp" icon="plus">New campaign<//>
       <//>
       <${Plate} title="Recent campaigns" actions=${html`<a class="link" href="#/archive">archive</a>`}>
