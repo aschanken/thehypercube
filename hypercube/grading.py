@@ -90,7 +90,8 @@ class Grader:
                 r.score, r.infra_error, r.detail = 0.0, True, f"grader error: {type(e).__name__}: {e}"
             r.passed = r.score >= 0.999 and not r.skipped
             r.duration = round(time.time() - t0, 3)
-            self.sb.trace.emit("grader", "check", id=r.id, score=r.score, passed=r.passed,
+            self.sb.trace.emit("grader", "check", id=r.id, title=r.title, type=r.type, required=r.required,
+                               weight=r.weight, penalty=r.penalty, score=r.score, passed=r.passed,
                                skipped=r.skipped, detail=r.detail[:500])
             results.append(r)
         return results

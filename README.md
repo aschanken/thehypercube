@@ -125,6 +125,19 @@ by it. Costs come from the agent when it reports them, otherwise from `HC_PRICES
 path to one) mapping a model-name substring to `[input, output, cache read, cache write]` dollars per
 million tokens.
 
+## The control room
+
+```bash
+pip install -e '.[control]'
+hypercube serve                 # prints a login link for http://127.0.0.1:7480
+tailscale serve --bg 7480       # optional: HTTPS on your tailnet, signed in by your Tailscale identity
+```
+
+A web interface over the same `runs/` folder: browse past runs, launch campaigns (tasks x repeats for one agent,
+queued one at a time, up to four rooms in parallel), stop them, and watch any run live, including ones started
+from a terminal. Finished runs can be replayed at up to 64x. See [docs/control-room.md](docs/control-room.md)
+for the API and the event streams.
+
 ## Environment variables
 
 | variable | purpose |

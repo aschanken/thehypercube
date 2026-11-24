@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
 import secrets
 import subprocess
+import threading
 import time
 import traceback
 from datetime import datetime, timezone
@@ -23,6 +25,41 @@ from .sandbox import Sandbox
 from .sampler import Sampler
 from .task import Task
 from .trace import EventLog
+
+
+# Set to ask every run in this process to wind down: the agent is stopped, grading is skipped, the sandbox is
+# destroyed and the run is recorded as stopped. `hypercube run` sets it on SIGTERM (the control room's stop).
+STOP = threading.Event()
+_BUILD_LOCK = threading.Lock()  # parallel runs share image layers; build them one at a time
+
+
+class RunStopped(RuntimeError):
+    pass
+
+
+class Live:
+    """runs/<id>/live.json: where a run is right now, rewritten at every phase change so anything watching the
+    folder (the control room) can follow a run it did not start."""
+
+    def __init__(self, run_dir: Path, **fields):
+        self.path = run_dir / "live.json"
+        self.state = {**fields, "pid": os.getpid(), "phase": None, "phase_started": None, "phases": [],
+                      "started": time.time(), "deadline": None, "ended": None, "result": None}
+
+    def set(self, phase: str | None = None, **fields) -> None:
+        now = time.time()
+        if phase and phase != self.state["phase"]:
+            if self.state["phase"]:
+                self.state["phases"].append({"phase": self.state["phase"],
+                                             "seconds": round(now - (self.state["phase_started"] or now), 2)})
+            self.state["phase"], self.state["phase_started"] = phase, now
+        self.state.update(fields)
+        tmp = self.path.with_suffix(".json.tmp")
+        try:
+            tmp.write_text(json.dumps(self.state, default=str))
+            tmp.replace(self.path)
+        except OSError:
+            pass  # a status file must never cost a run
 
 
 # ---------------- images ----------------
@@ -64,12 +101,13 @@ def ensure_image(context: Path, name: str, base: str, log_dir: Path | None = Non
 
 
 def build_task(task: Task, log_dir: Path | None = None) -> dict:
-    base = ensure_base(log_dir)
-    out = {"base": base, "task": ensure_image(task.env_dir, f"task-{task.id}", base, log_dir), "services": {}}
-    for svc in task.spec.get("services", []):
-        out["services"][svc["name"]] = ensure_image(task.service_dir(svc["name"]),
-                                                    f"svc-{task.id}-{svc['name']}", base, log_dir)
-    return out
+    with _BUILD_LOCK:
+        base = ensure_base(log_dir)
+        out = {"base": base, "task": ensure_image(task.env_dir, f"task-{task.id}", base, log_dir), "services": {}}
+        for svc in task.spec.get("services", []):
+            out["services"][svc["name"]] = ensure_image(task.service_dir(svc["name"]),
+                                                        f"svc-{task.id}-{svc['name']}", base, log_dir)
+        return out
 
 
 # ---------------- run ----------------
@@ -93,24 +131,36 @@ def wait_ready(sb: Sandbox, task: Task) -> bool:
 
 
 def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | None = None,
-        timeout_minutes: float | None = None, label: str | None = None, quiet: bool = False) -> dict:
+        timeout_minutes: float | None = None, label: str | None = None, quiet: bool = False,
+        campaign: str | None = None, max_commands: int | None = None, cpus: float | None = None,
+        memory: str | None = None) -> dict:
+    """`campaign` ties the run to one launch from the control room. `max_commands`, `cpus` and `memory` override
+    the task's own limits for this run (the manifest records what was used)."""
     if task.status != "ready":
         raise RuntimeError(f"task {task.id} is a {task.status}; it cannot run yet")
     run_id = new_run_id(task, adapter)
     run_dir = (runs_dir or settings.runs_dir) / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
+    resources = {**task.resources, **({"cpus": cpus} if cpus else {}), **({"memory": memory} if memory else {})}
+    live = Live(run_dir, run_id=run_id, task=task.id, title=task.spec["title"], label=label, campaign=campaign,
+                agent=adapter.describe())
+    live.set("build")
     trace = EventLog(run_dir / "trace.jsonl", run_id)
     transcript = EventLog(run_dir / "transcript.jsonl", run_id)
     say = (lambda *a: None) if quiet else (lambda *a: print(f"[{run_id}]", *a, flush=True))
     phases: dict[str, float] = {}
-    manifest = {"run_id": run_id, "label": label, "hypercube": __version__, "report": task.spec.get("report") or {},
+    manifest = {"run_id": run_id, "label": label, "campaign": campaign, "hypercube": __version__,
+                "report": task.spec.get("report") or {},
                 "task": {"id": task.id, "version": task.version, "title": task.spec["title"],
                          "category": task.spec["category"], "difficulty": task.spec["difficulty"]},
-                "agent": adapter.describe(), "limits": dict(task.limits), "resources": task.resources,
+                "agent": adapter.describe(), "limits": dict(task.limits), "resources": resources,
                 "network": task.network, "host": {"platform": platform.platform(), "python": platform.python_version()},
                 "started": datetime.now(timezone.utc).isoformat()}
     if timeout_minutes:
         manifest["limits"]["timeout_minutes"] = timeout_minutes
+    if max_commands:
+        manifest["limits"]["max_commands"] = int(max_commands)
+    live.set(limits=manifest["limits"])
     sb = None
     result: dict = {}
     try:
@@ -122,8 +172,9 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
 
         t = time.time()
         say("seal")
+        live.set("seal")
         services = [{**s, "image": images["services"][s["name"]]} for s in task.spec.get("services", [])]
-        sb = Sandbox(run_id, images["task"], trace, resources=task.resources,
+        sb = Sandbox(run_id, images["task"], trace, resources=resources,
                      network_mode=task.network["mode"], allow_hosts=task.network["allow"],
                      services=services, base_image=images["base"], env=task.spec.get("env", {}), run_dir=run_dir)
         sb.start()
@@ -133,6 +184,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         phases["seal"] = time.time() - t
 
         t = time.time()
+        live.set("snapshot")
         before = snapshot.take(sb, task.watch, "before", run_dir)
         sb.exec(": > /var/log/hc/audit.log", actor="harness", log=False)
         phases["snapshot_before"] = time.time() - t
@@ -141,8 +193,12 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         say(f"agent: {adapter.name}")
         limit_s = manifest["limits"]["timeout_minutes"] * 60
         deadline = time.time() + limit_s
-        sb.open_for_agent(deadline, task.limits["max_commands"])
-        ctx = AgentContext(task, sb, run_dir, transcript, deadline, task.limits["max_commands"])
+        budget = manifest["limits"]["max_commands"]
+        if STOP.is_set():
+            raise RunStopped("stopped before the agent started")
+        live.set("agent", deadline=deadline, agent_started=time.time())
+        sb.open_for_agent(deadline, budget)
+        ctx = AgentContext(task, sb, run_dir, transcript, deadline, budget)
         sampler = Sampler(run_dir / "resources.jsonl", run_id, [sb.name, *sb.sidecars])
         ctx.sampler = sampler
         sampler.start()
@@ -159,9 +215,12 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         manifest["usage"] = ctx.usage
         manifest["commands"] = sb.command_count
         phases["agent"] = time.time() - t
+        if STOP.is_set():
+            raise RunStopped("stopped while the agent was working")
 
         t = time.time()
         say("grade")
+        live.set("grade")
         after = snapshot.take(sb, task.watch, "after", run_dir)
         sb.collect_logs(run_dir / "container-logs")  # before any restart, so nothing is lost
         fs = snapshot.diff(before, after, run_dir)
@@ -176,11 +235,17 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         if task.grading.get("shots"):  # pictures for the report; never part of the score
             t = time.time()
             say("screenshots")
+            live.set("shots")
             manifest["shots"] = shotsmod.take(task, sb, run_dir, GRADER_MOUNT)
             phases["shots"] = time.time() - t
         manifest["fs_summary"] = {"added": len(fs["added"]), "changed": len(fs["changed"]),
                                   "deleted": len(fs["deleted"]), "ports_opened": fs["ports_opened"]}
         sb.collect_logs(run_dir / "container-logs" / "after-grading")
+    except RunStopped as e:
+        manifest["stopped"] = str(e)
+        trace.emit("harness", "run.stopped", reason=str(e))
+        result = {"task": task.id, "passed": False, "score": 0.0, "infra_errors": ["stopped"], "checks": []}
+        say("stopped")
     except Exception as e:
         manifest["harness_error"] = f"{type(e).__name__}: {e}"
         manifest["harness_traceback"] = traceback.format_exc()[-6000:]
@@ -208,5 +273,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
             (run_dir / "manifest.json").write_text(json.dumps(manifest, indent=1, default=str))
         except Exception as e:  # metrics must never cost a run its result
             (run_dir / "metrics.error.txt").write_text(f"{type(e).__name__}: {e}\n{traceback.format_exc()}")
+        live.set("done", ended=time.time(), result={"passed": bool(result.get("passed")), "score": result.get("score"),
+                                                    "stopped": bool(manifest.get("stopped"))})
     say(f"{'PASS' if result.get('passed') else 'FAIL'} score={result.get('score')} -> {run_dir}")
     return {"run_dir": str(run_dir), "manifest": manifest, "result": result}

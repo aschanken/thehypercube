@@ -43,6 +43,11 @@ def all_metrics(runs_dir: Path, recompute: bool = False, label: str | None = Non
                 include_baselines: bool = False) -> list[dict]:
     out = []
     for mf in sorted(runs_dir.glob("*/manifest.json")):
+        try:
+            if json.loads(mf.read_text()).get("stopped"):
+                continue  # a run someone stopped says nothing about the agent
+        except (OSError, ValueError):
+            continue
         met = metricsmod.load(mf.parent, recompute)
         if not met:
             continue
