@@ -78,3 +78,26 @@ def test_edits_inside_mixed_commands():
     assert has_edit("cd x && cat > a.py <<'EOF'")
     assert not has_edit("cd x && python3 -m pytest -q 2>&1 | tail -3")
     assert not has_edit("grep -n foo bar.py")
+
+
+def test_reportkit_builds_and_escapes():
+    import json as _json
+    from pathlib import Path as _Path
+
+    import pytest as _pytest
+
+    from hypercube import reportkit
+
+    spec = _json.loads((_Path(__file__).parent.parent / "docs" / "examples" / "report-minimal.json").read_text())
+    assert reportkit.check(spec) == []
+    spec["footer"] = "</script><script>alert(1)</script> <!-- x"
+    page = reportkit.build(spec)
+    assert "<title>Checkout latency review</title>" in page
+    assert "</script><script>alert(1)" not in page and "<!-- x" not in page
+    data = page.split('id="report-data">', 1)[1].split("</script>", 1)[0]
+    assert _json.loads(data)["footer"] == spec["footer"]
+    spec["sections"][0]["blocks"][0]["rows"][0]["detail"] = "nowhere"
+    spec["sections"][0]["blocks"].append({"type": "pie"})
+    with _pytest.raises(ValueError, match="nowhere.*|pie"):
+        reportkit.build(spec)
+    assert len(reportkit.check(spec)) == 2

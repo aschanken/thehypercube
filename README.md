@@ -107,6 +107,10 @@ hypercube compare pi-haiku claude-sonnet    # two labels side by side, task by t
 hypercube export runs.csv                   # every metric of every run, one row each (or .jsonl), for pandas or a sheet
 ```
 
+`hypercube report --html report.html --label pi-haiku --baselines` writes the same results as one interactive
+page: per-task results, agents side by side, and a drill-down for every run with its grader checks and a
+replay of its commands. The page is a general report template; see [docs/report-template.md](docs/report-template.md).
+
 Use `--label` on `hypercube run` to name a configuration (harness plus model plus settings); reports group
 by it. Costs come from the agent when it reports them, otherwise from `HC_PRICES`, a JSON object (or a
 path to one) mapping a model-name substring to `[input, output, cache read, cache write]` dollars per
