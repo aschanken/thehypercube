@@ -110,7 +110,9 @@ class CommandAdapter(Adapter):
         env = {**os.environ, **self.extra_env, **benv, "HC_PROMPT_FILE": str(pf),
                "HC_TASK": ctx.task.id, "PATH": f"{ctx.run_dir / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}
         ctx.transcript.emit("adapter", "agent.start", cmd=cmd)
-        proc = subprocess.Popen(cmd, shell=True, cwd=workdir, env=env, stdout=subprocess.PIPE,
+        # No stdin: an agent CLI that sees an inherited terminal or pipe may wait on it forever (pi -p does when
+        # hypercube runs from a background job).
+        proc = subprocess.Popen(cmd, shell=True, cwd=workdir, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, start_new_session=True)
         if ctx.sampler is not None:
             ctx.sampler.session = proc.pid  # start_new_session makes the pid the session id
