@@ -117,8 +117,8 @@ replay of its commands. The page is a general report template; see [docs/report-
 
 `hypercube report --html` masks email addresses (an agent may commit with its operator's real address) and any
 strings listed in `HC_REDACT` (comma-separated); `--no-redact` turns that off. A task whose sandbox holds someone's
-own code sets `report: {private_output: true}` (talent-mode does), and the report then keeps its commands but not
-what they printed.
+own code sets `report: {private_output: true}` (talent-mode does), and the report then shows only the kind, timing and
+exit code of its actions, never the commands or what they printed.
 
 Use `--label` on `hypercube run` to name a configuration (harness plus model plus settings); reports group
 by it. Costs come from the agent when it reports them, otherwise from `HC_PRICES`, a JSON object (or a

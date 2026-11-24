@@ -64,12 +64,13 @@ def _is_baseline(m: dict) -> bool:
     return _g(m, "agent", "adapter") in BASELINES
 
 
-WITHHELD = "(output withheld: this task's sandbox holds private source; see the run folder)"
+WITHHELD = "(withheld: this task's sandbox holds private source; see the run folder)"
 
 
 def _private(task_id: str) -> bool:
     """A task can mark its command output as private (`report: {private_output: true}` in task.yaml), for
-    sandboxes that hold someone's own code. The report then keeps the commands and drops what they printed."""
+    sandboxes that hold someone's own code. The report then keeps each action's kind, timing and exit code, and
+drops both the command (an edit can carry quoted source) and what it printed."""
     try:
         from .task import load
         return bool((load(task_id).spec.get("report") or {}).get("private_output"))
@@ -90,13 +91,13 @@ def _steps(run_dir: Path, actor: str, private: bool = False) -> list[dict]:
             cmd = d.get("cmd", "")
             text = "\n".join(x.rstrip() for x in (d.get("stdout"), d.get("stderr")) if x and x.strip())
             out.append({"t": max(0, round(t - (d.get("duration") or 0), 2)) if t is not None else None,
-                        "kind": metricsmod.command_kind(cmd), "cmd": _clip(cmd, 1400), "exit": d.get("exit_code"),
-                        "dur": d.get("duration"), "out": WITHHELD if private and text else _clip(text, 1600)})
+                        "kind": metricsmod.command_kind(cmd), "cmd": f"{metricsmod.command_kind(cmd)} command (withheld)" if private else _clip(cmd, 1400),
+                        "exit": d.get("exit_code"), "dur": d.get("duration"), "out": WITHHELD if private and text else _clip(text, 1600)})
         elif e["kind"] == "file.write":
-            out.append({"t": t, "kind": "edit", "cmd": f"write {d.get('path')}", "exit": 0, "dur": None,
+            out.append({"t": t, "kind": "edit", "cmd": "write (withheld)" if private else f"write {d.get('path')}", "exit": 0, "dur": None,
                         "out": f"{d.get('bytes', 0):,} bytes written"})
         elif e["kind"] == "file.read":
-            out.append({"t": t, "kind": "explore", "cmd": f"read {d.get('path')}", "exit": 0, "dur": None, "out": ""})
+            out.append({"t": t, "kind": "explore", "cmd": "read (withheld)" if private else f"read {d.get('path')}", "exit": 0, "dur": None, "out": ""})
     return sorted(out, key=lambda s: (s["t"] is None, s["t"] or 0))
 
 
@@ -131,7 +132,8 @@ def _run_detail(m: dict, group: str) -> dict:
     if (run_dir / "grades.json").exists():
         grades = json.loads((run_dir / "grades.json").read_text())
     actor = "reference" if _g(m, "agent", "adapter") == "reference" else "agent"
-    steps = _steps(run_dir, actor, _private(m["task"]))
+    private = _private(m["task"])
+    steps = _steps(run_dir, actor, private)
     flaky = o.get("flaky_checks") or {}
     total_w = sum(ch.get("weight") or 0 for ch in grades.get("checks") or [])
     checks = []
@@ -140,7 +142,7 @@ def _run_detail(m: dict, group: str) -> dict:
         w = ch.get("weight") or 0
         right = f"{ch.get('score', 0) * w:g} of {w:g} pts" if w else ("gate" if ch.get("required") else "")
         checks.append({"label": ch.get("title") or ch["id"], "state": state, "required": bool(ch.get("required")),
-                       "right": right, "text": _clip(str(ch.get("detail") or ""), 420)})
+                       "right": right, "text": WITHHELD if private and ch.get("detail") else _clip(str(ch.get("detail") or ""), 420)})
     blocks: list[dict] = []
     if not o.get("passed") and not _is_baseline(m):
         why = FAILURE_WORDS.get(o.get("failure_class"), o.get("failure_class") or "failed")
