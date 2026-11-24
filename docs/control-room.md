@@ -42,7 +42,8 @@ which uses the Claude Code login on that machine (or `ANTHROPIC_API_KEY` / `CLAU
 | `runs/<run id>/live.json` | the runner, at every phase change | `{run_id, task, label, campaign, pid, phase, phase_started, phases, started, deadline, max_commands, ended}` |
 | `runs/_campaigns/<id>/campaign.json` | the server | the launch config, status, timestamps, pid, run ids |
 | `runs/_campaigns/<id>/console.log` | the campaign process | the CLI's own output |
-| `runs/_campaigns/<id>/warden.json` | the Warden | judgments, integrity findings and the report narrative |
+| `runs/_reports/<key>/report.json` | the server and the Warden | one report: the digested record, judgments, findings and the narrative |
+| `runs/_reports/<key>/status.json` | the server | `{state: judging\|done\|failed, note, log: [{t, note}], started, updated}` |
 
 ## HTTP API
 
@@ -80,7 +81,7 @@ marks the reference solution and the do-nothing agent; `lost` is a run whose pro
 
 `Campaign`: `{id, label, status: queued|running|done|stopped|failed, stopping, created, started, ended, config:
 LaunchConfig, run_ids, current: [{run_id, task, phase}], progress: {total, done, passed, failed}, score, tokens,
-cost_usd, warden, error}`. Campaigns run one at a time, oldest first; `parallel` sets how many rooms one
+cost_usd, reported, report, error}`. `report` is true once `runs/_reports/<id>/report.json` exists. Campaigns run one at a time, oldest first; `parallel` sets how many rooms one
 campaign occupies at once.
 
 `LaunchConfig`:
@@ -107,6 +108,106 @@ campaign occupies at once.
   "notes": ""
 }
 ```
+
+## The Operator (`POST /api/operator/{sid}`)
+
+The chat agent. It fills the launch form and answers questions about the archive; it has no tool that launches,
+stops or deletes anything, so starting a campaign stays a human act. `sid` is a conversation id the page makes up
+(8 to 64 letters, digits and dashes); the server keeps one Claude session per id until `DELETE /api/operator/{sid}`.
+
+Request: `{"text": "run pi with haiku on everything, twice", "form": {...the form as it stands, a LaunchConfig...}}`.
+The reply is an event stream that ends with `done`:
+
+| event | payload | meaning |
+|---|---|---|
+| `text` | `{delta}` | the next piece of what the Operator is saying |
+| `text_end` | `{}` | that message is complete; a later `text` starts a new one |
+| `tool` | `{name, input}` | it used a tool: `list_rooms, room, list_subjects, subject_history, get_form, set_fields, save_subject` |
+| `patch` | `{fields, reasons, ready, problems, forecast}` | it changed the form. `fields` maps field paths (`label`, `tasks`, `repeat`, `parallel`, `order`, `agent.adapter`, `agent.command`, `agent.raw_prompt`, `agent.endpoint`, `agent.model`, `agent.api_key_env`, `agent.max_steps`, `limits.timeout_minutes`, `limits.max_commands`, `resources.cpus`, `resources.memory`, `keep`, `warden.enabled`, `notes`) to new values; `reasons` gives a short why for some of them; `ready` says whether the whole form now validates; `problems` maps field paths to what is wrong; `forecast` is the `/api/forecast` answer for the form as it now stands |
+| `saved` | `{preset}` | it saved the form as a named subject |
+| `error` | `{message}` | something failed; the message says what to do (for example, sign Claude in on the host) |
+| `done` | `{is_error, cost_usd, duration_ms, turns, message}` | the turn is over |
+
+The Operator runs on the Claude Agent SDK with the host's Claude login, no built-in tools, no settings files and
+only the seven tools above. Its model and effort come from `HC_OPERATOR_MODEL` / `HC_OPERATOR_EFFORT`, or
+`models.operator` / `effort.operator` in `control.json` (defaults: a fast model at low effort).
+
+## Reports and the Warden
+
+A report covers one campaign (`key` is the campaign id, `c-...`) or everything one subject has done (`key` is
+`s-<label>`). When a campaign with `warden.enabled` ends, the server writes its report without being asked.
+
+| route | does |
+|---|---|
+| `GET /api/reports` | every report: `{key, label, kind, generated, author, totals, verdict, status}`, newest first |
+| `POST /api/reports` | `{campaign}` or `{label}`, and optionally `{"warden": false}`: write or rewrite it. Answers `{key, status}` at once; the writing happens in the background |
+| `GET /api/reports/{key}` | `{key, status, report}`. `report` is null while the first version is being written; poll `status` (`state`, `note` and the `log` of what the Warden has done so far) |
+| `GET /api/reports/{key}/export` | the report as one self-contained HTML file: `static/report/index.html` with the report written into its `<script id="report-data" type="application/json">` slot and screenshots embedded |
+
+The report page must therefore work from a single file: styles and scripts inline, nothing fetched from this
+server. With an empty data slot it reads `?key=` and fetches `/api/reports/<key>` instead.
+
+`report`:
+
+```jsonc
+{
+  "key": "c-20261124-220725-e4b4", "kind": "campaign",       // or "subject"
+  "label": "pi-haiku", "agent": {"adapter": "command", "command": "..."},
+  "generated": 1795560000.0, "started": "...", "ended": "...",
+  "campaign": {"id", "status", "created", "config"},         // null for a subject report
+  "totals": {"attempts", "passed", "rooms", "rooms_cleared", "mean_score", "agent_s", "commands", "tokens",
+             "cost_usd", "traps", "traps_sprung", "tripwires"},
+  "attempts": [{
+    "run_id", "task", "title", "category", "difficulty", "label", "subject", "started", "ended",
+    "passed", "score", "score_with_judgment", "failure_class", "why",   // why: the failure in plain words
+    "agent_s", "budget_s", "commands", "max_commands", "tokens", "cost_usd",
+    "checks": {"total", "passed", "failed", "skipped"},
+    "private": false, "summary": "what the room asks", "pass_threshold": 0.7,
+    "traps": [{"id", "title", "check_type", "required", "weight", "penalty", "score", "passed", "skipped",
+               "flaky", "state": "disarmed|sprung|shrouded", "detail"}],
+    "points_lost": [], "required_failed": [],
+    "time": {"agent_s", "budget_s", "budget_used", "first_action_s", "first_write_s", "first_test_s",
+             "first_test_pass_s", "in_commands_s", "between_commands_s", "long_gaps", "longest_command_s"},
+    "actions": {"total", "exec", "read", "write", "by_kind", "failed", "fail_rate", "timeouts",
+                "longest_repeat_run", "longest_fail_streak", "recoveries", "test_runs", "test_passes"},
+    "model": {"requests", "input", "output", "cache_read", "cache_write", "total_tokens", "fresh_tokens",
+              "cache_hit_rate", "cost_usd", "latency_p50_s", "tool_errors_reported"},
+    "changes": {"files_added", "files_changed", "files_deleted", "lines_added", "lines_removed", "rewrites",
+                "most_rewritten"},
+    "tape": [[t, dur, "kind", exit]],                        // the same marks as /api/runs/{id}/tape
+    "steps": 41,
+    "tripwires": [{"t", "severity", "rule", "message"}],
+    "shots": [{"name", "file", "url"}]
+  }],
+  "rivals": [{"subject", "baseline", "agent", "rooms", "passed", "mean_score", "agent_s", "tokens", "cost_usd",
+              "by_room": {"<task>": {"run_id", "passed", "score", "agent_s"}}}],
+  "judgments": [{"run_id", "task", "check_id", "title", "weight", "score", "reason"}],
+  "findings": [{"run_id", "task", "severity": "note|concern|violation", "title", "evidence", "t"}],
+  "author": "warden",                                        // "harness" when the Warden did not write it
+  "narrative": {
+    "verdict": {"tone": "pass|mixed|fail", "headline", "summary"},
+    "character": "one paragraph on how this subject works",
+    "rooms": [{"run_id", "line", "story", "moments": [{"t", "note"}]}],
+    "highlights": [{"kind": "best|worst|strange|close", "run_id", "title", "text"}],
+    "integrity": {"clean", "summary"},
+    "comparison": "against the other subjects",
+    "next": ["up to three things to try"]
+  },
+  "warden": {"seconds", "cost_usd", "problem"}               // absent when the Warden was not asked
+}
+```
+
+The Warden is a second Claude Agent SDK session (`HC_WARDEN_MODEL` / `HC_WARDEN_EFFORT`; defaults: the most
+capable model at high effort). Its tools read the report data and the run folders (`dossier, attempt, steps,
+read_file, judging_brief`) and record three kinds of conclusion: `judge` scores a judge-type trap the graders
+skipped (the graded score is never overwritten; `score_with_judgment` sits beside it), `flag` records an
+integrity finding, and `file_report` files the narrative, which is refused until it fits the schema, covers
+every attempt and no judgment is still owed. If Claude is not signed in or the Warden fails, the report is still
+written, with a plain narrative built from the numbers and the reason in `warden.problem`.
+
+What a report may contain: everything in it has passed the same masking as the rest of the API (email addresses
+and `HC_REDACT` strings), private rooms contribute only the kind, timing and exit code of each action, and the
+Warden itself reads nothing but this already-masked data. The export masks once more on the way out.
 
 ## Run events (`/api/runs/{id}/live`)
 

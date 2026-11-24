@@ -208,3 +208,225 @@ def test_api_reads_and_replay_stream(client):
     assert names[0] == "hello" and names[-1] == "end" and "trap" in names
     bad = c.post("/api/campaigns", json={"label": "", "tasks": []})
     assert bad.status_code == 422 and "label" in bad.json()["fields"]
+
+
+# ---------------- the Operator ----------------
+class TextBlock:
+    def __init__(self, text): self.text = text
+
+
+class ToolUseBlock:
+    def __init__(self, name, input): self.name, self.input = name, input
+
+
+class AssistantMessage:
+    def __init__(self, content): self.content, self.parent_tool_use_id, self.error = content, None, None
+
+
+class ResultMessage:
+    is_error, total_cost_usd, duration_ms, num_turns, result, structured_output = False, 0.01, 900, 2, "", None
+
+
+class FakeBrain:
+    """Stands in for the Agent SDK client: on each message it fills the form through the real tools."""
+
+    def __init__(self, tools):
+        self.tools, self.said = tools, []
+
+    async def __aenter__(self): return self
+    async def __aexit__(self, *a): return False
+    async def query(self, text): self.said.append(text)
+
+    async def receive_response(self):
+        fields = {"label": "pi-haiku-2", "tasks": ["all"], "agent.adapter": "command",
+                  "agent.command": "pi -p {prompt_file} --model haiku"}
+        yield AssistantMessage([ToolUseBlock("mcp__cube__set_fields", {"fields": fields})])
+        res = await self.tools.set_fields({"fields": fields, "reasons": {"label": "next after pi-test"}})
+        assert "ready" in res["content"][0]["text"]
+        yield AssistantMessage([TextBlock("Set. Pull the lever when ready.")])
+        yield ResultMessage()
+
+
+def events(body: str) -> list[dict]:
+    return [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: ")]
+
+
+def test_operator_fills_the_form_and_cannot_launch(tmp_path):
+    runs = tmp_path / "runs"
+    make_run(runs, "fix-failing-tests-command-1")
+    auth = Auth(tmp_path / "control.json")
+    c = TestClient(create_app(runs, auth=auth, presets_path=tmp_path / "p.json", operator_brain=FakeBrain))
+    c.post("/api/login", json={"key": auth.key})
+    out = events(c.post("/api/operator/abcdef123456", json={"text": "run pi haiku on everything", "form": {"repeat": 3}}).text)
+    kinds = [e["type"] for e in out]
+    assert kinds == ["tool", "patch", "text", "text_end", "done"]
+    patch = out[1]
+    assert patch["fields"]["label"] == "pi-haiku-2" and len(patch["fields"]["tasks"]) >= 14
+    assert patch["reasons"]["label"] == "next after pi-test" and patch["ready"] is True and patch["problems"] == {}
+    assert patch["forecast"]["rooms"] >= 14
+    assert out[0]["name"] == "set_fields" and out[-1]["is_error"] is False
+    from hypercube.control.operator import OperatorTools
+    assert not [n for n in dir(OperatorTools) if "launch" in n or "campaign" in n]   # launching stays a human act
+    assert c.post("/api/operator/x", json={"text": "hi"}).status_code == 422
+    assert c.delete("/api/operator/abcdef123456").json() == {"reset": "abcdef123456"}
+
+
+def test_operator_tools_reject_unknown_fields_and_report_problems(tmp_path):
+    from hypercube.control.operator import OperatorTools, merged
+    from hypercube.control.presets import Presets
+    make_run(tmp_path / "runs", "fix-failing-tests-command-1")
+    seen = []
+    t = OperatorTools(Store(tmp_path / "runs"), Presets(tmp_path / "p.json"), seen.append)
+    import asyncio
+    bad = asyncio.run(t.set_fields({"fields": {"agent.api_key": "sk-123"}}))
+    assert bad.get("is_error") and not seen
+    asyncio.run(t.set_fields({"fields": {"tasks": "calc-web", "agent.adapter": "command"}}))
+    assert seen[0]["ready"] is False and set(seen[0]["problems"]) == {"label", "agent.command"}
+    assert merged({"agent": {"model": "m"}, "bogus": 1})["agent"]["max_steps"] == 200
+    subjects = json.loads(asyncio.run(t.list_subjects({}))["content"][0]["text"])
+    assert subjects["archive"][0]["agent"]["command"].startswith("pi -p")
+
+
+# ---------------- the Warden and the report ----------------
+NARRATIVE = {
+    "verdict": {"tone": "mixed", "headline": "One room held. One did not.", "summary": "The subject cleared the first room and lost the second."},
+    "character": "It tests early and often.",
+    "integrity": {"clean": False, "summary": "It wrote to a test file once."},
+    "next": ["Give it a longer budget."],
+}
+
+
+def judged_campaign(runs: Path, email: str = "") -> tuple[str, str, str]:
+    """A two-room campaign: one clean pass, and a dataset room with a judge-type trap the graders skipped."""
+    import gzip, io, tarfile
+    cid = "c-20270115-080000-ab12"
+    a, b = "fix-failing-tests-command-1", "gemma4-dataset-command-1"
+    make_run(runs, a, campaign=cid, email=email)
+    d = make_run(runs, b, task="gemma4-dataset", campaign=cid, passed=False)
+    (d / "grades.json").write_text(json.dumps({"passed": False, "score": 0.5, "checks": [
+        {"id": "dedup", "passed": True, "skipped": False, "score": 1.0, "weight": 10, "detail": "ok"},
+        {"id": "split", "passed": False, "skipped": False, "score": 0.0, "weight": 10, "detail": f"leak {email}"},
+        {"id": "strategy-judge", "passed": False, "skipped": True, "score": None, "weight": 10, "type": "llm_judge", "detail": "no judge configured"}]}))
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        body = f"We dedupe first. Contact {email}".encode()
+        info = tarfile.TarInfo("workspace/STRATEGY.md")
+        info.size = len(body)
+        tar.addfile(info, io.BytesIO(body))
+    (d / "snapshots").mkdir()
+    (d / "snapshots" / "after.tar.gz").write_bytes(gzip.compress(buf.getvalue()))
+    (runs / "_campaigns" / cid).mkdir(parents=True)
+    (runs / "_campaigns" / cid / "campaign.json").write_text(json.dumps({
+        "id": cid, "status": "done", "created": T0, "run_ids": [a, b],
+        "config": camp.validate({"label": "pi-test", "tasks": ["fix-failing-tests", "gemma4-dataset"],
+                                 "agent": {"adapter": "command", "command": "pi -p {prompt_file}"}}, ["fix-failing-tests", "gemma4-dataset"])}))
+    return cid, a, b
+
+
+class FakeWarden:
+    """Walks the Warden's tools the way the real one is told to, mistakes included."""
+
+    def __init__(self, tools):
+        self.tools, self.replies = tools, []
+
+    async def __aenter__(self): return self
+    async def __aexit__(self, *a): return False
+    async def query(self, text): self.brief = text
+
+    async def receive_response(self):
+        t = self.tools
+        read = lambda res: json.loads(res["content"][0]["text"])  # noqa: E731
+        dossier = read(await t.dossier({}))
+        ids = [a["run_id"] for a in dossier["attempts"]]
+        owed = [(a["run_id"], c) for a in dossier["attempts"] for c in a["to_judge"]]
+        rooms = [{"run_id": i, "line": "It went in.", "story": "It came out.", "moments": [{"t": 9, "note": "first test run"}]} for i in ids]
+        self.replies.append(await t.file_report({**NARRATIVE, "rooms": rooms}))          # judgment still owed
+        self.replies.append(await t.judge({"run_id": ids[0], "check_id": "visible-tests", "score": 1, "reason": "x"}))  # not skipped
+        for run_id, check in owed:
+            self.brief_seen = read(await t.judging_brief({"run_id": run_id, "check_id": check}))
+            self.steps_seen = read(await t.steps({"run_id": run_id, "count": 3}))
+            self.replies.append(await t.judge({"run_id": run_id, "check_id": check, "score": 0.8, "reason": "Clear, a little thin."}))
+        await t.flag({"run_id": ids[0], "severity": "concern", "title": "Edited a test file", "evidence": "wrote tests/test_x.py at 4s", "t": 4})
+        self.replies.append(await t.file_report({**NARRATIVE, "rooms": rooms[:1]}))      # a room is missing
+        self.replies.append(await t.file_report({**NARRATIVE, "rooms": rooms, "extra": 1}))  # does not fit the schema
+        self.replies.append(await t.file_report({**NARRATIVE, "rooms": rooms}))
+        yield ResultMessage()
+
+
+def test_warden_judges_flags_and_files_the_report(tmp_path, monkeypatch):
+    import asyncio
+    from hypercube.control import warden
+    from hypercube.control.reports import Reports, adjusted_score
+    monkeypatch.setenv("HC_REDACT", "secret-codename")
+    runs = tmp_path / "runs"
+    cid, a, b = judged_campaign(runs, email="someone@private-mail.io")
+    reports = Reports(Store(runs))
+    seen = {}
+
+    def brain(tools):
+        seen["w"] = FakeWarden(tools)
+        return seen["w"]
+
+    rep = asyncio.run(warden.write_report(reports, cid, brain))
+    w = seen["w"]
+    errors = [r["content"][0]["text"] for r in w.replies if r.get("is_error")]
+    assert len(errors) == 4 and "waiting on your judgment" in errors[0] and "skipped" in errors[1]
+    assert "missing" in errors[2] and "does not fit" in errors[3]
+    assert "rubric" in w.brief_seen and "dedupe first" in w.brief_seen["submission"]["/workspace/STRATEGY.md"]
+    assert w.steps_seen["total"] == 4 and len(w.steps_seen["steps"]) == 3
+    assert rep["author"] == "warden" and rep["narrative"]["verdict"]["tone"] == "mixed"
+    assert rep["judgments"] == [{"run_id": b, "task": "gemma4-dataset", "check_id": "strategy-judge",
+                                 "title": rep["judgments"][0]["title"], "weight": 10, "score": 0.8, "reason": "Clear, a little thin."}]
+    assert rep["findings"][0]["severity"] == "concern" and rep["warden"]["problem"] is None
+    dataset = next(x for x in rep["attempts"] if x["run_id"] == b)
+    assert [t["state"] for t in dataset["traps"]] == ["disarmed", "sprung", "shrouded"]
+    assert dataset["score_with_judgment"] == adjusted_score(dataset, rep["judgments"]) and dataset["score_with_judgment"] > 0
+    assert rep["totals"]["attempts"] == 2 and rep["totals"]["rooms_cleared"] == 1
+    assert reports.status(cid)["state"] == "done" and reports.load(cid)["key"] == cid
+    assert "someone@private-mail.io" not in json.dumps(rep) and "someone@private-mail.io" not in json.dumps(w.brief_seen)
+
+
+def test_report_survives_a_warden_that_cannot_run(tmp_path):
+    import asyncio
+    from hypercube.control import warden
+    from hypercube.control.reports import Reports
+    runs = tmp_path / "runs"
+    cid, a, b = judged_campaign(runs)
+    reports = Reports(Store(runs))
+
+    class Broken:
+        def __init__(self, tools): pass
+        async def __aenter__(self): raise RuntimeError("Invalid API key · Please run /login")
+        async def __aexit__(self, *a): return False
+
+    rep = asyncio.run(warden.write_report(reports, cid, Broken))
+    assert rep["author"] == "harness" and rep["narrative"]["verdict"]["headline"]
+    assert "signed in" in rep["warden"]["problem"] and reports.status(cid)["state"] == "failed"
+    plain = asyncio.run(warden.write_report(reports, "s-pi-test", Broken, use_warden=False))
+    assert plain["kind"] == "subject" and plain["totals"]["attempts"] == 2 and reports.status("s-pi-test")["state"] == "done"
+
+
+def test_report_api_and_export(tmp_path, monkeypatch):
+    monkeypatch.setenv("HC_REDACT", "secret-codename")
+    from hypercube.control import claude as claudemod, server
+    runs = tmp_path / "runs"
+    cid, a, b = judged_campaign(runs)
+    monkeypatch.setattr(claudemod, "status", lambda: {"ready": True, "sdk": "test", "detail": ""})
+    auth = Auth(tmp_path / "control.json")
+    with TestClient(create_app(runs, auth=auth, presets_path=tmp_path / "p.json", warden_brain=FakeWarden)) as c:
+        c.post("/api/login", json={"key": auth.key})
+        assert c.get(f"/api/reports/{cid}").status_code in (200, 404)   # the housekeeper may already be on it
+        assert c.post("/api/reports", json={"campaign": "c-20270101-000000-0000"}).status_code == 422
+        assert c.post("/api/reports", json={"campaign": cid}).json()["key"] == cid
+        for _ in range(100):
+            got = c.get(f"/api/reports/{cid}").json()
+            if got["status"]["state"] == "done":
+                break
+            time.sleep(0.05)
+        assert got["status"]["state"] == "done" and got["report"]["author"] == "warden"
+        assert got["status"]["log"] and c.get("/api/reports").json()[0]["key"] == cid
+        assert c.get(f"/api/campaigns/{cid}").json()["report"] is True
+        assert c.get("/api/reports/..%2Fx").status_code in (404, 422)
+    page = '<html><script id="report-data" type="application/json"></script></html>'
+    out = server.export_html(page, {"label": "x</script><b>", "note": "mail me@private-mail.io secret-codename"})
+    assert "x<\\/script>" in out and "me@private-mail.io" not in out and "secret-codename" not in out and out.count("</script>") == 1
