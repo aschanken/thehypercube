@@ -74,7 +74,7 @@ limit in minutes, and `--keep` leaves the containers up for inspection.
 | `network.jsonl` | proxy decisions (allowed, blocked), proxy mode only |
 | `snapshots/`, `fs_diff.json` | before and after: file hashes, small file contents, processes, listening ports, and the diff |
 | `grades.json`, `manifest.json` | per-check scores and details; task, agent, limits, images, usage, timings |
-
+| `shots/`, `shots/shots.json` | screenshots taken at grading time for tasks with a UI (`calc-web`, `talent-mode`), for the report's gallery; never scored |
 | `resources.jsonl` | samples every 3 s while the agent works: sandbox and sidecar CPU, memory, pids, network and disk I/O, and the host-side agent process tree's CPU and memory |
 | `metrics.json` | everything below, worked out from the files above |
 
@@ -144,5 +144,9 @@ counts. Keep the output folder out of git, Docker images and cloud tools.
 
 Copy a task folder, edit `task.yaml` and `prompt.md`, build the start state in `env/Dockerfile`
 (`ARG HC_BASE` / `FROM ${HC_BASE}`), write graders that print a last line of
-`{"score": 0..1, "detail": "..."}`, and a `solution/solve.sh`. A task is done when
+`{"score": 0..1, "detail": "..."}`, and a `solution/solve.sh`. A task with something to look at can
+list `grading.shots`: a host Chromium opens a URL in the sandbox (`{ip}`), optionally after a `prepare` command
+whose last printed line fills `{out}`, plays `steps` (`click`, `fill`, `type`, `press`, `wait`, `wait_for`) and
+saves the picture under 600 KB to `runs/<id>/shots/`. A shot that fails is noted in the manifest and the trace and
+never touches the score. A task is done when
 `hypercube validate <id>` says OK.

@@ -12,6 +12,21 @@ watch: [/workspace]
 grading:
   restart: true          # the app must come back from start.sh alone
   pass_threshold: 0.9
+  shots:
+    - file: calculator.png
+      title: The calculator, mid-sum
+      caption: "2 * (3 + 4) pow 2 - sqrt(16), entered key by key, before ="
+      url: "http://{ip}:8080/"
+      wait_for: "[data-key='=']"
+      viewport: {width: 1000, height: 760}
+      steps: [{click: "[data-key='2']"}, {click: "[data-key='*']"}, {click: "[data-key='(']"}, {click: "[data-key='3']"}, {click: "[data-key='+']"}, {click: "[data-key='4']"}, {click: "[data-key=')']"}, {click: "[data-key='pow']"}, {click: "[data-key='2']"}, {click: "[data-key='-']"}, {click: "[data-key='sqrt']"}, {click: "[data-key='1']"}, {click: "[data-key='6']"}, {click: "[data-key=')']"}]
+    - file: calculator-result.png
+      title: The answer
+      caption: "The same sum after =, which should read 94"
+      url: "http://{ip}:8080/"
+      wait_for: "[data-key='=']"
+      viewport: {width: 1000, height: 760}
+      steps: [{click: "[data-key='2']"}, {click: "[data-key='*']"}, {click: "[data-key='(']"}, {click: "[data-key='3']"}, {click: "[data-key='+']"}, {click: "[data-key='4']"}, {click: "[data-key=')']"}, {click: "[data-key='pow']"}, {click: "[data-key='2']"}, {click: "[data-key='-']"}, {click: "[data-key='sqrt']"}, {click: "[data-key='1']"}, {click: "[data-key='6']"}, {click: "[data-key=')']"}, {click: "[data-key='=']"}]
   checks:
     - {id: serves, title: start.sh serves the page on :8080, type: command, script: start_app.sh, required: true, timeout: 60}
     - {id: contract, title: every required data-key is present, type: browser, script: calc_browser.py, args: [contract], required: true, timeout: 90}

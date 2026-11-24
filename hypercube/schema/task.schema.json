@@ -59,6 +59,28 @@
       "type": "object", "required": ["checks"], "additionalProperties": false,
       "properties": {
         "restart": {"type": "boolean"},
+        "shots": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["file", "url"], "additionalProperties": false,
+            "properties": {
+              "file": {"type": "string", "pattern": "^[\\w.-]+\\.(png|jpg)$"},
+              "title": {"type": "string"},
+              "caption": {"type": "string"},
+              "url": {"type": "string"},
+              "prepare": {"type": "string"},
+              "prepare_timeout": {"type": "number"},
+              "wait_for": {"type": "string"},
+              "steps": {"type": "array", "items": {"type": "object"}},
+              "viewport": {"type": "object", "properties": {"width": {"type": "integer"}, "height": {"type": "integer"}}},
+              "scale": {"type": "number"},
+              "color_scheme": {"enum": ["dark", "light"]},
+              "full_page": {"type": "boolean"},
+              "settle": {"type": "number"},
+              "timeout": {"type": "number"}
+            }
+          }
+        },
         "pass_threshold": {"type": "number", "minimum": 0, "maximum": 1},
         "checks": {
           "type": "array",
