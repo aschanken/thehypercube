@@ -18,6 +18,11 @@ limits that to the labels named (`--versus ''` for none), `--baselines` adds the
 do-nothing agent, and `--title` sets the heading. It reads `metrics.json`, `grades.json` and `trace.jsonl`
 from each run folder, so it must run where the runs are.
 
+**Screenshots.** Put images in `runs/<run id>/shots/` (`.png`, `.webp` or `.jpg`, under 600 KB each) and the
+report shows them in a "What it built" section and in that run's drill-down, with the same task from the
+other agents beside them. An optional `shots/shots.json`, a list of `{"file", "title", "caption"}`, orders
+and describes them. Images are embedded in the page, because an artifact cannot load them from anywhere else.
+
 ## Any other report
 
 ```bash
@@ -88,6 +93,7 @@ Every block takes an optional `title`, `caption` (one line under the title) and 
 | `tape` | lanes on a shared clock | `lanes`: `label`, `end`, `ticks: [{t, dur, kind, label}]`, `flags: [{t, kind}]`, `detail` |
 | `line` | trend over ordered x | `x`: labels, `series: [{name, values}]`, `format`, `unit` |
 | `scatter` | two measures per point | `points`: `x`, `y`, `label`, `series` or `tone`, `detail`; `x`/`y`: `{label, format}` |
+| `gallery` | screenshots and other images; each opens full size | `items`: `src` (a `data:` URI, from `reportkit.image_uri(path)`), `title`, `caption`, `label`, `width`, `height`; `min` (column width), `height` (thumbnail height) |
 | `checks` | pass and fail list | `items`: `label`, `state`, `text`, `required`, `right` |
 | `log` | steps that open to show output | `steps`: `t`, `kind`, `cmd`, `exit`, `dur`, `out` |
 | `code` | preformatted text | `text` |

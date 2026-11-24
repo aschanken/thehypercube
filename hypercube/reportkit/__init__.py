@@ -21,8 +21,16 @@ import sys
 from pathlib import Path
 
 TEMPLATE = Path(__file__).with_name("template.html")
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml"}
+
+
+def image_uri(path: str | Path) -> str:
+    """An image file as a data: URI for a gallery item's "src". The page can load nothing else: artifacts block other hosts."""
+    import base64
+    path = Path(path)
+    return f"data:{IMAGE_TYPES[path.suffix.lower()]};base64," + base64.b64encode(path.read_bytes()).decode()
 BLOCK_TYPES = {"text", "callout", "code", "grid", "stats", "kv", "checks", "log", "table", "matrix", "bars", "stack",
-               "compare", "tape", "scatter", "line"}
+               "compare", "tape", "scatter", "line", "gallery"}
 
 
 def check(spec: dict) -> list[str]:

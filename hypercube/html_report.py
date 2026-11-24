@@ -28,6 +28,7 @@ FAILURE_WORDS = {
     "gave_up_early": "stopped early", "partial": "scored below the pass mark", "infra": "the harness had a problem",
 }
 BASELINES = ("reference", "noop")
+MAX_SHOT_BYTES = 600_000  # a screenshot bigger than this is left out rather than bloating the page
 
 
 def _g(d: dict, *path, default=None):
@@ -84,6 +85,30 @@ def _steps(run_dir: Path, actor: str) -> list[dict]:
     return sorted(out, key=lambda s: (s["t"] is None, s["t"] or 0))
 
 
+def _shots(run_dir: Path, label: str | None = None) -> list[dict]:
+    """Screenshots saved beside a run: runs/<id>/shots/*.png|webp|jpg, with an optional shots.json of
+    [{"file", "title", "caption"}] to order and describe them. Embedded, because the page can load nothing from outside."""
+    d = Path(run_dir) / "shots"
+    if not d.is_dir():
+        return []
+    meta = []
+    if (d / "shots.json").exists():
+        try:
+            meta = json.loads((d / "shots.json").read_text())
+        except json.JSONDecodeError:
+            meta = []
+    listed = {x.get("file") for x in meta}
+    meta += [{"file": p.name, "title": p.stem.replace("-", " ").replace("_", " ")} for p in sorted(d.iterdir())
+             if p.suffix.lower() in reportkit.IMAGE_TYPES and p.name not in listed]
+    out = []
+    for x in meta:
+        p = d / str(x.get("file"))
+        if p.is_file() and p.suffix.lower() in reportkit.IMAGE_TYPES and p.stat().st_size <= MAX_SHOT_BYTES:
+            out.append({k: v for k, v in {"src": reportkit.image_uri(p), "title": x.get("title"), "caption": x.get("caption"), "label": label,
+                                          "width": x.get("width"), "height": x.get("height")}.items() if v})
+    return out
+
+
 def _run_detail(m: dict, group: str) -> dict:
     run_dir = Path(m.get("_dir") or ".")
     o, t, a, md, c = (m.get(k) or {} for k in ("outcome", "time", "actions", "model", "changes"))
@@ -120,6 +145,9 @@ def _run_detail(m: dict, group: str) -> dict:
         {"k": "First edit", "v": t.get("first_write_s"), "format": "dur"},
         {"k": "Lines changed", "v": f"+{c.get('lines_added', 0)} / −{c.get('lines_removed', 0)}", "sub": f"in {(c.get('files_added') or 0) + (c.get('files_changed') or 0)} files"},
     ]})
+    shots = _shots(run_dir)
+    if shots:
+        blocks.append({"type": "gallery", "title": "What it built", "caption": "Select a picture to see it full size.", "items": shots, "min": 240, "height": 210})
     if checks:
         blocks.append({"type": "checks", "title": "Grader checks", "items": checks})
     if steps:
@@ -243,6 +271,19 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
     sections = [{"id": "results", "title": "Results by task", "nav": "Results",
                  "lede": "One row per task. Select a row to open the run: its grader checks, a clock of what it did, and a replay of every command.",
                  "blocks": [{"type": "table", "id": "results-table", "columns": cols, "rows": rows, "facets": ["category", "status"], "search": True}]}]
+
+    # ---- what it built: screenshots saved beside the runs, the subject's first, then the same task from the others
+    built = []
+    for t in tasks:
+        mine = _shots(Path(latest[(subject, t)].get("_dir") or "."), subject if len(order) > 1 else None)
+        if not mine:
+            continue
+        others = [x for w in order[1:] if (w, t) in latest for x in _shots(Path(latest[(w, t)].get("_dir") or "."), w)]
+        built.append({"type": "gallery", "title": t, "items": mine + others})
+    if built:
+        sections.append({"id": "built", "title": "What it built", "nav": "Screenshots",
+                         "lede": "A score says whether the work passed. These show what it looks like. Select a picture to see it full size.",
+                         "blocks": built})
 
     # ---- agents side by side
     if len(order) > 1:
