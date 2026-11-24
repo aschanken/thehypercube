@@ -66,7 +66,7 @@ def build(spec: dict, strict: bool = True) -> str:
     if problems and strict:
         raise ValueError("report spec: " + "; ".join(problems))
     # Inside <script>, only "</" and "<!--" can end or confuse the element; JSON lets us escape both.
-    data = json.dumps(spec, ensure_ascii=False, separators=(",", ":"), default=str).replace("</", "<\\/").replace("<!--", "\\u003c!--")
+    data = json.dumps(spec, ensure_ascii=False, separators=(",", ":"), default=str).replace("</", "<\\/").replace("<!--", "\\u003c!--").replace("\ufffd", "\\ufffd")
     page = TEMPLATE.read_text(encoding="utf-8")
     return page.replace("__REPORT_TITLE__", html.escape(str(spec.get("page_title") or spec.get("title") or "Report"))) \
                .replace("/*__REPORT_DATA__*/null", data)
