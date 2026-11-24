@@ -187,7 +187,7 @@ class Campaigns:
         runs = self.store.runs(campaign=c["id"])
         done = [r for r in runs if not r["live"] and not r["lost"]]
         total = len(c["config"]["tasks"]) * c["config"]["repeat"]
-        out = {k: c.get(k) for k in ("id", "label", "status", "created", "started", "ended", "config", "error", "pid")}
+        out = {k: c.get(k) for k in ("id", "label", "status", "created", "started", "ended", "config", "error", "pid", "reported")}
         out.update(run_ids=[r["run_id"] for r in reversed(runs)],
                    current=[{"run_id": r["run_id"], "task": r["task"], "phase": r["phase"]} for r in runs if r["live"]],
                    progress={"total": total, "done": len(done), "passed": sum(1 for r in done if r["passed"]),
@@ -196,7 +196,7 @@ class Campaigns:
                    tokens=sum(r["tokens"] or 0 for r in done) or None,
                    cost_usd=round(sum(r["cost_usd"] or 0 for r in done), 4) or None,
                    stopping=bool(c.get("stop_requested")) and c["status"] == "running",
-                   warden=(self.dir / c["id"] / "warden.json").exists())
+                   report=(self.store.runs_dir / "_reports" / c["id"] / "report.json").exists())
         if with_runs:
             out["runs"] = list(reversed(runs))
         return out
@@ -251,6 +251,13 @@ class Campaigns:
         self._procs[c["id"]] = proc
         c.update(status="running", started=time.time(), pid=proc.pid)
         self._save(c)
+
+    def mark(self, cid: str, **fields) -> None:
+        """Note something on the campaign's record (the server uses it to send the Warden in once)."""
+        with self._lock:
+            c = self._load(cid)
+            c.update(fields)
+            self._save(c)
 
     def stop(self, cid: str) -> dict:
         with self._lock:

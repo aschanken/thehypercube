@@ -6,8 +6,10 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
+import re
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -22,8 +24,11 @@ from .auth import COOKIE, SESSION_DAYS, Auth
 from .campaigns import Campaigns, ConfigError
 from .forecast import forecast
 from .live import RunFeed, Tail
+from .operator import Operators, sdk_brain
 from .presets import Presets
+from .reports import Reports, key_for
 from .store import NotFound, Store, mask
+from . import warden as wardenmod
 
 STATIC = Path(__file__).parent / "static"
 OPEN_PATHS = ("/api/session", "/api/login", "/login")
@@ -39,13 +44,55 @@ def sse(event: dict) -> bytes:
 
 
 def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth: Auth | None = None,
-               presets_path: Path | None = None) -> FastAPI:
-    app = FastAPI(title="TheHypercube control room", version=__version__, docs_url=None, redoc_url=None)
+               presets_path: Path | None = None, operator_brain=sdk_brain, warden_brain=wardenmod.sdk_brain) -> FastAPI:
     store = Store(runs_dir, tasks_dir)
     auth = auth or Auth()
     campaigns = Campaigns(store)
     presets = Presets(presets_path)
+    operators = Operators(store, presets, operator_brain)
+    reports = Reports(store)
+    writing: dict[str, asyncio.Task] = {}
+    one_warden = asyncio.Lock()   # reports are written one at a time, so a backlog cannot start a crowd of Wardens
+
+    def start_report(key: str, use_warden: bool = True) -> dict:
+        """Write (or rewrite) a report in the background. One writer per report at a time."""
+        task = writing.get(key)
+        if task and not task.done():
+            return reports.status(key)
+        st = reports.set_status(key, "judging", "queued")
+        use = use_warden and claudemod.status()["ready"]
+
+        async def write():
+            async with one_warden:
+                await wardenmod.write_report(reports, key, warden_brain, use_warden=use)
+
+        writing[key] = asyncio.create_task(write())
+        return st
+
+    async def housekeeping():
+        """Keeps the queue moving with no browser open, and sends the Warden in when a campaign ends."""
+        while True:
+            try:
+                for c in await asyncio.to_thread(campaigns.list):
+                    if c["status"] in ("done", "failed", "stopped") and c["config"]["warden"]["enabled"] \
+                            and c["progress"]["done"] and not c.get("reported"):
+                        await asyncio.to_thread(campaigns.mark, c["id"], reported=time.time())
+                        start_report(c["id"])
+            except Exception:  # never let one bad folder stop the clock
+                pass
+            await asyncio.sleep(2.0)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app_: FastAPI):
+        keeper = asyncio.create_task(housekeeping())
+        yield
+        keeper.cancel()
+        for t in writing.values():
+            t.cancel()
+
+    app = FastAPI(title="TheHypercube control room", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.store, app.state.auth, app.state.campaigns, app.state.presets = store, auth, campaigns, presets
+    app.state.reports = reports
 
     def who(request: Request) -> dict | None:
         return auth.identify(request.client.host if request.client else None, request.headers, request.cookies)
@@ -294,6 +341,62 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
 
         return stream(gen())
 
+    # ---------------- the Operator ----------------
+    @app.post("/api/operator/{sid}")
+    async def operator_say(sid: str, request: Request):
+        body = await request.json()
+        text = str((body or {}).get("text") or "").strip()
+        if not text:
+            raise HTTPException(422, "say something")
+        if not (8 <= len(sid) <= 64 and sid.replace("-", "").isalnum()):
+            raise HTTPException(422, "bad conversation id")
+        session_ = await operators.get(sid)
+
+        async def gen():
+            async for ev in session_.say(text[:8000], (body or {}).get("form")):
+                yield sse(mask(ev))
+
+        return stream(gen())
+
+    @app.delete("/api/operator/{sid}")
+    async def operator_reset(sid: str):
+        await operators.reset(sid)
+        return {"reset": sid}
+
+    # ---------------- reports ----------------
+    @app.get("/api/reports")
+    async def report_list():
+        return await bg(reports.list)
+
+    @app.post("/api/reports")
+    async def report_write(request: Request):
+        body = await request.json() or {}
+        key = key_for(body.get("campaign"), body.get("label"))
+        if not (await bg(reports.runs_for, key))[1]:
+            raise HTTPException(422, "there are no finished runs to report on")
+        return {"key": key, "status": start_report(key, use_warden=body.get("warden", True))}
+
+    @app.get("/api/reports/{key}")
+    async def report_get(key: str):
+        status = await bg(reports.status, key)
+        try:
+            report = await bg(reports.load, key)
+        except NotFound:
+            if status["state"] == "none":
+                raise
+            report = None
+        return {"key": key, "status": status, "report": report}
+
+    @app.get("/api/reports/{key}/export")
+    async def report_export(key: str):
+        report = await bg(reports.load, key)
+        template = STATIC / "report" / "index.html"
+        if not template.is_file():
+            raise HTTPException(503, "the report page is not installed")
+        html = await bg(export_html, template.read_text(encoding="utf-8"), await bg(reports.export_images, report))
+        name = re.sub(r"[^A-Za-z0-9._-]", "-", f"hypercube-report-{report.get('label')}-{key}") + ".html"
+        return HTMLResponse(html, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
     # ---------------- the interface ----------------
     @app.get("/{path:path}")
     async def interface(path: str):
@@ -307,6 +410,18 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
         return HTMLResponse(PLACEHOLDER)
 
     return app
+
+
+DATA_SLOT = re.compile(r'(<script[^>]*\bid="report-data"[^>]*>)(.*?)(</script>)', re.S)
+
+
+def export_html(template: str, report: dict) -> str:
+    """The report page as one file: the template with the report's data written into its data slot. Masked once
+    more on the way out, because this is the copy that gets published."""
+    report = mask(report)
+    if not DATA_SLOT.search(template):
+        raise HTTPException(500, 'the report template has no <script id="report-data"> slot')
+    return DATA_SLOT.sub(lambda m: m.group(1) + wardenmod.as_json(report) + m.group(3), template, count=1)
 
 
 def serve(host: str = "127.0.0.1", port: int = 7480, runs_dir: Path | None = None, new_key: bool = False) -> None:
