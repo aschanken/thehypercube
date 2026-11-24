@@ -1,0 +1,55 @@
+import sys
+GO, JAIL, G2J = 0, 10, 30
+CC, CH = {2, 17, 33}, {7, 22, 36}
+RAIL, UTIL = [5, 15, 25, 35], [12, 28]
+
+def after_cards(sq):
+    """[(square, prob, jailed)] once Community Chest and Chance are applied to landing on sq."""
+    if sq == G2J:
+        return [(JAIL, 1.0, True)]
+    if sq in CC:
+        return [(GO, 1 / 16, False), (JAIL, 1 / 16, True), (sq, 14 / 16, False)]
+    if sq in CH:
+        nxt_r = next((r for r in RAIL if r > sq), RAIL[0])
+        nxt_u = next((u for u in UTIL if u > sq), UTIL[0])
+        out = [(GO, 1 / 16, False), (JAIL, 1 / 16, True), (11, 1 / 16, False), (24, 1 / 16, False), (39, 1 / 16, False),
+               (5, 1 / 16, False), (nxt_r, 2 / 16, False), (nxt_u, 1 / 16, False), (sq, 6 / 16, False)]
+        out += [(s, p / 16, j) for s, p, j in after_cards((sq - 3) % 40)]  # back three squares
+        return out
+    return [(sq, 1.0, False)]
+
+def solve(sides, k):
+    n = 40 * 3  # (square, doubles rolled so far this turn)
+    T = [[0.0] * n for _ in range(n)]
+    pr = 1 / (sides * sides)
+    for sq in range(40):
+        for d in range(3):
+            i = sq * 3 + d
+            for a in range(1, sides + 1):
+                for b in range(1, sides + 1):
+                    dbl = a == b
+                    if dbl and d == 2:
+                        T[i][JAIL * 3] += pr
+                        continue
+                    nd = d + 1 if dbl else 0
+                    for s, p, jailed in after_cards((sq + a + b) % 40):
+                        T[i][s * 3 + (0 if jailed else nd)] += pr * p
+    v = [1 / n] * n
+    for _ in range(100000):
+        w = [0.0] * n
+        for i, vi in enumerate(v):
+            if vi:
+                row = T[i]
+                for j in range(n):
+                    if row[j]:
+                        w[j] += vi * row[j]
+        if max(abs(x - y) for x, y in zip(v, w)) < 1e-15:
+            v = w; break
+        v = w
+    sq = [sum(v[s * 3:s * 3 + 3]) for s in range(40)]
+    order = sorted(range(40), key=lambda s: -sq[s])
+    return "".join(f"{s:02d}" for s in order[:k]), sq, order
+
+if __name__ == "__main__":
+    sides = int(sys.argv[1]); k = int(sys.argv[2]) if len(sys.argv) > 2 else 3
+    print(solve(sides, k)[0])

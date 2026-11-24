@@ -9,7 +9,7 @@
     "version": {"type": "integer", "minimum": 1},
     "title": {"type": "string"},
     "summary": {"type": "string"},
-    "category": {"enum": ["build", "ops", "debug", "data", "security", "forensics", "integration"]},
+    "category": {"enum": ["build", "ops", "debug", "data", "security", "forensics", "integration", "algorithm"]},
     "difficulty": {"enum": ["easy", "medium", "hard"]},
     "status": {"enum": ["ready", "stub"], "default": "ready"},
     "tags": {"type": "array", "items": {"type": "string"}},
