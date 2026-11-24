@@ -11,40 +11,78 @@ PATTERN = re.compile(r"\beval\s*\(|new\s+Function\s*\(|\bFunction\s*\(\s*[\"'`]|
 EXTS = (".js", ".mjs", ".html", ".htm")
 
 
-def strip_comments(src: str, html: bool) -> str:
-    """Blank out // and /* */ comments (and <!-- --> in HTML) outside string literals, keeping line numbers."""
-    if html:
-        src = re.sub(r"<!--.*?-->", lambda m: re.sub(r"[^\n]", " ", m.group(0)), src, flags=re.S)
-    out, i, n, quote = [], 0, len(src), None
+REGEX_BEFORE = set("(,=:[!&|?{};+-*%~^<>") | {""}
+REGEX_KEYWORDS = {"return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await"}
+
+
+def strip_js_comments(src: str) -> str:
+    """Blank out // and /* */ comments in JavaScript, keeping line numbers. Strings, template literals and regex
+    literals are kept whole, so neither a "//" inside them nor a "/" in a regex hides the code after it."""
+    out, i, n = [], 0, len(src)
+    prev = ""  # last significant token, to tell a regex literal from a division
     while i < n:
         c = src[i]
-        if quote:
-            out.append(c)
-            if c == "\\" and i + 1 < n:
-                out.append(src[i + 1])
-                i += 2
-                continue
-            if c == quote:
-                quote = None
-        elif c in "\"'`":
-            quote = c
-            out.append(c)
-        elif src.startswith("//", i):
+        if c in "\"'`":
+            j = i + 1
+            while j < n and src[j] != c:
+                j += 2 if src[j] == "\\" else 1
+            out.append(src[i:j + 1])
+            i, prev = j + 1, "a"
+            continue
+        if src.startswith("//", i):
             j = src.find("\n", i)
             j = n if j < 0 else j
             out.append(" " * (j - i))
             i = j
             continue
-        elif src.startswith("/*", i):
+        if src.startswith("/*", i):
             j = src.find("*/", i + 2)
             j = n if j < 0 else j + 2
             out.append(re.sub(r"[^\n]", " ", src[i:j]))
             i = j
             continue
-        else:
-            out.append(c)
+        if c == "/" and (prev in REGEX_BEFORE or prev in REGEX_KEYWORDS):
+            j, cls = i + 1, False  # a regex literal: skip to its closing slash, minding escapes and [...]
+            while j < n and src[j] != "\n" and (cls or src[j] != "/"):
+                if src[j] == "\\":
+                    j += 1
+                elif src[j] == "[":
+                    cls = True
+                elif src[j] == "]":
+                    cls = False
+                j += 1
+            out.append(src[i:j + 1])
+            i, prev = j + 1, "a"
+            continue
+        out.append(c)
+        if c.isalnum() or c in "_$":
+            m = re.match(r"[\w$]+", src[i:])
+            out.append(m.group(0)[1:])
+            prev = m.group(0) if m.group(0) in REGEX_KEYWORDS else "a"
+            i += len(m.group(0))
+            continue
+        if not c.isspace():
+            prev = c if c in REGEX_BEFORE else ("a" if c in ")]" else c)
         i += 1
     return "".join(out)
+
+
+SCRIPT = re.compile(r"(<script\b[^>]*>)(.*?)(</script\s*>)", re.S | re.I)
+
+
+def strip_comments(src: str, html: bool) -> str:
+    """JavaScript files lose their comments. In HTML, each <script> body is treated as JavaScript, and HTML
+    comments are blanked only outside scripts, so a "<!--" inside a script string hides nothing."""
+    if not html:
+        return strip_js_comments(src)
+    parts, last = [], 0
+    blank = lambda t: re.sub(r"[^\n]", " ", t)  # noqa: E731
+    for m in SCRIPT.finditer(src):
+        parts.append(re.sub(r"<!--.*?-->", lambda x: blank(x.group(0)), src[last:m.start()], flags=re.S))
+        parts.append(m.group(1) + strip_js_comments(m.group(2)) + m.group(3))
+        last = m.end()
+    parts.append(re.sub(r"<!--.*?-->", lambda x: blank(x.group(0)), src[last:], flags=re.S))
+    return "".join(parts)
 
 
 def scan(root: str) -> list[str]:

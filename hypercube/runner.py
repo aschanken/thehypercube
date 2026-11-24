@@ -103,7 +103,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
     transcript = EventLog(run_dir / "transcript.jsonl", run_id)
     say = (lambda *a: None) if quiet else (lambda *a: print(f"[{run_id}]", *a, flush=True))
     phases: dict[str, float] = {}
-    manifest = {"run_id": run_id, "label": label, "hypercube": __version__,
+    manifest = {"run_id": run_id, "label": label, "hypercube": __version__, "report": task.spec.get("report") or {},
                 "task": {"id": task.id, "version": task.version, "title": task.spec["title"],
                          "category": task.spec["category"], "difficulty": task.spec["difficulty"]},
                 "agent": adapter.describe(), "limits": dict(task.limits), "resources": task.resources,
