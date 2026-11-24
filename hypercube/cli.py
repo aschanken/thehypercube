@@ -38,14 +38,33 @@ def _adapter(a):
 
 
 def cmd_run(a):
-    results = []
+    import random
+    import signal
+    from concurrent.futures import ThreadPoolExecutor
+
+    jobs = []
     for t in _tasks(a.tasks):
         if t.status != "ready":
             print(f"skip {t.id} ({t.status})")
             continue
-        for _ in range(a.repeat):
-            out = runner.run(t, _adapter(a), keep=a.keep, timeout_minutes=a.timeout, label=a.label)
-            results.append(out["result"])
+        jobs += [t] * a.repeat
+    if a.shuffle:
+        random.shuffle(jobs)
+    # SIGTERM (the control room's stop) winds every run down cleanly: sandboxes destroyed, runs recorded as stopped.
+    signal.signal(signal.SIGTERM, lambda *_: runner.STOP.set())
+
+    def one(t):
+        if runner.STOP.is_set():
+            return None
+        return runner.run(t, _adapter(a), keep=a.keep, timeout_minutes=a.timeout, label=a.label, campaign=a.campaign,
+                          max_commands=a.max_commands, cpus=a.cpus, memory=a.memory)["result"]
+
+    if a.parallel > 1:
+        with ThreadPoolExecutor(max_workers=a.parallel) as pool:
+            results = list(pool.map(one, jobs))
+    else:
+        results = [one(t) for t in jobs]
+    results = [r for r in results if r is not None]
     sys.exit(0 if results and all(r.get("passed") for r in results) else 1)
 
 
@@ -126,6 +145,14 @@ def cmd_doctor(a):
     sys.exit(1 if problem else 0)
 
 
+def cmd_serve(a):
+    try:
+        from .control import server
+    except ImportError as e:
+        sys.exit(f"the control room needs its extras: pip install -e '.[control]'  ({e})")
+    server.serve(host=a.host, port=a.port, runs_dir=Path(a.runs) if a.runs else None, new_key=a.new_key)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="hypercube", description="Sandboxed, fully logged agent evaluation suite")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -150,6 +177,12 @@ def main(argv=None):
             r.add_argument("--timeout", type=float, help="override the task's time limit, minutes")
             r.add_argument("--repeat", type=int, default=1)
             r.add_argument("--label")
+            r.add_argument("--max-commands", type=int, help="override the task's command budget")
+            r.add_argument("--cpus", type=float, help="override the sandbox's CPU limit")
+            r.add_argument("--memory", help="override the sandbox's memory limit, e.g. 4g")
+            r.add_argument("--parallel", type=int, default=1, help="runs at once (resource metrics are cleanest at 1)")
+            r.add_argument("--shuffle", action="store_true", help="run the tasks in a random order")
+            r.add_argument("--campaign", help="an id tying these runs to one launch (set by the control room)")
         r.set_defaults(fn=fn)
     rp = sub.add_parser("report", help="results table across runs")
     rp.add_argument("--runs")
@@ -179,6 +212,12 @@ def main(argv=None):
     ex.add_argument("--runs")
     ex.add_argument("--recompute", action="store_true")
     ex.set_defaults(fn=cmd_export)
+    sv = sub.add_parser("serve", help="the control room: browse, launch and watch runs in a browser (docs/control-room.md)")
+    sv.add_argument("--host", default="127.0.0.1", help="address to bind (default loopback; publish with `tailscale serve`)")
+    sv.add_argument("--port", type=int, default=7480)
+    sv.add_argument("--runs")
+    sv.add_argument("--new-key", action="store_true", help="replace the access key and print a fresh login link")
+    sv.set_defaults(fn=cmd_serve)
     rl = sub.add_parser("replay", help="step through one run's commands")
     rl.add_argument("run_dir")
     rl.add_argument("--no-output", action="store_true")

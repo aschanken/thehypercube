@@ -127,15 +127,21 @@ class CommandAdapter(Adapter):
         t = threading.Thread(target=pump, daemon=True)
         t.start()
         status = "done"
-        try:
-            proc.wait(timeout=max(1, ctx.deadline - time.time()))
-        except subprocess.TimeoutExpired:
-            status = "timeout"
-            os.killpg(proc.pid, signal.SIGTERM)
+        from .runner import STOP  # imported here: runner imports this module
+        while proc.poll() is None:
+            if STOP.is_set() or time.time() >= ctx.deadline:
+                status = "stopped" if STOP.is_set() else "timeout"
+                os.killpg(proc.pid, signal.SIGTERM)
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait(timeout=10)
+                break
             try:
-                proc.wait(timeout=10)
+                proc.wait(timeout=0.5)
             except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
+                pass
         t.join(timeout=5)
         bridge.stop()
         ctx.transcript.emit("adapter", "agent.end", exit_code=proc.returncode, status=status)
@@ -194,7 +200,10 @@ class OpenAIToolsAdapter(Adapter):
         messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": ctx.task.prompt}]
         for m in messages:
             ctx.transcript.emit("adapter", "message", **m)
+        from .runner import STOP
         for step in range(self.max_steps):
+            if STOP.is_set():
+                return {"status": "stopped", "steps": step}
             if time.time() > ctx.deadline:
                 return {"status": "timeout", "steps": step}
             t0 = time.time()
