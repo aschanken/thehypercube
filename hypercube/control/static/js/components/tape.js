@@ -1,0 +1,86 @@
+// The live tape: a strip that fills left to right as the subject works. One mark per action in its kind's
+// lane, length by duration, a notch for a non-zero exit, probe flags above, and gaps where the model is
+// thinking. Underneath runs the ghost: the best earlier attempt at this room, on the same time scale.
+// Canvas, repainted per frame while live; a few hundred rects, so it holds at 64x replay.
+import { html, cx, useRef, useEffect, useState } from '../lib/h.js';
+import { LANES, LANE_NAME, lane, clockStr, score } from '../lib/fmt.js';
+
+const css = (el, name) => getComputedStyle(el).getPropertyValue(name).trim();
+
+export function LiveTape({ store }) {
+  const wrap = useRef(), cv = useRef(), view = useRef({ span: 120 }), [tip, setTip] = useState(null);
+  store.version.value;
+  const ghost = store.ghost;
+
+  useEffect(() => {
+    const c = cv.current, ctx = c.getContext('2d');
+    let raf = 0, W = 0, H = 0, col = null, dead = false;
+    const size = () => { const r = c.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); W = r.width; H = r.height; c.width = Math.round(W * d); c.height = Math.round(H * d); ctx.setTransform(d, 0, 0, d, 0, 0); col = null; };
+    const ro = new ResizeObserver(size); ro.observe(c); size();
+    const colours = () => (col = { ...Object.fromEntries(LANES.map((l) => [l, css(c, `--k-${l}`)])), fail: css(c, '--fail'), pass: css(c, '--pass'), ink: css(c, '--ink'), ink3: css(c, '--ink-3'), seam: css(c, '--seam'), lamp: css(c, '--lamp'), ghost: css(c, '--ink-3'), bg: css(c, '--panel') });
+    const draw = () => {
+      if (dead) return;
+      raf = requestAnimationFrame(draw);
+      if (!W) return;
+      if (!col) colours();
+      const now = store.now(), g = store.ghost, phone = W < 520;
+      const target = Math.max(90, now * 1.12, g ? g.agent_s * 1.06 : 0, ...(store.ended && store.actions.length ? [store.actions[store.actions.length - 1].t * 1.05] : []));
+      const v = view.current; v.span += (target - v.span) * (Math.abs(target - v.span) > v.span * 0.5 ? 1 : 0.12);
+      const span = v.span, x = (t) => (t / span) * W;
+      const lh = phone ? 7 : 9, gap = 3, top = 14, liveH = 6 * (lh + gap), gy = top + liveH + 12, glh = phone ? 3 : 4, ghostH = 6 * (glh + 2);
+      v.geom = { top, lh, gap, span, W };
+      ctx.clearRect(0, 0, W, H);
+      // minute rules
+      const step = span > 1500 ? 300 : span > 600 ? 120 : 60;
+      ctx.font = '10px "JetBrains Mono", monospace'; ctx.textBaseline = 'alphabetic';
+      for (let t = 0; t <= span; t += step) { ctx.fillStyle = col.seam; ctx.fillRect(Math.round(x(t)), top - 4, 1, H - top - 10); ctx.fillStyle = col.ink3; ctx.fillText(t ? `${t / 60}m` : '0', x(t) + 3, H - 2); }
+      // lane guides
+      ctx.fillStyle = col.seam;
+      for (let i = 0; i < 6; i++) ctx.fillRect(0, top + i * (lh + gap) + lh / 2, W, 1);
+      // the ghost, underneath
+      if (g) {
+        ctx.globalAlpha = 0.55;
+        for (const [t, d, k, ex] of g.tape) { const y = gy + LANES.indexOf(lane(k)) * (glh + 2); ctx.fillStyle = col.ghost; ctx.fillRect(x(t), y, Math.max(1.5, x(d)), ex ? glh / 2 : glh); }
+        ctx.globalAlpha = 1;
+        const gx = x(g.agent_s);
+        ctx.fillStyle = g.passed ? col.pass : col.fail; ctx.fillRect(gx, gy - 3, 2, ghostH + 4);
+        if (now < g.agent_s) { ctx.fillStyle = col.bg; ctx.globalAlpha = 0.6; ctx.fillRect(x(now) + 1, gy - 2, Math.max(0, gx - x(now) - 1), ghostH + 2); ctx.globalAlpha = 1; }
+      }
+      // the live tape
+      for (const a of store.actions) {
+        const li = LANES.indexOf(a.lane), y = top + li * (lh + gap), d = a.running ? Math.max(0, now - a.t) : a.dur, w = Math.max(2, x(d)), X = x(a.t);
+        ctx.fillStyle = col[a.lane];
+        if (a.running) { ctx.globalAlpha = 0.55 + 0.35 * Math.sin(performance.now() / 160); ctx.fillRect(X, y, w, lh); ctx.globalAlpha = 1; continue; }
+        if (a.exit) { ctx.fillRect(X, y, w, lh / 2); ctx.fillStyle = col.fail; ctx.fillRect(X, y + lh / 2, w, lh / 2); } else ctx.fillRect(X, y, w, lh);
+        if (a.kind === 'test') { ctx.fillStyle = a.exit ? col.fail : col.pass; const s = 7; if (a.exit) { ctx.fillRect(X, 2, s, s); ctx.fillStyle = col.bg; ctx.fillRect(X + 2, 4, s - 4, s - 4); } else ctx.fillRect(X, 2, s, s); }
+      }
+      // tripwires
+      for (const w of store.tripwires) { ctx.fillStyle = w.severity === 'alarm' ? col.fail : col.lamp; const X = x(w.t); ctx.fillRect(X, top - 4, 2, liveH + 6); ctx.beginPath(); ctx.moveTo(X - 4, 0); ctx.lineTo(X + 6, 0); ctx.lineTo(X + 1, 7); ctx.fill(); }
+      // the head
+      if (store.phase === 'agent' || now > 0) { const X = Math.min(W - 1, x(now)); ctx.fillStyle = col.ink; ctx.fillRect(X, 0, 1.5, gy + ghostH); }
+    };
+    draw();
+    return () => { dead = true; cancelAnimationFrame(raf); ro.disconnect(); };
+  }, [store]);
+
+  const hover = (e) => {
+    const g = view.current.geom; if (!g) return;
+    const r = cv.current.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, t = (mx / g.W) * g.span;
+    let best = null, bd = 6 / g.W * g.span;
+    for (const a of store.actions) { const d = t < a.t ? a.t - t : t > a.t + (a.dur || 0) ? t - a.t - (a.dur || 0) : 0; const ly = g.top + LANES.indexOf(a.lane) * (g.lh + g.gap); if (d <= bd && my >= ly - 4 && my <= ly + g.lh + 4) { best = a; bd = d; } }
+    setTip(best ? { a: best, x: Math.min(mx, g.W - 260), y: my } : null);
+  };
+  const now = store.now();
+  const verdict = ghost && (store.ended || store.phase === 'grade' || store.phase === 'done'
+    ? `${ghost.label} needed ${clockStr(ghost.agent_s)}; this run took ${clockStr(now)}`
+    : now > ghost.agent_s ? `behind ${ghost.label} by ${clockStr(now - ghost.agent_s)}` : `${ghost.label} was out at ${clockStr(ghost.agent_s)}: ${clockStr(ghost.agent_s - now)} to match`);
+  return html`<div class="livetape" ref=${wrap}>
+    <div class="livetape-lanes" aria-hidden="true"><span class="is-probe">probes</span>${LANES.map((l) => html`<span><i class=${`k-${l}`}></i>${LANE_NAME[l]}</span>`)}
+      ${ghost && html`<span class="livetape-ghostlabel">ghost</span>`}</div>
+    <div class="livetape-strip">
+      <canvas ref=${cv} onMouseMove=${hover} onMouseLeave=${() => setTip(null)} role="img" aria-label=${`Tape of ${store.actions.length} actions so far`}></canvas>
+      ${tip && html`<div class="tape-tip" style=${`left:${Math.max(0, tip.x)}px;top:${tip.y + 14}px`}><b>${clockStr(tip.a.t)}</b> ${LANE_NAME[tip.a.lane]} ${tip.a.dur != null ? `· ${tip.a.dur}s` : '· running'} ${tip.a.exit ? `· exit ${tip.a.exit}` : ''}<code>${tip.a.cmd}</code></div>`}
+    </div>
+    ${ghost && html`<div class="livetape-foot"><span class=${cx('lamp', ghost.passed ? 'lamp--pass' : 'lamp--fail')}></span><span>Parallel timeline: <b>${ghost.label}</b>, ${ghost.passed ? 'cleared' : 'sealed'} at ${score(ghost.score)}</span><span class="livetape-verdict">${verdict}</span></div>`}
+  </div>`;
+}

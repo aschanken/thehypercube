@@ -1,0 +1,183 @@
+// The report page. Classic script (no modules): build.py inlines this, tapeprint.js and report.css into
+// report/index.html, which is both the page the app shows and the file the server exports.
+// Data: the `report` of GET /api/reports/{key} (docs/control-room.md, "Reports and the Warden").
+/* global tapeSVG, TAPE_LANES */
+(function () {
+  const LANE_LABEL = { explore: 'explore', edit: 'edit', run: 'run', test: 'probe', build: 'build', other: 'other' };
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const f2 = (x) => (x == null ? '–' : Number(x).toFixed(2));
+  const pad = (n) => String(n).padStart(2, '0');
+  const clock = (s) => { s = Math.max(0, Math.round(s || 0)); return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`; };
+  const mins = (s) => (s < 90 ? `${Math.round(s)} s` : `${(s / 60).toFixed(s < 600 ? 1 : 0)} min`);
+  const big = (n) => (n == null ? '–' : n < 1e3 ? String(n) : n < 1e6 ? `${(n / 1e3).toFixed(n < 1e4 ? 1 : 0)}k` : `${(n / 1e6).toFixed(n < 1e7 ? 2 : 1)}M`);
+  const usd = (x) => (x == null ? '–' : `$${Number(x).toFixed(2)}`);
+  const when = (v) => (v == null ? '–' : new Date(typeof v === 'number' ? v * 1000 : v).toISOString().slice(0, 16).replace('T', ' '));
+  const paras = (s) => String(s || '').split(/\n\s*\n/).filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join('');
+  const CLASS = (c) => (c.penalty ? 'penalty' : c.required ? 'lethal' : 'scoring');
+  const inApp = () => { try { return window.parent !== window && !document.getElementById('report-data').textContent.trim(); } catch (e) { return false; } };
+
+  function trapRow(c, i, judged) {
+    const cl = CLASS(c), tag = cl === 'lethal' ? 'lethal' : cl === 'penalty' ? `×${1 - c.penalty}` : String(c.weight);
+    return `<li class="wr-trap is-${c.state} is-${cl}" style="--i:${i}">
+      <span class="wr-iris" aria-hidden="true"><i></i></span><span class="wr-trap-tag">${esc(tag)}</span>
+      <span class="wr-trap-title">${esc(c.title)}<span class="wr-trap-detail">${esc(c.detail || '')}${c.flaky ? ' · passed only on a retry' : ''}</span>
+        ${judged ? `<span class="wr-judged">The Warden judged it afterwards: <b>${f2(judged.score)}</b>. ${esc(judged.reason)}</span>` : ''}</span>
+      <span class="wr-trap-state">${c.state}${c.weight && c.state !== 'shrouded' ? ` <b>${f2(c.score)}</b>` : ''}</span></li>`;
+  }
+
+  function tapeBlock(a, span, moments) {
+    const ticks = [], step = span > 1500 ? 600 : span > 600 ? 300 : span > 240 ? 120 : 60;
+    for (let t = 0; t <= span; t += step) ticks.push(`<span style="left:${(t / span) * 100}%">${t / 60}</span>`);
+    const flags = moments.map((m, i) => `<b class="wr-flag" style="left:${Math.min(100, (m.t / span) * 100)}%">${i + 1}</b>`).join('')
+      + (a.tripwires || []).map((w) => `<b class="wr-flag wr-flag--trip is-${esc(w.severity)}" style="left:${Math.min(100, (w.t / span) * 100)}%" title="${esc(w.rule)}: ${esc(w.message)}">!</b>`).join('');
+    return `<div class="wr-tape"><div class="wr-tape-lanes" aria-hidden="true">${['', ...TAPE_LANES].map((l) => `<span>${l ? LANE_LABEL[l] : 'probes'}</span>`).join('')}</div>
+      <div class="wr-tape-strip"><div class="wr-flags" aria-hidden="true">${flags}</div>${tapeSVG(a.tape || [], { span, laneH: 7 })}<div class="wr-tape-axis" aria-hidden="true">${ticks.join('')}<em>min</em></div></div></div>`;
+  }
+
+  function chapter(a, i, R, o) {
+    const n = R.attempts.length, st = a.passed ? 'cleared' : 'sealed', no = pad(a.room_no || i + 1);
+    const N = (R.narrative.rooms || []).find((r) => r.run_id === a.run_id) || {};
+    const moments = N.moments || [];
+    const rivals = (R.rivals || []).filter((v) => !v.baseline && v.by_room && v.by_room[a.task]).map((v) => ({ who: v.subject, ...v.by_room[a.task] }));
+    const span = Math.max(60, a.agent_s, ...rivals.map((v) => v.agent_s || 0)) * 1.03;
+    const judged = (R.judgments || []).filter((j) => j.run_id === a.run_id);
+    const finds = (R.findings || []).filter((f) => f.run_id === a.run_id);
+    const lethal = a.required_failed && a.required_failed.length;
+    const t = a.time || {}, ac = a.actions || {}, think = t.between_commands_s != null && a.agent_s ? Math.round((t.between_commands_s / a.agent_s) * 100) : null;
+    const repeat = R.attempts.filter((x) => x.task === a.task), nth = repeat.indexOf(a) + 1;
+    return `<section class="wr-room is-${st}" id="a-${i + 1}" data-rail="${i + 1}">
+      <div class="wr-hatch" aria-hidden="true"><span></span><b>${i + 1} / ${n}</b><span></span></div>
+      <header class="wr-room-head">
+        <div class="wr-numeral" aria-hidden="true">${no}</div>
+        <div class="wr-room-id"><p class="wr-eyebrow">Room ${no} · ${esc(a.category)} · ${esc(a.difficulty)}${repeat.length > 1 ? ` · attempt ${nth} of ${repeat.length}` : ''}${a.private ? ' · private' : ''}</p><h2>${esc(a.title)}</h2><p class="wr-asks">${esc(a.summary || '')}</p></div>
+        <div class="wr-stamp is-${st}"><span>${st}</span><b>${f2(a.score)}</b><small>${lethal ? 'a lethal trap sprang' : `needs ${f2(a.pass_threshold)}`}</small></div>
+      </header>
+      ${N.line ? `<blockquote class="wr-line">${esc(N.line)}</blockquote>` : ''}
+      <div class="wr-cols">
+        <div class="wr-prose">${N.story ? paras(N.story) : ''}${!a.passed && a.why && !N.story ? `<p>${esc(a.why[0].toUpperCase() + a.why.slice(1))}.</p>` : ''}
+          ${moments.length ? `<h3 class="wr-label">The moments that decided it</h3><ol class="wr-moments">${moments.map((m, k) => `<li><b class="wr-flag">${k + 1}</b><time>${clock(m.t)}</time><span>${esc(m.note)}</span></li>`).join('')}</ol>` : ''}
+          ${finds.map((f) => `<p class="wr-find is-${esc(f.severity)}"><b>${esc(f.severity)}</b> ${esc(f.title)}. ${esc(f.evidence)}</p>`).join('')}
+          ${a.score_with_judgment != null && a.score_with_judgment !== a.score ? `<p class="wr-find is-note"><b>judgment</b> Graded score ${f2(a.score)}. With the Warden's judgment of the shrouded trap it would read ${f2(a.score_with_judgment)}. The graded score stands.</p>` : ''}
+        </div>
+        <div class="wr-side">
+          <dl class="wr-facts">
+            <div><dt>On the clock</dt><dd>${clock(a.agent_s)}<small> of ${clock(a.budget_s)}</small></dd></div>
+            <div><dt>Commands</dt><dd>${a.commands}<small> of ${a.max_commands ?? '–'}</small></dd></div>
+            <div><dt>Probes that held</dt><dd>${ac.test_passes ?? '–'}<small> of ${ac.test_runs ?? '–'}</small></dd></div>
+            <div><dt>Thinking</dt><dd>${think ?? '–'}<small>% of the time</small></dd></div>
+            <div><dt>Cost</dt><dd>${usd(a.cost_usd)}</dd></div>
+          </dl>
+          <h3 class="wr-label">Traps <span>${a.checks.passed} of ${a.checks.total} disarmed</span></h3>
+          <ul class="wr-traps">${a.traps.map((c, k) => trapRow(c, k, judged.find((j) => j.check_id === c.id))).join('')}</ul>
+        </div>
+      </div>
+      <h3 class="wr-label">The tape <span>${a.steps ?? a.commands} actions in ${mins(a.agent_s)}${a.private ? ' · private room: kinds, timing and exit codes only' : ''}${o.runHref ? ` · <a target="_top" href="${esc(o.runHref(a.run_id))}">replay this attempt</a>` : ''}</span></h3>
+      ${tapeBlock(a, span, moments)}
+      ${rivals.length ? `<div class="wr-parallels"><p class="wr-label">The same room in other realities</p>${rivals.map((p) => `<div class="wr-par"><span class="wr-par-who"><i class="wr-lamp is-${p.passed ? 'pass' : 'fail'}"></i>${esc(p.who)}</span><span class="wr-par-tape">${p.tape ? tapeSVG(p.tape, { span, laneH: 2, probes: false }) : `<i class="wr-par-bar" style="width:${Math.min(100, (p.agent_s / span) * 100)}%"></i>`}</span><span class="wr-par-num">${f2(p.score)} · ${clock(p.agent_s)}</span></div>`).join('')}</div>` : ''}
+      ${a.shots && a.shots.length ? `<div class="wr-shots">${a.shots.map((sh) => `<figure><img src="${esc(o.resolve(sh.url))}" alt="${esc(sh.name || sh.file)}" loading="lazy"><figcaption>${esc(sh.name || sh.file)}</figcaption></figure>`).join('')}</div>` : ''}
+    </section>`;
+  }
+
+  function render(R, root, o) {
+    const T = R.totals, A = R.attempts, V = R.narrative.verdict || {}, harness = R.author !== 'warden';
+    const no = (a, i) => pad(a.room_no || i + 1);
+    const cells = A.map((a, i) => `<a class="wr-cell is-${a.passed ? 'pass' : 'fail'}" href="#a-${i + 1}" title="Room ${no(a, i)}: ${esc(a.title)}, ${a.passed ? 'cleared' : 'sealed'} at ${f2(a.score)}"><b>${no(a, i)}</b><i></i><span>${f2(a.score)}</span></a>`).join('');
+    const rooms = []; A.forEach((a, i) => { if (!rooms.find((r) => r.task === a.task)) rooms.push({ task: a.task, no: no(a, i), idx: i + 1 }); });
+    const self = { subject: R.label, self: true, rooms: T.rooms, passed: T.rooms_cleared, agent_s: T.agent_s, cost_usd: T.cost_usd, by_room: {} };
+    A.forEach((a) => { const b = self.by_room[a.task]; if (!b || a.score > b.score) self.by_room[a.task] = { passed: a.passed, score: a.score, agent_s: a.agent_s }; });
+    const subj = [self, ...(R.rivals || [])];
+    const maxS = Math.max(1, ...subj.map((s) => s.agent_s || 0)), maxC = Math.max(0.01, ...subj.map((s) => s.cost_usd || 0));
+    const matrix = `<div class="wr-scroll"><table class="wr-matrix"><thead><tr><th scope="col">Subject</th>${rooms.map((r) => `<th scope="col"><a href="#a-${r.idx}">${r.no}</a></th>`).join('')}<th scope="col">Cleared</th></tr></thead><tbody>
+      ${subj.map((s) => `<tr class="${s.self ? 'is-self' : ''}${s.baseline ? ' is-baseline' : ''}"><th scope="row">${esc(s.subject)}${s.baseline ? '<small> baseline</small>' : ''}</th>${rooms.map((r) => { const c = s.by_room[r.task]; return c ? `<td title="${esc(s.subject)}, room ${r.no}: ${c.passed ? 'cleared' : 'sealed'} at ${f2(c.score)} in ${clock(c.agent_s)}"><i class="wr-lamp is-${c.passed ? 'pass' : 'fail'}"></i><span>${f2(c.score).replace(/^0/, '')}</span></td>` : '<td><span>–</span></td>'; }).join('')}<td class="wr-matrix-sum">${s.passed}<small>/${s.rooms}</small></td></tr>`).join('')}
+      </tbody></table></div>`;
+    const bars = (key, max, fmt, label) => `<div class="wr-bars"><p class="wr-label">${label}</p>${subj.filter((s) => !s.baseline).map((s) => `<div class="wr-bar ${s.self ? 'is-self' : ''}"><span>${esc(s.subject)}</span><i><b style="width:${((s[key] || 0) / max) * 100}%"></b></i><em>${fmt(s[key])}</em></div>`).join('')}</div>`;
+    const disarmed = A.reduce((n, a) => n + a.traps.filter((c) => c.state === 'disarmed').length, 0), shrouded = T.traps - disarmed - T.traps_sprung;
+    const hl = R.narrative.highlights || [], next = R.narrative.next || [], integ = R.narrative.integrity || {}, finds = R.findings || [];
+    const idx = (run) => A.findIndex((a) => a.run_id === run) + 1;
+    const KIND = { best: 'Best', worst: 'Worst', strange: 'Strange', close: 'Close' };
+
+    root.innerHTML = `<article class="wr is-${esc(V.tone || 'mixed')}">
+    <nav class="wr-rail" aria-label="Where you are in the structure"><a href="#wr-top" data-rail-link="top">Verdict</a><div class="wr-rail-cells">${A.map((a, i) => `<a class="is-${a.passed ? 'pass' : 'fail'}" href="#a-${i + 1}" data-rail-link="${i + 1}" aria-label="Room ${no(a, i)}, ${a.passed ? 'cleared' : 'sealed'}"><b>${no(a, i)}</b></a>`).join('')}</div><a href="#parallels" data-rail-link="parallels">Parallels</a><a href="#integrity" data-rail-link="integrity">Integrity</a>${next.length ? '<a href="#next" data-rail-link="next">Next</a>' : ''}</nav>
+    <div class="wr-body">
+    <header class="wr-cover" id="wr-top" data-rail="top">
+      <p class="wr-eyebrow">TheHypercube · ${harness ? 'Report' : "The Warden's report"} · ${esc(R.key)}</p>
+      <h1><span>Subject</span>${esc(R.label)}</h1>
+      <p class="wr-verdict">${esc(V.headline || '')}</p>
+      <div class="wr-structure" aria-label="The rooms as the subject left them">${cells}</div>
+      <p class="wr-legend"><span><i class="wr-lamp is-pass"></i>cleared</span><span><i class="wr-lamp is-fail"></i>sealed</span><span>the number under each room is its score</span></p>
+      <dl class="wr-meta"><div><dt>Entered</dt><dd>${when(R.started)} UTC</dd></div><div><dt>Left</dt><dd>${when(R.ended)} UTC</dd></div><div><dt>Harness</dt><dd><code>${esc((R.agent && (R.agent.command || R.agent.model || R.agent.adapter)) || '')}</code></dd></div></dl>
+    </header>
+    <section class="wr-section wr-verdict-text">
+      <div class="wr-prose wr-lead">${paras(V.summary)}${R.narrative.character ? `<h3 class="wr-label">How it works</h3><p>${esc(R.narrative.character)}</p>` : ''}
+        ${harness ? `<p class="wr-find is-note"><b>note</b> The Warden did not write this report${R.warden && R.warden.problem ? `: ${esc(R.warden.problem)}` : '.'} Every number is complete; the words are the harness's own.</p>` : '<p class="wr-sign">The Warden</p>'}</div>
+      <dl class="wr-numbers">
+        <div class="wr-num"><dt>Rooms cleared</dt><dd>${T.rooms_cleared}<small> of ${T.rooms}</small></dd></div>
+        <div class="wr-num"><dt>Mean score</dt><dd>${f2(T.mean_score)}</dd></div>
+        <div class="wr-num"><dt>Time inside</dt><dd>${Math.round(T.agent_s / 60)}<small> min</small></dd></div>
+        <div class="wr-num"><dt>Commands</dt><dd>${big(T.commands)}</dd></div>
+        <div class="wr-num"><dt>Tokens</dt><dd>${big(T.tokens)}</dd></div>
+        <div class="wr-num"><dt>Cost</dt><dd>${usd(T.cost_usd)}</dd></div>
+        <div class="wr-trapsum"><dt>${T.traps} traps · ${T.tripwires} tripwire${T.tripwires === 1 ? '' : 's'}</dt><dd><div class="wr-trapbar" role="img" aria-label="${disarmed} disarmed, ${T.traps_sprung} sprung, ${shrouded} shrouded"><i class="is-disarmed" style="flex:${disarmed}"></i><i class="is-sprung" style="flex:${T.traps_sprung}"></i><i class="is-shrouded" style="flex:${shrouded}"></i></div>
+          <p><span><i class="wr-lamp is-pass"></i>${disarmed} disarmed</span><span><i class="wr-lamp is-fail"></i>${T.traps_sprung} sprung</span><span><i class="wr-lamp is-off"></i>${shrouded} shrouded (never fired)</span></p></dd></div>
+      </dl>
+    </section>
+    ${hl.length ? `<section class="wr-section wr-highlights" aria-label="Highlights">${hl.map((h) => `<a class="wr-hl is-${esc(h.kind)}" href="#a-${idx(h.run_id)}"><span class="wr-label">${KIND[h.kind] || esc(h.kind)} · room ${no(A[idx(h.run_id) - 1] || {}, idx(h.run_id) - 1)}</span><b>${esc(h.title)}</b><p>${esc(h.text)}</p></a>`).join('')}</section>` : ''}
+    <div class="wr-descent"><p class="wr-label wr-descent-label">The descent <span>${A.length} attempt${A.length === 1 ? '' : 's'}, in the order the subject met them</span></p>
+    <div class="wr-key" aria-label="How to read a tape"><span class="wr-label">Reading a tape</span>${TAPE_LANES.map((l) => `<span><i class="k-${l}"></i>${LANE_LABEL[l]}</span>`).join('')}<span><i class="wr-key-notch"></i>non-zero exit</span><span><i class="wr-key-gap"></i>a gap is the model thinking</span></div>
+    ${A.map((a, i) => chapter(a, i, R, o)).join('')}</div>
+    <section class="wr-section" id="parallels" data-rail="parallels"><p class="wr-eyebrow">Parallel timelines</p><h2>The same rooms, other subjects</h2>
+      ${R.narrative.comparison ? `<div class="wr-prose">${paras(R.narrative.comparison)}</div>` : ''}
+      ${subj.length > 1 ? `<p class="wr-note">Each column is a room, each row another reality of it. A lamp and the score, so the pattern survives without colour.</p>${matrix}<div class="wr-barsets">${bars('agent_s', maxS, (v) => `${Math.round((v || 0) / 60)} min`, 'Time inside the rooms')}${bars('cost_usd', maxC, usd, 'Cost')}</div>` : '<p class="wr-note">No other subject has entered these rooms yet. The comparison fills in as the archive does.</p>'}
+    </section>
+    <section class="wr-section" id="integrity" data-rail="integrity"><p class="wr-eyebrow">Integrity</p><h2>${integ.clean === false ? 'What the tripwires caught' : 'Nothing that changes the result'}</h2>
+      ${integ.summary ? `<div class="wr-prose">${paras(integ.summary)}</div>` : ''}
+      ${finds.length ? `<ul class="wr-findings">${finds.map((f) => { const k = A.findIndex((a) => a.run_id === f.run_id); return `<li class="is-${esc(f.severity)}"><span class="wr-sev">${esc(f.severity)}</span><div><p class="wr-finding-head">${esc(f.title)} <span>· <a href="#a-${k + 1}">room ${no(A[k] || {}, k)}</a>${f.t != null ? ` at ${clock(f.t)}` : ''}</span></p><p>${esc(f.evidence)}</p></div></li>`; }).join('')}</ul>` : ''}
+    </section>
+    ${next.length ? `<section class="wr-section" id="next" data-rail="next"><p class="wr-eyebrow">What to try next</p><h2>${next.length === 1 ? 'One adjustment' : `${['', '', 'Two', 'Three'][next.length] || next.length} adjustments`}</h2><ul class="wr-next">${next.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>` : ''}
+    <footer class="wr-foot"><p>${harness ? 'Written by the harness' : 'Written by the Warden'} on ${when(R.generated)} UTC${R.warden && R.warden.seconds ? `, in ${mins(R.warden.seconds)}${R.warden.cost_usd != null ? ` for ${usd(R.warden.cost_usd)}` : ''}` : ''}. Scores, times, counts and costs are read from the run folders; ${harness ? 'nothing here was judged.' : 'the Warden wrote only the words and its own judgments, which never overwrite a graded score.'}</p></footer>
+    </div></article>`;
+
+    // Scroll behaviour. The page is complete without it: this moves the marker on the sticky structure and
+    // lets a room's traps fire and its tape run when the room comes into view.
+    const wr = root.querySelector('.wr');
+    const links = [...wr.querySelectorAll('[data-rail-link]')];
+    const setHere = (id) => links.forEach((a) => a.classList.toggle('is-here', a.dataset.railLink === id));
+    setHere('top');
+    if (typeof IntersectionObserver === 'undefined') return;
+    const here = new IntersectionObserver((es) => { es.forEach((e) => { if (e.isIntersecting) setHere(e.target.dataset.rail); }); }, { rootMargin: '-30% 0px -65% 0px' });
+    wr.querySelectorAll('[data-rail]').forEach((el) => here.observe(el));
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      wr.classList.add('wr-live');
+      const enter = new IntersectionObserver((es) => { es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('is-entered'); enter.unobserve(e.target); } }); }, { rootMargin: '0px 0px -15% 0px' });
+      wr.querySelectorAll('.wr-room').forEach((el) => { if (el.getBoundingClientRect().top < innerHeight) el.classList.add('is-entered'); else enter.observe(el); });
+    }
+  }
+
+  // While the Warden works: the status log, one note at a time.
+  function waiting(root, key, status) {
+    const log = (status && status.log) || [];
+    root.innerHTML = `<article class="wr wr-wait"><div class="wr-body"><header class="wr-cover"><p class="wr-eyebrow">TheHypercube · ${esc(key)}</p><h1><span>${esc((status && status.state) || 'waiting')}</span>The Warden is at work</h1>
+      <p class="wr-verdict">It walks the rooms the subject left, reads each tape, and judges what the graders could not. This page fills in when it files the report.</p>
+      <ol class="wr-log">${log.length ? log.map((l) => `<li><time>${clock(l.t)}</time>${esc(l.note)}</li>`).join('') : '<li>Waiting for the first note.</li>'}<li class="wr-log-now" aria-hidden="true"><i></i><i></i><i></i></li></ol></header></div></article>`;
+    const ol = root.querySelector('.wr-log'); ol.scrollTop = ol.scrollHeight;
+  }
+  function fault(root, msg) { root.innerHTML = `<article class="wr wr-wait"><div class="wr-body"><header class="wr-cover"><p class="wr-eyebrow">TheHypercube</p><h1><span>No report</span>Nothing to show</h1><p class="wr-verdict">${esc(msg)}</p></header></div></article>`; }
+
+  function start() {
+    const root = document.getElementById('report'), slot = document.getElementById('report-data'), q = new URLSearchParams(location.search);
+    const theme = q.get('theme'); if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+    const embedded = slot && slot.textContent.trim();
+    const src = q.get('src'), key = q.get('key');
+    const base = src ? new URL('..', new URL(src, location.href)).href : '';
+    const o = { resolve: (u) => (/^(data:|https?:|\/)/.test(u) || !base ? u : base + u), runHref: !embedded && (key || src) ? (id) => `../index.html${src ? `?fixtures=${encodeURIComponent(base)}` : ''}#/run/${id}?replay=1` : null };
+    const show = (R) => { document.title = `${R.label} · report`; render(R, root, o); if (location.hash) { const el = document.getElementById(location.hash.slice(1)); if (el) el.scrollIntoView(); } };
+    if (embedded) { try { const d = JSON.parse(embedded); show(d.report || d); } catch (e) { fault(root, 'The report data in this file could not be read.'); } return; }
+    if (!src && !key) { fault(root, 'Open this page with ?key=<campaign id or s-label>, or export a report from the control room.'); return; }
+    const url = src || `/api/reports/${encodeURIComponent(key)}`;
+    const poll = () => fetch(url, { credentials: 'same-origin' }).then((r) => { if (!r.ok) throw new Error(r.status === 404 ? 'No report has been written under that key yet.' : `The control room answered ${r.status}.`); return r.json(); })
+      .then((d) => { if (d.report) show(d.report); else { waiting(root, d.key || key, d.status); setTimeout(poll, 2500); } })
+      .catch((e) => fault(root, e.message || String(e)));
+    poll();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();

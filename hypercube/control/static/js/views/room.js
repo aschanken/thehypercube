@@ -1,0 +1,73 @@
+// Room dossier: one task. Its brief, its traps, and every subject's attempt stacked as parallel timelines.
+// Room world (light).
+import { html, cx, useState, useMemo } from '../lib/h.js';
+import { api } from '../lib/api.js';
+import { liveRuns } from '../lib/store.js';
+import { md } from '../lib/md.js';
+import { TrapDevice } from '../components/traps.js';
+import { Numeral, Icon, Btn, Async, useAsync, Tape, Outcome, Lamp, Seg, Empty, Stat } from '../components/ui.js';
+import { clockStr, score, usd, ago, mins, pct } from '../lib/fmt.js';
+
+function Timelines({ runs, tapes, budget }) {
+  const [sort, setSort] = useState('score');
+  const subj = runs.filter((r) => r.agent.adapter === 'command');
+  const span = Math.max(60, ...subj.map((r) => r.agent_s)) * 1.03;
+  const rows = subj.slice().sort(sort === 'score' ? (a, b) => (b.score ?? 2) - (a.score ?? 2) || a.agent_s - b.agent_s : sort === 'time' ? (a, b) => a.agent_s - b.agent_s : (a, b) => b.started.localeCompare(a.started));
+  if (!subj.length) return html`<${Empty} title="No subject has entered this room">Only the baselines have run here. Send one in from the launch bay.<//>`;
+  const step = span > 1500 ? 600 : span > 600 ? 300 : 120;
+  return html`<div class="timelines">
+    <div class="timelines-head"><span class="label">Parallel timelines</span><span class="quiet">${subj.length} attempts on one time scale</span>
+      <${Seg} small label="Order" value=${sort} options=${[{ value: 'score', label: 'best first' }, { value: 'time', label: 'fastest' }, { value: 'recent', label: 'latest' }]} onChange=${setSort} /></div>
+    <ol class="timelines-list">${rows.map((r, i) => html`<li key=${r.run_id} class=${cx('tl', r.live && 'is-live')}>
+      <a class="tl-who" href=${`#/run/${r.run_id}`}><b>${r.label}</b><span class="dim">${ago(r.started)}</span></a>
+      <a class="tl-tape" href=${`#/run/${r.run_id}?replay=1`} title="Replay this attempt"><${Tape} tape=${tapes[r.run_id]} span=${span} lanes=${3} /></a>
+      <span class="tl-out"><${Outcome} run=${r} /></span><span class="tl-num">${clockStr(r.agent_s)}</span><span class="tl-num">${r.commands} cmd</span><span class="tl-num">${usd(r.cost_usd)}</span></li>`)}</ol>
+    <div class="timelines-axis" aria-hidden="true">${Array.from({ length: Math.floor(span / step) + 1 }, (_, i) => html`<span style=${`left:${((i * step) / span) * 100}%`}>${(i * step) / 60}</span>`)}<em>min</em></div>
+  </div>`;
+}
+
+export function RoomView({ id }) {
+  const st = useAsync(async () => { const t = await api.task(id); const tapes = await api.tapes(t.runs.map((r) => r.run_id)); return { t, tapes }; }, [id]);
+  const [whole, setWhole] = useState(false);
+  return html`<div class="chamber roomview"><${Async} state=${st} what="Opening the dossier">${({ t, tapes }) => {
+    const subj = t.runs.filter((r) => r.agent.adapter === 'command' && !r.live), live = liveRuns.value.find((r) => r.task === id);
+    const ref = t.runs.find((r) => r.agent.adapter === 'reference'), noop = t.runs.find((r) => r.agent.adapter === 'noop');
+    const best = subj.filter((r) => r.passed).sort((a, b) => a.agent_s - b.agent_s).slice(0, 3);
+    const shotRuns = t.ui_shots.length ? subj.filter((r) => r.passed).slice(0, 3) : [];
+    const lethal = t.checks.filter((c) => c.required).length, pts = t.checks.reduce((a, c) => a + (c.weight || 0), 0);
+    return html`
+    <header class="dossier-head">
+      <a class="run-back" href="#/" aria-label="Back to the structure"><${Icon} name="back" /></a>
+      <${Numeral} n=${t.designation} class="numeral--hero" />
+      <div class="dossier-id"><p class="label">Room ${t.designation} · ${t.category} · ${t.difficulty} · v${t.version}</p><h1>${t.title}</h1><p class="dossier-sum">${t.summary}</p></div>
+      <div class="dossier-actions">${live && html`<${Btn} href=${`#/run/${live.run_id}`} kind="lamp"><${Lamp} state="live" pulse /> Occupied: watch<//>`}<${Btn} href=${`#/launch?room=${t.id}`} icon="arrow">Send a subject in<//></div>
+    </header>
+    <div class="dossier-facts">
+      <${Stat} label="Cleared" value=${t.record.passes} unit=${`/ ${t.record.attempts}`} sub=${`${t.record.subjects} subjects`} />
+      <${Stat} label="The clock" value=${t.limits.timeout_minutes} unit="min" sub=${`${t.limits.max_commands} commands`} />
+      <${Stat} label="To clear" value=${score(t.pass_threshold)} sub=${`${lethal} lethal · ${pts} points`} />
+      <${Stat} label="Sandbox" value=${t.resources.cpus} unit="cpu" sub=${`${t.resources.memory} · ${t.network.mode}`} />
+      <${Stat} label="Baselines" value=${ref ? score(ref.score) : '–'} sub=${`reference · doing nothing scores ${noop ? score(noop.score) : '–'}`} />
+    </div>
+    <div class="dossier-grid">
+      <section class="panel brief" aria-label="The brief">
+        <header class="panel-head"><h2 class="label">The brief</h2><span class="quiet">what the subject is told, verbatim</span></header>
+        <div class=${cx('md', !whole && 'md--clamp')} dangerouslySetInnerHTML=${{ __html: md(t.prompt) }}></div>
+        <button type="button" class="link brief-more" onClick=${() => setWhole(!whole)}>${whole ? 'Fold the brief' : 'Read the whole brief'}</button>
+      </section>
+      <section class="panel" aria-label="Traps">
+        <header class="panel-head"><h2 class="label">Traps</h2><span class="quiet">${t.checks.length} devices · the subject never sees these</span></header>
+        <ul class="traps traps--dossier">${t.checks.map((c) => html`<${TrapDevice} key=${c.id} c=${c} state="armed" stat=${t.record.check_stats?.[c.id]} />`)}</ul>
+        <p class="trap-key"><span><b class="trap-tag trap-tag--lethal">lethal</b> required: springs, and the room is sealed</span><span><b class="trap-tag">30</b> points toward the score</span><span><b class="trap-tag trap-tag--penalty">×0.5</b> penalty: scales the score down</span></p>
+      </section>
+    </div>
+    <section class="panel" aria-label="Attempts"><${Timelines} runs=${t.runs} tapes=${tapes} budget=${t.limits.timeout_minutes * 60} /></section>
+    <div class="dossier-grid dossier-grid--low">
+      <section class="panel" aria-label="Best times"><header class="panel-head"><h2 class="label">Best times</h2><span class="quiet">cleared attempts only</span></header>
+        ${best.length ? html`<ol class="podium">${best.map((r, i) => html`<li><span class="podium-n">${i + 1}</span><a href=${`#/run/${r.run_id}`}><b>${r.label}</b></a><span class="podium-t">${clockStr(r.agent_s)}</span><span class="dim">${r.commands} commands · ${usd(r.cost_usd)}</span></li>`)}</ol>` : html`<p class="quiet">No subject has cleared this room yet.</p>`}
+      </section>
+      <section class="panel" aria-label="What subjects built"><header class="panel-head"><h2 class="label">What they built</h2><span class="quiet">${t.ui_shots.length ? 'photographed at grading, never scored' : 'this room has nothing to photograph'}</span></header>
+        ${shotRuns.length ? html`<div class="shots">${shotRuns.map((r) => html`<figure><a href=${`#/run/${r.run_id}`}><img loading="lazy" src=${`design/fixtures/shots/${t.ui_shots[t.ui_shots.length - 1].file.replace('.png', '')}-${r.label}.svg`} data-run=${r.run_id} alt=${`${t.ui_shots[t.ui_shots.length - 1].title}, by ${r.label}`} /></a><figcaption><b>${r.label}</b> ${t.ui_shots[t.ui_shots.length - 1].title}</figcaption></figure>`)}</div>` : html`<p class="quiet">${t.ui_shots.length ? 'No cleared attempt to show yet.' : 'Rooms with a page to look at (01, 03, 11) keep screenshots here.'}</p>`}
+      </section>
+    </div>`; }}<//></div>`;
+}

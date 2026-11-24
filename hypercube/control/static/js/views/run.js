@@ -1,0 +1,125 @@
+// Inside a room: one attempt, live, archived or replayed. Room world (light).
+// The run store does the bookkeeping; this file is layout and the activity feed.
+import { html, cx, useState, useEffect, useRef, useMemo } from '../lib/h.js';
+import { api } from '../lib/api.js';
+import { createRunStore } from '../lib/live.js';
+import { des, campaigns } from '../lib/store.js';
+import { Clock, Counters, Gauges, PhaseRail, LiveLamp } from '../components/instruments.js';
+import { LiveTape } from '../components/tape.js';
+import { TrapWall } from '../components/traps.js';
+import { Numeral, Icon, Btn, Seg, Loading, Fault, Lamp, useFrame } from '../components/ui.js';
+import { clockStr, LANE_NAME, score, bytes, FAILURE, dur } from '../lib/fmt.js';
+
+const PHASE_LINE = { build: 'The room is being built', seal: 'The room is sealed: no network, graders withheld', snapshot: 'State recorded before the subject enters', agent: 'The subject is inside', grade: 'The subject has stopped. The traps fire.', shots: 'Photographing what was built', done: 'The room is closed' };
+
+function Row({ it, fresh, open, onOpen }) {
+  const t = it.t != null ? clockStr(it.t) : '';
+  if (it.type === 'action') {
+    const a = it.a;
+    return html`<li class=${cx('fr fr--action', a.running && 'is-running', a.exit ? 'is-fail' : a.exit === 0 && 'is-ok', fresh && 'is-fresh', open && 'is-open')}>
+      <button type="button" class="fr-line" onClick=${() => onOpen(open ? null : it.key)} aria-expanded=${String(!!open)}>
+        <time>${t}</time><span class="fr-kind"><i class=${`k-${a.lane}`}></i>${LANE_NAME[a.lane]}</span><code class="fr-cmd">${a.cmd}</code>
+        <span class="fr-dur">${a.running ? '···' : `${a.dur < 10 ? a.dur.toFixed(1) : Math.round(a.dur)}s`}</span><span class="fr-exit">${a.running ? '' : a.exit ? `exit ${a.exit}` : 'ok'}</span></button>
+      ${open && html`<pre class="fr-out">${a.out || (a.running ? 'still running' : 'no output')}</pre>`}</li>`;
+  }
+  if (it.type === 'say') return html`<li class=${cx('fr fr--say', fresh && 'is-fresh')}><time>${t}</time><p>${it.text}</p></li>`;
+  if (it.type === 'tripwire') return html`<li class=${cx('fr fr--trip', `is-${it.w.severity}`, fresh && 'is-fresh')} role="alert"><time>${t}</time><${Icon} name="warn" /><p><b>Tripwire: ${it.w.rule}</b> ${it.w.message}</p></li>`;
+  if (it.type === 'phase') return html`<li class="fr fr--phase"><span>${PHASE_LINE[it.phase] || it.phase}</span></li>`;
+  if (it.type === 'trap') return html`<li class=${cx('fr fr--trap', `is-${it.c.state}`, fresh && 'is-fresh')}><time></time><span class="iris"><i></i></span><p><b>${it.c.state}</b> ${it.c.title}${it.c.detail ? html` <span class="dim">${it.c.detail}</span>` : ''}</p></li>`;
+  if (it.type === 'result') return html`<li class=${cx('fr fr--result', it.r.passed ? 'is-pass' : 'is-fail')}><span>${it.r.passed ? 'Room cleared' : 'Room sealed'} at ${score(it.r.score)}</span></li>`;
+  if (it.type === 'tool') return html`<li class="fr fr--tool"><time>${t}</time><p><code>${it.name}</code> ${it.summary}</p></li>`;
+  return null;
+}
+
+function NowLine({ store }) {
+  store.version.value;
+  const ref = useRef();
+  useFrame(() => {
+    if (!ref.current) return;
+    const a = store.running, now = store.now(), last = store.actions[store.actions.length - 1];
+    ref.current.textContent = a ? `${Math.max(0, now - a.t).toFixed(1)}s` : last && store.phase === 'agent' ? clockStr(Math.max(0, now - last.t - (last.dur || 0))) : '';
+  }, store.phase === 'agent' && !store.ended);
+  const a = store.running;
+  const idle = store.phase === 'agent' ? 'thinking' : store.phase === 'grade' || store.phase === 'shots' ? 'the traps are firing' : store.result ? (store.result.passed ? 'cleared' : 'sealed') : 'waiting for the subject';
+  return html`<div class=${cx('nowline', a && 'is-running', !a && store.phase === 'agent' && 'is-thinking')}>
+    <span class="label">Now</span>
+    ${a ? html`<span class="fr-kind"><i class=${`k-${a.lane}`}></i>${LANE_NAME[a.lane]}</span><code>${a.cmd}</code>` : html`<span class="nowline-idle">${idle}</span><span class="nowline-dots" aria-hidden="true"><i></i><i></i><i></i></span>`}
+    <b ref=${ref}></b></div>`;
+}
+
+function Feed({ store }) {
+  store.version.value;
+  const [tab, setTab] = useState('activity'), [open, setOpen] = useState(null);
+  const items = useMemo(() => store.feed.slice(-160).reverse(), [store.version.value]);
+  const files = [...store.files.values()].sort((a, b) => b.last - a.last);
+  const tabs = [{ value: 'activity', label: 'Activity' }, { value: 'files', label: `Files ${files.length}` }, { value: 'trip', label: `Tripwires ${store.tripwires.length}` }, ...(store.shots.length ? [{ value: 'shots', label: `Shots ${store.shots.length}` }] : [])];
+  return html`<section class="feed panel" aria-label="Activity">
+    <header class="feed-head"><${Seg} small value=${tab} options=${tabs} onChange=${setTab} label="What to show" />${store.task?.private_output && html`<span class="quiet">private room: commands withheld</span>`}</header>
+    <${NowLine} store=${store} />
+    ${tab === 'activity' && html`<ol class="feed-list" aria-live="off">${items.map((it) => html`<${Row} key=${it.key} it=${it} fresh=${store.fresh.has(it.key)} open=${open === it.key} onOpen=${setOpen} />`)}
+      ${!items.length && html`<li class="fr fr--phase"><span>Nothing has happened yet</span></li>`}</ol>`}
+    ${tab === 'files' && html`<ul class="filelist">${files.length ? files.map((f) => html`<li><${Icon} name="file" /><code>${f.path}</code><span class="filelist-n">${f.writes ? html`<b class="is-write">${f.writes} written</b>` : ''}${f.reads ? html`<b>${f.reads} read</b>` : ''}</span><span class="dim">${bytes(f.bytes)} · ${clockStr(f.last)}</span></li>`) : html`<li class="quiet">No files touched yet.</li>`}</ul>`}
+    ${tab === 'trip' && html`<ul class="triplist">${store.tripwires.length ? store.tripwires.map((w) => html`<li class=${`is-${w.severity}`}><${Icon} name="warn" /><div><b>${w.rule}</b> <span class="dim">at ${clockStr(w.t)} · ${w.severity}</span><p>${w.message}</p></div></li>`) : html`<li class="quiet">No tripwire has fired. Tripwires never change a score; they mark things worth a look.</li>`}</ul>`}
+    ${tab === 'shots' && html`<div class="shots">${store.shots.map((s) => html`<figure><img src=${s.url} alt=${s.title} /><figcaption>${s.title}</figcaption></figure>`)}</div>`}
+  </section>`;
+}
+
+function Verdict({ store }) {
+  store.version.value;
+  const r = store.result; if (!r) return null;
+  const camp = store.run.campaign;
+  const lethal = store.traps.filter((c) => c.required && c.state === 'sprung');
+  return html`<div class=${cx('verdict', r.passed ? 'is-pass' : 'is-fail')} role="status">
+    <span class="verdict-word">${r.passed ? 'Room cleared' : 'Room sealed'}</span>
+    <span class="verdict-score">${score(r.score)}</span>
+    <span class="verdict-why">${r.passed ? `${r.checks.passed} of ${r.checks.total} traps disarmed in ${dur(store.anchor.t)}` : lethal.length ? `Lethal trap sprang: ${lethal[0].title}` : `${FAILURE[r.failure_class] || r.failure_class}: needs ${score(store.task.pass_threshold)}`}</span>
+    <span class="verdict-links">${camp && html`<${Btn} href=${`#/campaign/${camp}`} icon="arrow">The campaign<//>`}${!store.replay && html`<${Btn} href=${`#/run/${store.run.run_id}?replay=1`} icon="replay">Replay<//>`}</span></div>`;
+}
+
+function Transport({ ctl, store, speed, setSpeed }) {
+  const [paused, setPaused] = useState(false), bar = useRef();
+  useFrame(() => { if (bar.current && ctl.current?.duration && document.activeElement !== bar.current) bar.current.value = ctl.current.position(); });
+  return html`<div class="transport">
+    <button type="button" class="iconbtn" aria-label=${paused ? 'Play' : 'Pause'} onClick=${() => { ctl.current.pause(!paused); store.setPaused(!paused); setPaused(!paused); }}><${Icon} name=${paused ? 'play' : 'pause'} /></button>
+    <input ref=${bar} type="range" min="0" max=${ctl.current?.duration || 100} step="1" aria-label="Position in the run" onInput=${(e) => ctl.current.seek(Number(e.target.value))} />
+    <${Seg} small label="Replay speed" value=${speed} options=${[1, 4, 16, 64].map((n) => ({ value: n, label: `${n}×` }))} onChange=${setSpeed} /></div>`;
+}
+
+export function RunView({ id, query }) {
+  const store = useMemo(() => createRunStore(), [id, query.replay]);
+  const replay = query.replay === '1', [speed, setSpeedState] = useState(Number(query.speed) || 16);
+  const ctl = useRef(null), [err, setErr] = useState(null);
+  useEffect(() => {
+    setErr(null);
+    try { ctl.current = api.runLive(id, { replay, speed }, (b) => store.apply(b)); } catch (e) { setErr(e); }
+    return () => ctl.current?.close();
+  }, [store]);
+  const setSpeed = (n) => { setSpeedState(n); ctl.current.setSpeed(n); store.setRate(n); };
+  store.version.value;
+  if (err) return html`<${Fault} error=${err} />`;
+  if (!store.ready) return html`<div class="chamber"><${Loading} what="Opening the hatch" /></div>`;
+  const { run, task } = store, camp = campaigns.value.find((c) => c.id === run.campaign);
+  const grading = ['grade', 'shots', 'done'].includes(store.phase);
+  return html`<div class=${cx('chamber runview', grading && 'is-grading', store.result && (store.result.passed ? 'is-cleared' : 'is-sealed'))}>
+    <header class="run-head">
+      <a class="run-back" href=${camp ? `#/campaign/${camp.id}` : '#/'} aria-label="Back"><${Icon} name="back" /></a>
+      <${Numeral} n=${des(task.id)} class="numeral--xl" />
+      <div class="run-id"><h1>${task.title}</h1>
+        <p><${LiveLamp} store=${store} /> subject <b>${run.label}</b>${camp ? html` · <a class="link" href=${`#/campaign/${camp.id}`}>attempt ${camp.run_ids.indexOf(run.run_id) + 1} of ${camp.progress.total}</a>` : ''} · <a class="link" href=${`#/room/${task.id}`}>dossier</a></p></div>
+      <${PhaseRail} store=${store} />
+      ${replay ? html`<${Transport} ctl=${ctl} store=${store} speed=${speed} setSpeed=${setSpeed} />` : store.ended && html`<${Btn} href=${`#/run/${run.run_id}?replay=1`} icon="replay">Replay<//>`}
+    </header>
+    ${store.error && html`<div class="banner banner--warn" role="alert"><${Icon} name="warn" /> ${store.error}</div>`}
+    <${Verdict} store=${store} />
+    <section class="instruments" aria-label="Instruments">
+      <div class="panel panel--clock"><${Clock} store=${store} /></div>
+      <div class="panel panel--counters"><${Counters} store=${store} /></div>
+      <div class="panel panel--gauges"><${Gauges} store=${store} /></div>
+    </section>
+    <section class="panel panel--tape" aria-label="The tape"><${LiveTape} store=${store} /></section>
+    <div class="run-lower">
+      <${Feed} store=${store} />
+      <section class="panel panel--traps" aria-label="Traps"><${TrapWall} store=${store} /></section>
+    </div>
+  </div>`;
+}
