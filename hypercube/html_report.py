@@ -262,7 +262,8 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
     first = latest[(subject, tasks[0])]
     started = sorted(m.get("started") or "" for m in runs)
     cmd_words = str(_g(first, "agent", "command") or "").split()
-    flagged = next((cmd_words[i + 1] for i, x in enumerate(cmd_words[:-1]) if x in ("--model", "-m")), None)  # what the CLI was told to run
+    flagged = next((cmd_words[i + 1] for i, x in enumerate(cmd_words[:-1]) if x == "--model"), None) or \
+        next((x.split("=", 1)[1] for x in cmd_words if x.startswith("--model=")), None)  # --model only: -m is often python -m
     model = _g(first, "agent", "model") or (flagged.strip("'\"").split("/")[-1] if flagged else None)
     meta = [{"label": "Agent", "value": short_agent(first).split()[0]}] + ([{"label": "Model", "value": model}] if model else []) + [
         {"label": "Label", "value": subject}, {"label": "Runs", "value": len(runs)},
@@ -430,7 +431,7 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
             lines += [f"- `{cid}` lost {pts:g} points: {why(cid)}" for pts, cid in (o.get("points_lost") or []) if cid not in req]
             fblocks.append({"type": "callout", "tone": "bad", "heading": f"{t}: {FAILURE_WORDS.get(o.get('failure_class'), 'failed')}",
                             "text": f"Scored {o.get('score') or 0:.2f} after {_g(m, 'time', 'agent_s', default=0):.0f} seconds and {_g(m, 'actions', 'total', default=0)} actions. "
-                                    f"[Open the run](detail:{_key(m["run_id"])})." + ("\n\n" + "\n".join(lines) if lines else "")})
+                                    f"[Open the run](detail:{_key(m['run_id'])})." + ("\n\n" + "\n".join(lines) if lines else "")})
         sections.append({"id": "failures", "title": "What went wrong", "nav": "Failures", "blocks": fblocks})
 
     # ---- method
