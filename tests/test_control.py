@@ -491,3 +491,9 @@ def test_tape_says_whether_a_test_run_held(tmp_path):
                         ev(11, "agent", "exec.end", cmd="ls", exit_code=0, duration=0.1, stdout="")], "agent")
     assert [m[2:] for m in marks] == [["test", 0, 0], ["test", 0, 1], ["explore", 0]]
     assert held("bash: line 1: python: command not found", 0) is False and held("", 0) is True
+
+
+def test_mask_covers_gits_local_identity():
+    from hypercube.control.store import mask
+    out = mask({"evidence": "fatal: unable to auto-detect email address (got 'ais@d3sktop.(none)') then -c user.email=a.b@private-mail.io"})
+    assert out == {"evidence": "fatal: unable to auto-detect email address (got '[email]') then -c user.email=[email]"}
