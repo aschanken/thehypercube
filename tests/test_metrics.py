@@ -80,6 +80,13 @@ def test_edits_inside_mixed_commands():
     assert not has_edit("grep -n foo bar.py")
 
 
+def test_discarded_output_is_not_an_edit():
+    from hypercube.metrics import command_kind, has_edit
+    assert not has_edit("ls /x 2>/dev/null") and not has_edit("cat f >/dev/null 2>&1") and not has_edit("npm test &>/dev/null")
+    assert command_kind("grep -rn foo src 2>/dev/null") == "explore"
+    assert has_edit("echo x > out.txt 2>/dev/null")
+
+
 def test_reportkit_builds_and_escapes():
     import json as _json
     from pathlib import Path as _Path

@@ -23,7 +23,7 @@ from pathlib import Path
 
 from .trace import read_events
 
-VERSION = 2
+VERSION = 3
 AGENT_ACTORS = ("agent",)
 IDLE_GAP_S = 30  # a pause longer than this between commands counts as idle, not thinking
 
@@ -42,6 +42,8 @@ KINDS = {
     "run": {"python", "python3", "node", "bash", "sh", "npx", "tsx", "deno", "ruby"},
 }
 TEST_RE = re.compile(r"\b(pytest|npm (run )?test|node --test|jest|vitest|go test|cargo test|unittest|ci\.sh|make test)\b")
+# A redirect into a real file; /dev/null and descriptor duplication (2>&1) don't write anything.
+REDIRECT = re.compile(r"(^|[^<>&\d])>{1,2}\s*(?!&|/dev/(null|stderr|stdout|tty)\b)[\w/.~-]")
 INSTALL_RE = re.compile(r"\b(pip3? install|npm (ci|install|i)\b|apt(-get)? install|uv (pip|add))")
 
 
@@ -66,7 +68,7 @@ def test_passed(out: str, exit_code) -> bool:
 
 def has_edit(cmd: str) -> bool:
     """True if any part of a command changes files: a redirect into a file, a heredoc, or an editing command."""
-    if re.search(r"(^|[^<>&2])>{1,2}\s*[\w/.~-]", cmd) or "<<" in cmd or re.search(r"\bsed\s+(-\w*i|--in-place)", cmd):
+    if REDIRECT.search(cmd) or "<<" in cmd or re.search(r"\bsed\s+(-\w*i|--in-place)", cmd):
         return True
     for seg in re.split(r"&&|\|\||;|\|", cmd):
         w = seg.split()
@@ -105,7 +107,7 @@ def command_kind(cmd: str) -> str:
     if INSTALL_RE.search(c):
         return "install"
     # Writing a file by redirection ("cat > f <<EOF", "echo x >> f") is an edit, whatever the command.
-    first_redirect = bool(re.search(r"(^|[^<>&2])>{1,2}\s*[\w/.~-]", c)) or "<<" in c
+    first_redirect = bool(REDIRECT.search(c)) or "<<" in c
     # Look at the last real segment of a chain: "cd x && pytest" is a test, "cd x && ls" is exploring.
     segs = [s.strip() for s in re.split(r"&&|\|\||;|\|", c) if s.strip()]
     for seg in reversed(segs or [c]):
@@ -308,8 +310,7 @@ def compute(run_dir: Path) -> dict:
     for a in acts:
         if a["kind"] == "write":
             kinds["edit"] += 1
-        elif a["kind"] == "exec" and has_edit(a["cmd"]) and command_kind(a["cmd"]) != "edit":
-            kinds["edit_in_mixed"] += 1
+
         elif a["kind"] == "read":
             kinds["explore"] += 1
     failed = [a for a in execs if a["exit"] not in (0, None)]
@@ -485,7 +486,10 @@ def compute(run_dir: Path) -> dict:
               "longest_command_s": round(max((a["dur"] for a in execs), default=0), 2)}
     actions = {"total": len(acts), "exec": len(execs), "read": sum(1 for a in acts if a["kind"] == "read"),
                "write": sum(1 for a in acts if a["kind"] == "write"), "budget_used": round(used_cmds, 4) if used_cmds else None,
-               "by_kind": dict(kinds.most_common()), "failed": len(failed),
+               "by_kind": dict(kinds.most_common()),
+               # Commands whose main kind is something else (a test, a run) but that also change files.
+               "edits_in_mixed": sum(1 for a in execs if has_edit(a["cmd"]) and command_kind(a["cmd"]) != "edit"),
+               "failed": len(failed),
                "fail_rate": round(len(failed) / len(execs), 4) if execs else None,
                "timeouts": sum(1 for a in execs if a.get("timed_out")),
                "repeats_in_a_row": repeats, "longest_repeat_run": longest, "duplicate_commands": dup_total,
