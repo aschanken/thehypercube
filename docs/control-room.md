@@ -246,6 +246,7 @@ action's kind, timing and exit code.
 | `campaign` | `Campaign`, whenever it changes |
 | `run` | `RunSummary`, when a run starts, changes phase or ends |
 | `pulse` | `{run_id, ts, kind, exit_code}` for each finished action of any live run, for ambient activity |
+| `report` | `{key, state: judging\|done\|failed, note}` as the Warden works on a report and when it files it |
 
 ## Tripwires
 

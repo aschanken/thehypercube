@@ -297,6 +297,12 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
             sent_r = {r["run_id"]: json.dumps(r, sort_keys=True, default=str) for r in live}
             tails: dict[str, Tail] = {}
             quiet = time.time()
+
+            def report_states():
+                return {d.name: (st.get("state"), st.get("note")) for d in (reports.dir.iterdir() if reports.dir.is_dir() else [])
+                        if (st := reports.status(d.name)).get("state") not in (None, "none")}
+
+            sent_p = await bg(report_states)
             while not await request.is_disconnected():
                 await asyncio.sleep(1.0)
                 cs, live = await bg(snapshot)
@@ -306,6 +312,10 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
                     if sent_c.get(c["id"]) != j:
                         sent_c[c["id"]] = j
                         out.append({"type": "campaign", **c})
+                for key, (state, note) in (await bg(report_states)).items():
+                    if sent_p.get(key) != (state, note):
+                        sent_p[key] = (state, note)
+                        out.append({"type": "report", "key": key, "state": state, "note": note})
                 now_live = {r["run_id"]: r for r in live}
                 for rid in [rid for rid in sent_r if rid not in now_live]:   # finished since the last look
                     del sent_r[rid]
