@@ -207,6 +207,12 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
     by_who: dict[str, list[dict]] = defaultdict(list)
     for m in mets:
         by_who[who(m)].append(m)
+    for w, ms in by_who.items():  # a baseline is a fixed point: its latest run per task stands for it, not its history
+        if _is_baseline(ms[0]):
+            last = {}
+            for m in sorted(ms, key=lambda m: m.get("started") or ""):
+                last[m["task"]] = m
+            by_who[w] = list(last.values())
     agents = [w for w in by_who if not _is_baseline(by_who[w][0])]
     if not agents:
         raise ValueError("no agent runs to report on (only baselines, or nothing matched)")
@@ -230,9 +236,12 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
     dkey = lambda w, t: _key(latest[(w, t)]["run_id"]) if (w, t) in latest else None  # noqa: E731
 
     # ---- headline
-    n_pass = sum(1 for t in tasks if any(m["outcome"]["passed"] for m in per[(subject, t)]))
+    # A task counts as passed only when every one of its runs passed; a lucky second try is not a pass.
+    n_pass = sum(1 for t in tasks if all(m["outcome"]["passed"] for m in per[(subject, t)]))
+    runs_passed = sum(1 for m in runs if m["outcome"]["passed"])
     scores = [m["outcome"].get("score") or 0 for m in runs]
-    failed = [t for t in tasks if not any(m["outcome"]["passed"] for m in per[(subject, t)])]
+    failed = [t for t in tasks if not all(m["outcome"]["passed"] for m in per[(subject, t)])]
+    first_fail = {t: next(m for m in per[(subject, t)] if not m["outcome"]["passed"]) for t in failed}
     total_s = sum(_g(m, "time", "agent_s", default=0) for m in runs)
     fresh = [f for f in map(_fresh, runs) if f is not None]
     cost = sum(_g(m, "model", "cost_usd", default=0) or 0 for m in runs)
@@ -241,14 +250,14 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
     if summary is None:
         bits = []
         if failed:
-            f = latest[(subject, failed[0])]
-            bits.append(f"The miss{'es were' if len(failed) > 1 else ' was'} " + ", ".join(f"[{t}](detail:{dkey(subject, t)})" for t in failed[:4])
+            f = first_fail[failed[0]]
+            bits.append(f"The miss{'es were' if len(failed) > 1 else ' was'} " + ", ".join(f"[{t}](detail:{_key(first_fail[t]['run_id'])})" for t in failed[:4])
                         + (f", which {FAILURE_WORDS.get(f['outcome'].get('failure_class'), 'failed')}." if len(failed) == 1 else "."))
         else:
-            bits.append("Every task passed.")
+            bits.append("Every run of every task passed." if len(runs) > len(tasks) else "Every task passed.")
         med = _med([_g(latest[(subject, t)], "time", "agent_s") for t in tasks])
         if med is not None:
-            bits.append(f"A typical task took {med:.0f} seconds; the whole set took {total_s / 60:.0f} minutes of agent time.")
+            bits.append(f"A typical task took {med:.0f} seconds; the whole set took {total_s / 60:.0f} minute{"s" if round(total_s / 60) != 1 else ""} of agent time.")
         summary = " ".join(bits)
     first = latest[(subject, tasks[0])]
     started = sorted(m.get("started") or "" for m in runs)
@@ -257,14 +266,15 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
         {"label": "Label", "value": subject}, {"label": "Runs", "value": len(runs)},
         {"label": "When", "value": started[0][:16].replace("T", " ") + " UTC"}]
     figures = [
-        {"label": "Tasks passed", "value": f"{n_pass} / {len(tasks)}", "meter": n_pass / len(tasks), "tone": tone, "note": f"{n_pass / len(tasks):.0%} pass rate"},
+        {"label": "Runs passed", "value": f"{runs_passed} / {len(runs)}", "meter": runs_passed / len(runs), "tone": tone,
+         "note": f"{n_pass} of {len(tasks)} tasks passed every run" if len(runs) > len(tasks) else f"{runs_passed / len(runs):.0%} pass rate"},
         {"label": "Mean score", "value": statistics.fmean(scores), "format": "score", "note": "across every run"},
         {"label": "Agent time", "value": total_s, "format": "dur", "note": f"{acts} actions in all"},
     ]
     if fresh:
         figures.append({"label": "Fresh tokens", "value": sum(fresh), "format": "tokens", "note": "input, output and cache writes"})
     if cost:
-        figures.append({"label": "Cost", "value": cost, "format": "money", "note": f"${cost / max(1, n_pass):.2f} per passed task"})
+        figures.append({"label": "Cost", "value": cost, "format": "money", "note": f"${cost / max(1, runs_passed):.2f} per passed run"})
     else:
         figures.append({"label": "Command failures", "value": sum(_g(m, "actions", "failed", default=0) for m in runs), "format": "int",
                         "note": f"{sum(_g(m, 'actions', 'recoveries', default=0) for m in runs)} recovered within five commands"})
@@ -273,12 +283,12 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
     rows = []
     for t in tasks:
         ms = per[(subject, t)]
-        m = ms[-1]
+        m = first_fail.get(t) or ms[-1]  # show the run that failed, when one did
         o, a = m["outcome"], m["actions"]
         k = len(ms)
         passes = sum(1 for x in ms if x["outcome"]["passed"])
         status = {"tone": "pass", "label": "Pass"} if passes == k else {"tone": "warn", "label": f"{passes} of {k}"} if passes else {"tone": "fail", "label": "Fail"}
-        rows.append({"key": t, "detail": dkey(subject, t), "task": t, "category": m.get("category"), "difficulty": m.get("difficulty"),
+        rows.append({"key": t, "detail": _key(m["run_id"]), "task": t, "category": m.get("category"), "difficulty": m.get("difficulty"),
                      "status": {**status, "sort": passes / k},
                      "score": statistics.fmean(x["outcome"].get("score") or 0 for x in ms), "_tone": "good" if passes == k else "warn" if passes else "bad",
                      "time": _med([_g(x, "time", "agent_s") for x in ms]), "actions": _med([_g(x, "actions", "total") for x in ms]),
@@ -334,13 +344,15 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
             ws = by_who[w]
             wt = {m["task"] for m in ws}
             lead.append({"who": w, "kind": "baseline" if _is_baseline(ws[0]) else "agent", "tasks": len(wt), "runs": len(ws),
-                         "pass": sum(1 for t in wt if any(m["outcome"]["passed"] for m in per[(w, t)])) / len(wt),
+                         "pass": sum(1 for m in ws if m["outcome"]["passed"]) / len(ws),
+                         "every": sum(1 for t in wt if all(m["outcome"]["passed"] for m in per[(w, t)])),
                          "score": statistics.fmean(m["outcome"].get("score") or 0 for m in ws),
                          "time": _med([_g(m, "time", "agent_s") for m in ws]), "actions": _med([_g(m, "actions", "total") for m in ws]),
                          "fresh": _med([_fresh(m) for m in ws])})
         blocks.append({"type": "table", "title": "Per agent", "search": False, "columns": [
             {"key": "who", "label": "Agent", "lead": True, "sub": "kind"}, {"key": "tasks", "label": "Tasks", "type": "num"}, {"key": "runs", "label": "Runs", "type": "num"},
-            {"key": "pass", "label": "Pass rate", "type": "score", "format": "pct"}, {"key": "score", "label": "Mean score", "type": "num", "format": "score"},
+            {"key": "pass", "label": "Runs passed", "type": "score", "format": "pct"},
+            {"key": "every", "label": "Tasks passed every run", "type": "num", "format": "int"}, {"key": "score", "label": "Mean score", "type": "num", "format": "score"},
             {"key": "time", "label": "Median time", "type": "num", "format": "dur"}, {"key": "actions", "label": "Median actions", "type": "num", "format": "int"},
             {"key": "fresh", "label": "Median fresh tokens", "type": "num", "format": "tokens"}], "rows": lead})
         rival = next((w for w in order[1:] if w in agents), None)
@@ -403,7 +415,7 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
     if failed:
         fblocks = []
         for t in failed:
-            m = latest[(subject, t)]
+            m = first_fail[t]
             o = m["outcome"]
             grades = {}
             gp = Path(m.get("_dir") or ".") / "grades.json"
@@ -416,7 +428,7 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
             lines += [f"- `{cid}` lost {pts:g} points: {why(cid)}" for pts, cid in (o.get("points_lost") or []) if cid not in req]
             fblocks.append({"type": "callout", "tone": "bad", "heading": f"{t}: {FAILURE_WORDS.get(o.get('failure_class'), 'failed')}",
                             "text": f"Scored {o.get('score') or 0:.2f} after {_g(m, 'time', 'agent_s', default=0):.0f} seconds and {_g(m, 'actions', 'total', default=0)} actions. "
-                                    f"[Open the run](detail:{dkey(subject, t)})." + ("\n\n" + "\n".join(lines) if lines else "")})
+                                    f"[Open the run](detail:{_key(m["run_id"])})." + ("\n\n" + "\n".join(lines) if lines else "")})
         sections.append({"id": "failures", "title": "What went wrong", "nav": "Failures", "blocks": fblocks})
 
     # ---- method
@@ -431,7 +443,7 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
         {"type": "code", "title": "Agent command", "text": str(_g(first, "agent", "command") or _g(first, "agent", "adapter") or "")}]})
 
     return {"title": title or subject, "page_title": f"{title or subject} eval report", "kicker": "TheHypercube · eval report",
-            "verdict": {"tone": tone, "headline": f"{n_pass} of {len(tasks)} tasks passed", "text": summary},
+            "verdict": {"tone": tone, "headline": f"{runs_passed} of {len(runs)} runs passed" if len(runs) > len(tasks) else f"{n_pass} of {len(tasks)} tasks passed", "text": summary},
             "meta": meta, "figures": figures, "sections": sections, "details": details, "emblem": "tesseract",
             "colors": {"model thinking": 7, "running commands": 4, "explore": 1, "edit": 2, "edit (inside a mixed command)": 5, "run": 3, "test": 6, "install": 4,
                        "build": 7, "vcs": 8, "service": 5, "network": 8, "other": "muted", "first edit": 2, "first passing test": "good",
