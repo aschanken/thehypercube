@@ -13,11 +13,13 @@ from pathlib import Path
 
 from . import __version__
 from . import docker as dk
+from . import metrics as metricsmod
 from . import snapshot
 from .adapters import Adapter, AgentContext
 from .config import PACKAGE_DIR, settings
 from .grading import GRADER_MOUNT, Grader, summarize
 from .sandbox import Sandbox
+from .sampler import Sampler
 from .task import Task
 from .trace import EventLog
 
@@ -140,6 +142,9 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         deadline = time.time() + limit_s
         sb.open_for_agent(deadline, task.limits["max_commands"])
         ctx = AgentContext(task, sb, run_dir, transcript, deadline, task.limits["max_commands"])
+        sampler = Sampler(run_dir / "resources.jsonl", run_id, [sb.name, *sb.sidecars])
+        ctx.sampler = sampler
+        sampler.start()
         trace.emit("harness", "agent.start", adapter=adapter.describe())
         try:
             agent_result = adapter.run(ctx)
@@ -147,6 +152,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
             agent_result = {"status": "crash", "error": f"{type(e).__name__}: {e}",
                             "traceback": traceback.format_exc()[-4000:]}
         sb.close_for_agent()
+        manifest["agent_process"] = sampler.stop()
         trace.emit("harness", "agent.end", result={k: v for k, v in agent_result.items() if k != "traceback"})
         manifest["agent_result"] = agent_result
         manifest["usage"] = ctx.usage
@@ -189,5 +195,12 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         (run_dir / "manifest.json").write_text(json.dumps(manifest, indent=1, default=str))
         trace.close()
         transcript.close()
+        try:
+            met = metricsmod.compute(run_dir)
+            manifest["metrics"] = {"failure_class": met["outcome"]["failure_class"],
+                                   "tokens": met["model"]["total_tokens"], "cost_usd": met["model"]["cost_usd"]}
+            (run_dir / "manifest.json").write_text(json.dumps(manifest, indent=1, default=str))
+        except Exception as e:  # metrics must never cost a run its result
+            (run_dir / "metrics.error.txt").write_text(f"{type(e).__name__}: {e}\n{traceback.format_exc()}")
     say(f"{'PASS' if result.get('passed') else 'FAIL'} score={result.get('score')} -> {run_dir}")
     return {"run_dir": str(run_dir), "manifest": manifest, "result": result}

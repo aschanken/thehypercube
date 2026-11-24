@@ -12,7 +12,8 @@ hypercube doctor              # checks docker, images and optional tools
 hypercube list
 hypercube validate            # proves every task: the noop agent fails, the reference solution scores 1.0
 hypercube run calc-web --agent openai-tools --endpoint http://localhost:1234/v1 --model my-model
-hypercube report              # a results table across runs
+hypercube report              # a results table across runs (see Metrics)
+hypercube metrics <run_dir>   # every metric for one run
 hypercube replay <run_dir>    # step through one run's commands
 ```
 
@@ -74,8 +75,42 @@ limit in minutes, and `--keep` leaves the containers up for inspection.
 | `snapshots/`, `fs_diff.json` | before and after: file hashes, small file contents, processes, listening ports, and the diff |
 | `grades.json`, `manifest.json` | per-check scores and details; task, agent, limits, images, usage, timings |
 
+| `resources.jsonl` | samples every 3 s while the agent works: sandbox and sidecar CPU, memory, pids, network and disk I/O, and the host-side agent process tree's CPU and memory |
+| `metrics.json` | everything below, worked out from the files above |
+
 Scoring: required checks gate the pass, weighted checks make the score, penalty checks scale it down,
 and each task sets a pass threshold.
+
+## Metrics
+
+Every run gets a `metrics.json`, computed from the run folder alone, so old runs can be recomputed
+(`--recompute`) when the metrics improve.
+
+| group | what it measures |
+|---|---|
+| outcome | pass, score, per-check scores, which required checks failed, where the points went, checks that passed only on a retry (flaky), and a failure class: `timeout`, `agent_error`, `command_budget`, `no_action`, `loop`, `required_check`, `gave_up_early`, `partial`, `infra` |
+| time | agent time against the budget; time to first action, first and last edit, first test and first passing test; time inside commands versus between them (the model thinking), idle gaps, the longest command |
+| actions | commands, reads and writes; commands by kind (explore, edit, run, test, install, build, vcs, service, network); failure rate, timeouts, commands repeated back to back and the longest such run, failure streaks, recoveries, test runs and passes (a piped `pytest \| tail` that hides failures is read from its output), output volume |
+| model | requests; input, output and cache tokens; cache hit rate; cost; latency p50 and p95; tool calls by name and tool errors. From the built-in adapter, or parsed from a CLI agent's own JSON output (Claude Code `stream-json`, pi `--mode json` and similar) |
+| changes | files added, changed and deleted; lines added and removed; files rewritten more than once; processes and ports left behind; commands run inside scripts the agent wrote |
+| resources | sandbox CPU average and peak, peak memory and pids, network and disk I/O; the agent process on the host: CPU seconds, peak memory, process count |
+| network | requests allowed and blocked, by host (proxy tasks) |
+| efficiency | score per minute, per 1k tokens and per action; tokens per action; cost per point |
+
+Across runs:
+
+```bash
+hypercube report --by agent                 # one row per agent or label: pass rate, pass@k, pass^k, score ± sd,
+                                            # time, actions, failure rate, tests, think share, tokens, cost, failure classes
+hypercube report --label pi-haiku           # one row per task for one label (--format md|csv|json)
+hypercube compare pi-haiku claude-sonnet    # two labels side by side, task by task
+hypercube export runs.csv                   # every metric of every run, one row each (or .jsonl), for pandas or a sheet
+```
+
+Use `--label` on `hypercube run` to name a configuration (harness plus model plus settings); reports group
+by it. Costs come from the agent when it reports them, otherwise from `HC_PRICES`, a JSON object (or a
+path to one) mapping a model-name substring to `[input, output, cache read, cache write]` dollars per
+million tokens.
 
 ## Environment variables
 
@@ -87,6 +122,7 @@ and each task sets a pass threshold.
 | `HC_TRACE_OUTPUT_LIMIT` | bytes of stdout and stderr kept per command in the trace (default 256000) |
 | `HC_CHROMIUM_PATH` | an existing Chromium for the browser checks |
 | `HC_TALENT_SRC`, `HC_TALENT_REF` | a local Talent clone and the pinned commit for `talent-mode` (default: clone from GitHub) |
+| `HC_PRICES` | per-model token prices for cost when the agent doesn't report it (see Metrics) |
 | `HC_JUDGE_URL`, `HC_JUDGE_MODEL`, `HC_JUDGE_KEY` | an OpenAI-compatible model for `llm_judge` checks; without it those checks are skipped |
 
 ## Private data

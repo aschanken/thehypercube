@@ -74,7 +74,23 @@ def cmd_validate(a):
 
 
 def cmd_report(a):
-    print(report.table(Path(a.runs or settings.runs_dir), a.format))
+    print(report.table(Path(a.runs or settings.runs_dir), a.format, by=a.by, label=a.label,
+                       recompute=a.recompute, baselines=a.baselines))
+
+
+def cmd_metrics(a):
+    for d in a.run_dirs:
+        print(report.show(Path(d), recompute=a.recompute))
+        print()
+
+
+def cmd_compare(a):
+    print(report.compare(Path(a.runs or settings.runs_dir), a.a, a.b, a.format))
+
+
+def cmd_export(a):
+    n = report.export(Path(a.runs or settings.runs_dir), Path(a.out), recompute=a.recompute)
+    print(f"{n} runs -> {a.out}")
 
 
 def cmd_replay(a):
@@ -126,8 +142,27 @@ def main(argv=None):
         r.set_defaults(fn=fn)
     rp = sub.add_parser("report", help="results table across runs")
     rp.add_argument("--runs")
-    rp.add_argument("--format", choices=["text", "md", "json"], default="text")
+    rp.add_argument("--format", choices=["text", "md", "json", "csv"], default="text")
+    rp.add_argument("--by", choices=["task", "agent"], default="task", help="one row per task, or per agent/label")
+    rp.add_argument("--label", help="only runs with this label")
+    rp.add_argument("--baselines", action="store_true", help="include noop and reference runs")
+    rp.add_argument("--recompute", action="store_true", help="recompute metrics.json for every run")
     rp.set_defaults(fn=cmd_report)
+    mt = sub.add_parser("metrics", help="every metric for one or more runs")
+    mt.add_argument("run_dirs", nargs="+")
+    mt.add_argument("--recompute", action="store_true")
+    mt.set_defaults(fn=cmd_metrics)
+    cp = sub.add_parser("compare", help="two labels or agents side by side, per task")
+    cp.add_argument("a")
+    cp.add_argument("b")
+    cp.add_argument("--runs")
+    cp.add_argument("--format", choices=["text", "json"], default="text")
+    cp.set_defaults(fn=cmd_compare)
+    ex = sub.add_parser("export", help="all runs' metrics as one CSV or JSONL file")
+    ex.add_argument("out", help="path ending in .csv or .jsonl")
+    ex.add_argument("--runs")
+    ex.add_argument("--recompute", action="store_true")
+    ex.set_defaults(fn=cmd_export)
     rl = sub.add_parser("replay", help="step through one run's commands")
     rl.add_argument("run_dir")
     rl.add_argument("--no-output", action="store_true")

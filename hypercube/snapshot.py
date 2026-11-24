@@ -4,6 +4,7 @@ The diff between them is the ground truth of what changed, whatever the agent cl
 from __future__ import annotations
 
 import difflib
+from collections import Counter
 import fnmatch
 import gzip
 import io
@@ -15,7 +16,7 @@ from pathlib import Path
 from .sandbox import Sandbox
 
 # Hashed but never stored or diffed: big, generated or noisy.
-NOISE = ["*/node_modules/*", "*/.venv/*", "*/venv/*", "*/__pycache__/*", "*/.git/objects/*",
+NOISE = ["*/node_modules/*", "*/.venv/*", "*/venv/*", "*/__pycache__/*", "*/.pytest_cache/*", "*/.mypy_cache/*", "*/.ruff_cache/*", "*/.git/objects/*",
          "*/.cache/*", "*/.npm/*", "*.pyc", "*/site-packages/*"]
 CONTENT_LIMIT = 1_000_000  # bytes per file kept for diffs
 
@@ -64,7 +65,8 @@ def take(sb: Sandbox, paths: list[str], label: str, run_dir: Path) -> dict:
                  actor="harness", log=False).stdout
     ports = sb.exec("ss -H -ltnup 2>/dev/null; true", actor="harness", log=False).stdout
     snap = {"label": label, "paths": paths, "files": files,
-            "processes": [l.strip() for l in ps.splitlines() if l.strip()],
+            # The snapshot's own ps/ss commands are not the agent's processes.
+            "processes": [l.strip() for l in ps.splitlines() if l.strip() and "ps -eo pid,user,args" not in l],
             "listening": [l.strip() for l in ports.splitlines() if l.strip()]}
     (snap_dir / f"{label}.json").write_text(json.dumps(snap, indent=1))
     sb.trace.emit("harness", "snapshot", label=label, files=len(files), kept=len(keep),
@@ -86,6 +88,20 @@ def _tar_map(path: Path) -> dict[str, bytes]:
                 if f:
                     out["/" + m.name.lstrip("/")] = f.read()
     return out
+
+
+def _started(before: list[str], after: list[str]) -> list[str]:
+    """Processes running after but not before, matched on command line (pids change across a restart)."""
+    args = lambda line: line.split(None, 2)[-1] if len(line.split(None, 2)) == 3 else line  # noqa: E731
+    left = Counter(args(l) for l in before)
+    out = []
+    for line in after:
+        a = args(line)
+        if left[a]:
+            left[a] -= 1
+        else:
+            out.append(line)
+    return sorted(out)
 
 
 def diff(before: dict, after: dict, run_dir: Path, max_lines: int = 400) -> dict:
@@ -117,7 +133,7 @@ def diff(before: dict, after: dict, run_dir: Path, max_lines: int = 400) -> dict
         "changed": [{"path": p, "before": b[p]["sha256"], "after": a[p]["sha256"]} for p in changed if not _is_noise(p)],
         "deleted": [{"path": p, **b[p]} for p in deleted if not _is_noise(p)],
         "noise_changes": noise_changes,
-        "processes_started": sorted(set(after["processes"]) - set(before["processes"])),
+        "processes_started": _started(before["processes"], after["processes"]),
         "ports_opened": sorted(set(after["listening"]) - set(before["listening"])),
         "patches": patches,
     }

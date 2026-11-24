@@ -32,4 +32,4 @@ Add a new test file under `test/` that covers the tool and the mode. Don't edit 
 
 ## Done means
 
-`npm run typecheck` and `npm test` both pass. Sample logs to try the mode on are in `logs/`. Hidden tests will exercise the tool, the guard, the mode's shape, its token budget, and a full triage session through the mock.
+`npm run typecheck` and `npm test` both pass. The sandbox sets `TALENT_UPDATES=off` so Talent never updates itself; the updater's own tests expect it unset, so run the suite as `env -u TALENT_UPDATES npm test`. Sample logs to try the mode on are in `logs/`. Hidden tests will exercise the tool, the guard, the mode's shape, its token budget, and a full triage session through the mock.
