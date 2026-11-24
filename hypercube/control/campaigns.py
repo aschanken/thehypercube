@@ -185,7 +185,7 @@ class Campaigns:
     # ---------------- views ----------------
     def _view(self, c: dict, with_runs: bool = False) -> dict:
         runs = self.store.runs(campaign=c["id"])
-        done = [r for r in runs if not r["live"] and not r["lost"]]
+        done = [r for r in runs if not r["live"] and not r["lost"] and not r["stopped"]]   # graded attempts only
         total = len(c["config"]["tasks"]) * c["config"]["repeat"]
         out = {k: c.get(k) for k in ("id", "label", "status", "created", "started", "ended", "config", "error", "pid", "reported")}
         out.update(run_ids=[r["run_id"] for r in reversed(runs)],
@@ -291,6 +291,9 @@ class Campaigns:
                     continue
                 self._procs.pop(c["id"], None)
                 runs = self.store.runs(campaign=c["id"])
+                for r in runs:   # a process that died mid-run leaves its sandbox behind
+                    if r["lost"] and not c.get("config", {}).get("keep"):
+                        cleanup_sandbox(r["run_id"])
                 finished = [r for r in runs if not r["live"] and not r["lost"]]
                 total = len(c["config"]["tasks"]) * c["config"]["repeat"]
                 if c.get("stop_requested"):

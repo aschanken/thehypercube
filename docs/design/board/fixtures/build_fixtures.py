@@ -21,9 +21,10 @@ ap.add_argument("--runs", default="/home/user/hc-runs")
 args = ap.parse_args()
 
 NOW = dt.datetime(2026, 11, 24, 22, 14, 0, tzinfo=dt.timezone.utc)
-ORDER = ["calc-web", "nginx-proxy", "talent-mode", "dep-conflict", "gemma4-dataset", "fix-failing-tests",
-         "git-merge-conflict", "db-migration", "log-forensics", "ci-pipeline-fix", "sys-dashboard",
-         "euler-partitions", "euler-sudoku", "euler-monopoly"]
+# room numbers are the server's: stable, the same in the product and on this board
+ORDER = ["calc-web", "ci-pipeline-fix", "db-migration", "dep-conflict", "fix-failing-tests", "gemma4-dataset",
+         "git-merge-conflict", "log-forensics", "nginx-proxy", "talent-mode", "sys-dashboard",
+         "euler-monopoly", "euler-partitions", "euler-sudoku"]
 
 
 def iso(t):
@@ -635,9 +636,10 @@ for tid in ORDER:
     room["record"] = {"attempts": len(subj), "passes": sum(1 for r in subj if r["summary"]["passed"]), "subjects": len({r["summary"]["label"] for r in subj}),
                       "best": {"label": b["summary"]["label"], "score": b["summary"]["score"], "agent_s": b["summary"]["agent_s"], "run_id": b["summary"]["run_id"]} if b else None,
                       "last": subj[0]["summary"] if subj else None, "check_stats": stats}
-    room["designation"] = f"{room['n']:02d}"
-    tasks_out.append(room)
+    tasks_out.append({**{k: v for k, v in room.items() if k != "n"}, "room": room["n"], "ui_shots": bool(room["ui_shots"])})
 out("tasks.json", tasks_out)
+for r in RUNS:
+    r["summary"]["room"] = ROOMS[r["summary"]["task"]]["n"]
 out("runs.json", [r["summary"] for r in RUNS])
 out("tapes.json", {r["summary"]["run_id"]: r["tape"] for r in RUNS})
 for r in RUNS:
@@ -707,7 +709,7 @@ def attempt(r):
     req = [c["id"] for c in traps if c["required"] and c["state"] == "sprung"]
     why = None if s["passed"] else (f"a required trap sprang: {req[0]}" if req else f"scored {s['score']:.2f}, short of the {room['pass_threshold']:.2f} this room needs")
     acts = m["actions"]
-    return {"run_id": s["run_id"], "task": s["task"], "room_no": room["n"], "title": s["title"], "category": s["category"], "difficulty": s["difficulty"], "label": s["label"], "subject": s["label"],
+    return {"run_id": s["run_id"], "task": s["task"], "room": room["n"], "title": s["title"], "category": s["category"], "difficulty": s["difficulty"], "label": s["label"], "subject": s["label"],
             "started": s["started"], "ended": s["ended"], "passed": s["passed"], "score": s["score"], "score_with_judgment": s["score"], "failure_class": s["failure_class"], "why": why,
             "agent_s": s["agent_s"], "budget_s": s["budget_s"], "commands": s["commands"], "max_commands": room["limits"]["max_commands"], "tokens": s["tokens"], "cost_usd": s["cost_usd"],
             "checks": s["checks"], "private": room["private_output"], "summary": room["summary"], "pass_threshold": room["pass_threshold"], "traps": traps,

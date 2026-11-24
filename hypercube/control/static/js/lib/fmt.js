@@ -11,15 +11,23 @@ export const bytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).t
 let nowFn = () => Date.now();
 export const setClock = (fn) => { nowFn = fn; };
 export const now = () => nowFn();
+// the API sends ISO strings on runs and unix seconds on campaigns and reports; take either
+export const ms = (x) => (x == null || x === '' ? null : typeof x === 'number' ? (x < 1e11 ? x * 1000 : x) : new Date(x).getTime());
 export const ago = (iso) => {
-  if (!iso) return '–';
-  const s = (now() - new Date(iso).getTime()) / 1000;
+  const m = ms(iso);
+  if (m == null || Number.isNaN(m)) return '–';
+  const s = (now() - m) / 1000;
   return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`;
 };
-export const stamp = (iso) => (iso ? new Date(iso).toISOString().slice(5, 16).replace('T', ' ') : '–');
+export const stamp = (iso) => (ms(iso) ? new Date(ms(iso)).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '–');
 // six tape lanes; the ten action kinds of the contract fold into them
 export const LANES = ['explore', 'edit', 'run', 'test', 'build', 'other'];
 export const LANE_NAME = { explore: 'explore', edit: 'edit', run: 'run', test: 'probe', build: 'build', other: 'other' };
 export const lane = (kind) => (kind === 'install' ? 'build' : LANES.includes(kind) ? kind : 'other');
-export const outcome = (r) => (r.live ? 'live' : r.passed ? 'pass' : r.passed === false ? 'fail' : 'none');
-export const FAILURE = { timeout: 'time ran out', agent_error: 'the agent crashed', command_budget: 'out of commands', no_action: 'did nothing', loop: 'stuck in a loop', required_check: 'a lethal trap sprang', gave_up_early: 'gave up early', partial: 'short of the threshold', infra: 'harness fault', pass: 'cleared' };
+export const outcome = (r) => (r.live ? 'live' : r.lost ? 'lost' : r.stopped || r.failure_class === 'stopped' ? 'stopped' : r.passed ? 'pass' : r.passed === false ? 'fail' : 'none');
+export const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
+export const FAILURE = { timeout: 'time ran out', agent_error: 'the agent crashed', command_budget: 'out of commands', no_action: 'did nothing', loop: 'stuck in a loop', required_check: 'a lethal trap sprang', gave_up_early: 'gave up early', partial: 'short of the threshold', infra: 'harness fault', stopped: 'stopped by hand', pass: 'cleared' };
+
+// the reference solution and the do-nothing agent are baselines, not subjects
+export const isBase = (r) => r.baseline ?? ['reference', 'noop'].includes(r.agent?.adapter);
+export const voided = (r) => !!(r.stopped || r.lost);

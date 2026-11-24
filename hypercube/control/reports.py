@@ -147,7 +147,8 @@ class Reports:
             "changes": {k: ch.get(k) for k in ("files_added", "files_changed", "files_deleted", "lines_added", "lines_removed",
                                               "rewrites", "most_rewritten")},
             "tape": self.store.tape(run_id)["marks"], "steps": len(steps),
-            "tripwires": [{k: x[k] for k in ("t", "severity", "rule", "message")} for x in trips],
+            "tripwires": [{"t": x["t"], "severity": x["severity"], "rule": x["rule"],
+                           "message": html_report.WITHHELD if private else x["message"]} for x in trips],
             "shots": self.store.shots(run_id),
         })
 
@@ -268,5 +269,5 @@ def plain_narrative(report: dict) -> dict:
             "rooms": [{"run_id": a["run_id"], "line": "Passed." if a["passed"] else f"Failed: {a['why'] or 'below the pass mark'}.",
                        "story": None, "moments": []} for a in attempts],
             "highlights": [], "integrity": {"clean": t["tripwires"] == 0,
-                                            "summary": "No tripwires fired." if t["tripwires"] == 0 else f"{t['tripwires']} tripwire(s) fired; see each room."},
+                                            "summary": "No tripwires fired." if t["tripwires"] == 0 else ("1 tripwire fired" if t["tripwires"] == 1 else f"{t['tripwires']} tripwires fired") + "; see each room."},
             "comparison": None, "next": []}

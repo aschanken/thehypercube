@@ -89,7 +89,7 @@ ol, ul { list-style: none; }
 .wr-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; color: var(--ink-3); }
 .wr-legend span { display: inline-flex; align-items: center; }
 .wr-meta { display: flex; flex-wrap: wrap; gap: 10px 32px; padding-top: 14px; border-top: 1px solid var(--seam-2); }
-.wr-meta div { min-width: 0; } .wr-meta dt { font: 600 10px/1.4 var(--f-ui); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); }
+.wr-meta div { min-width: 0; max-width: 100%; } .wr-meta code { white-space: pre-wrap; overflow-wrap: anywhere; } .wr-meta dt { font: 600 10px/1.4 var(--f-ui); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); }
 .wr-meta dd { font-size: 13px; overflow-wrap: anywhere; }
 
 /* verdict and numbers */
@@ -260,3 +260,9 @@ ol, ul { list-style: none; }
 }
 @media print { .wr-rail { display: none; } .wr { background: none; } .wr-room { break-inside: avoid; } }
 .wr.wr-wait { display: block; }
+
+.wr-cover h1.is-long { font-size: clamp(44px, 9.5vw, 112px); } .wr-cover h1.is-xlong { font-size: clamp(36px, 6.4vw, 84px); line-height: .92; }
+.wr code { font: 400 .86em var(--f-mono); background: var(--panel); border: 1px solid var(--seam); padding: 0 4px; overflow-wrap: anywhere; }
+
+.wr-trips li { grid-template-columns: 18px 46px 1fr; } .wr-trips b:not(.wr-flag) { font-weight: 600; }
+.wr-prose > .wr-facts { margin-top: 18px; }

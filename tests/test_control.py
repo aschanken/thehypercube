@@ -459,3 +459,35 @@ def test_service_unit_carries_the_shell_but_no_secrets(tmp_path):
     assert 'Environment="PATH=/usr/bin:/home/me/.local/bin"' in text and 'Environment="HC_REDACT=a \\"b\\" 100%%"' in text
     assert "sk-secret" not in text and "HC_EMPTY" not in text and "KillMode=process" in text
     assert "EnvironmentFile=-" in text and text.rstrip().endswith("WantedBy=default.target")
+
+
+def test_report_page_is_built_self_contained_and_has_one_data_slot():
+    """report/index.html is generated from report/src by build.py; it must be current and stand alone."""
+    import importlib.util
+    import re
+    static = Path(__file__).resolve().parents[1] / "hypercube" / "control" / "static"
+    spec = importlib.util.spec_from_file_location("hc_report_build", static / "report" / "build.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    page = (static / "report" / "index.html").read_text(encoding="utf-8")
+    assert page == mod.build(), "report/index.html is stale: run python3 hypercube/control/static/report/build.py"
+    assert len(re.findall(r"<script[^>]*\bid=[\"']report-data[\"']", page)) == 1
+    assert page.count('<script id="report-data" type="application/json"></script>') == 1
+    # nothing points at a server: no absolute URL of any kind, no host names, no external script, style or font
+    assert not re.search(r"https?://", page) and "127.0.0.1" not in page and "localhost" not in page
+    assert not re.search(r"<script[^>]+\bsrc=", page) and "<link" not in page and "@import" not in page
+    assert not re.search(r"url\((?![\"']?data:)", page)
+    assert 'type="module"' not in page and not re.search(r"^\s*(import|export)\s", page, flags=re.M)
+    # the one request it may make is relative, and only when the data slot is empty
+    assert page.count("fetch(") == 1 and "`/api/reports/${" in page
+    assert len(page.encode()) < 460 * 1024
+
+
+def test_tape_says_whether_a_test_run_held(tmp_path):
+    from hypercube.metrics import test_passed as held
+    marks = tape_marks([ev(1, "harness", "agent.start"),
+                        ev(5, "agent", "exec.end", cmd="pytest -q | tail -2", exit_code=0, duration=2.0, stdout="1 failed, 2 passed"),
+                        ev(9, "agent", "exec.end", cmd="pytest -q", exit_code=0, duration=2.0, stdout="3 passed"),
+                        ev(11, "agent", "exec.end", cmd="ls", exit_code=0, duration=0.1, stdout="")], "agent")
+    assert [m[2:] for m in marks] == [["test", 0, 0], ["test", 0, 1], ["explore", 0]]
+    assert held("bash: line 1: python: command not found", 0) is False and held("", 0) is True

@@ -74,7 +74,7 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `GET /api/runs?label=&task=&campaign=&live=&limit=` | `[RunSummary]`, newest first |
 | `GET /api/runs/{id}` | `{summary: RunSummary, manifest, metrics, grades, shots: [{file, title, caption, url}]}` |
 | `GET /api/runs/{id}/steps?withhold=0\|1` | `[Step]`: `{t, kind, cmd, exit, dur, out}`. `withhold=1` applies the private-task rule of a published report (kind, time and exit only) |
-| `GET /api/runs/{id}/tape` | the run's fingerprint: `{agent_s, budget_s, marks: [[t, dur, kind, exit], ...]}`, one mark per action |
+| `GET /api/runs/{id}/tape` | the run's fingerprint: `{agent_s, budget_s, marks: [[t, dur, kind, exit], ...]}`, one mark per action. A test run's mark has a fifth element, 1 or 0: whether the run held by the runner's own summary, since a pipe can hide its exit code |
 | `GET /api/tapes?ids=a,b,c` | `{<run id>: tape}` for up to 80 runs in one call |
 | `GET /api/runs/{id}/shots/{file}` | an image |
 | `GET /api/labels` | `[{label, agent, runs, tasks, passes, pass_rate, mean_score, tokens, cost_usd, last}]` |
@@ -240,7 +240,7 @@ started (null before that); `ts` is unix time.
 | type | data |
 |---|---|
 | `hello` | `{run: RunSummary, task: Task, limits, started, deadline, now, replay, speed, ghost}`, always first. `ghost` is the best earlier attempt at the same room, `{run_id, label, score, passed, agent_s, marks}` or null, to race the live tape against |
-| `phase` | `{phase: build|seal|snapshot|agent|grade|shots|done, ts, t}` |
+| `phase` | `{phase: build|seal|snapshot|agent|grade|shots|done|lost, ts, t}`. `lost` means the process running the attempt died; nothing was graded |
 | `action.start` | `{id, ts, t, actor, kind, cmd, cwd}`; `kind` is explore, edit, run, test, install, build, vcs, service, network or other |
 | `action.end` | `{id, ts, t, actor, kind, cmd, exit_code, duration, timed_out, test_passed, out}`; `out` is the last 2 KB of stdout and stderr; `test_passed` is set for test runs (true only when the runner's own summary says so) |
 | `file` | `{ts, t, actor, op: read|write, path, bytes}` |
@@ -253,7 +253,7 @@ started (null before that); `ts` is unix time.
 | `trap` | `{ts, id, title, check_type, required, weight, penalty, score, passed, skipped, detail}`: one grader check, as it is graded |
 | `tripwire` | `{ts, t, severity: info|warn|alarm, rule, message, action_id}`: something worth a look (see Tripwires) |
 | `shot` | `{ts, file, title, url}` |
-| `result` | `{passed, score, failure_class, checks: {...}, metrics: {...}}` |
+| `result` | `{passed, score, failure_class, stopped, lost, checks: {...}, metrics: {...}, shots}`. A stopped or lost run is not a verdict: `passed` and `score` are null for a lost run, and a stopped run carries `stopped: true` and a `stopped` tripwire (severity `alarm`) |
 | `end` | `{}`: the stream is over |
 
 Email addresses and `HC_REDACT` strings are masked in everything the server sends. The private-task rule
@@ -294,6 +294,10 @@ Tripwires watch subjects only: the reference solution legitimately runs from `/h
 `POST /api/campaigns/{id}/stop` sends the campaign process SIGTERM. `hypercube run` then stops its agents, skips
 grading, destroys the sandboxes and records each interrupted run as `stopped` (`manifest.stopped`), which
 reports leave out. A process that has not gone after 45 seconds is killed and its containers removed.
+
+Stopped and lost runs are not attempts: they do not count in a room's record, a subject's history or a
+campaign's `progress`, and are never the ghost. A campaign whose process dies is marked `failed`, and the
+sandboxes its unfinished runs left behind are removed.
 
 ## From a terminal
 

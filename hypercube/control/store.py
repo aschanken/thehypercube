@@ -197,16 +197,16 @@ class Store:
         return mask(html_report._steps(d, self.actor(run_id), withhold and self.private(run_id)))
 
     def tape(self, run_id: str) -> dict:
-        """A run's fingerprint: one mark per action, [seconds since the agent started, duration, kind, exit code]."""
+        """A run's fingerprint: one mark per action (see tape_marks)."""
         d = self.run_dir(run_id)
         s = self.summary(run_id)
         cache = d / "tape.json"
         if not s["live"] and cache.exists() and cache.stat().st_mtime >= (d / "trace.jsonl").stat().st_mtime:
             hit = _read(cache)
-            if hit:
+            if hit and hit.get("v") == TAPE_VERSION:
                 return hit
         marks = tape_marks(read_events(d / "trace.jsonl"), self.actor(run_id))
-        out = {"run_id": run_id, "agent_s": s["agent_s"], "budget_s": s["budget_s"], "marks": marks}
+        out = {"v": TAPE_VERSION, "run_id": run_id, "agent_s": s["agent_s"], "budget_s": s["budget_s"], "marks": marks}
         if not s["live"] and (d / "manifest.json").exists():
             try:
                 cache.write_text(json.dumps(out))
@@ -236,7 +236,7 @@ class Store:
     def ghost(self, task_id: str, exclude: str | None = None) -> dict | None:
         """The attempt a live run races: the best finished attempt at the same room (a pass beats a fail, then
         score, then speed). Real subjects come first; the reference solution stands in when nobody has tried."""
-        done = [s for s in self.runs(task=task_id) if not s["live"] and not s["lost"] and s["run_id"] != exclude
+        done = [s for s in self.runs(task=task_id) if not s["live"] and not s["lost"] and not s["stopped"] and s["run_id"] != exclude
                 and s["agent"].get("adapter") != "noop" and s["score"] is not None]
         if not done:
             return None
@@ -248,7 +248,7 @@ class Store:
     def labels(self) -> list[dict]:
         groups: dict[str, list[dict]] = {}
         for s in self.runs():
-            if not s["live"] and not s["lost"]:
+            if not s["live"] and not s["lost"] and not s["stopped"]:
                 groups.setdefault(s["subject"], []).append(s)
         out = []
         for name, rs in groups.items():
@@ -291,7 +291,7 @@ class Store:
         return next((t for t in self._load_tasks() if t.id == task_id), None)
 
     def _task_summary(self, t: taskmod.Task, runs: list[dict]) -> dict:
-        mine = [r for r in runs if r["task"] == t.id and not r["live"] and not r["lost"]]
+        mine = [r for r in runs if r["task"] == t.id and not r["live"] and not r["lost"] and not r["stopped"]]
         real = [r for r in mine if not r["baseline"]]
         best = min(real, key=lambda r: (not r["passed"], -(r["score"] or 0), r["agent_s"] or 1e9), default=None)
         by: dict[str, list[dict]] = {}
@@ -346,7 +346,11 @@ def _excerpt(prompt: str, n: int = 260) -> str:
     return prompt.strip()[:n]
 
 
+TAPE_VERSION = 2   # bump when the marks change shape, so cached tapes are rebuilt
+
+
 def tape_marks(events: list[dict], actor: str) -> list[list]:
+    """[seconds since the agent started, duration, kind, exit code], plus 1 or 0 on a test run for whether it held."""
     start = next((e["ts"] for e in events if e.get("kind") == "agent.start"), None)
     if start is None:
         return []
@@ -357,7 +361,11 @@ def tape_marks(events: list[dict], actor: str) -> list[list]:
         d, t = e.get("data") or {}, e["ts"] - start
         if e["kind"] == "exec.end":
             dur = d.get("duration") or 0
-            marks.append([round(max(0, t - dur), 2), round(dur, 2), metricsmod.command_kind(d.get("cmd", "")), d.get("exit_code")])
+            kind = metricsmod.command_kind(d.get("cmd", ""))
+            mark = [round(max(0, t - dur), 2), round(dur, 2), kind, d.get("exit_code")]
+            if kind == "test":   # a pipe can hide a test run's exit code, so say what the runner's own summary said
+                mark.append(int(metricsmod.test_passed((d.get("stdout") or "") + (d.get("stderr") or ""), d.get("exit_code"))))
+            marks.append(mark)
         elif e["kind"] == "file.write":
             marks.append([round(max(0, t), 2), 0, "edit", 0])
         elif e["kind"] == "file.read":

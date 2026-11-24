@@ -12,7 +12,9 @@
   const big = (n) => (n == null ? '–' : n < 1e3 ? String(n) : n < 1e6 ? `${(n / 1e3).toFixed(n < 1e4 ? 1 : 0)}k` : `${(n / 1e6).toFixed(n < 1e7 ? 2 : 1)}M`);
   const usd = (x) => (x == null ? '–' : `$${Number(x).toFixed(2)}`);
   const when = (v) => (v == null ? '–' : new Date(typeof v === 'number' ? v * 1000 : v).toISOString().slice(0, 16).replace('T', ' '));
-  const paras = (s) => String(s || '').split(/\n\s*\n/).filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join('');
+  // the Warden writes plain prose; the one piece of markup it uses is `code` in backticks
+  const tick = (s) => esc(s).replace(/`([^`\n]+)`/g, '<code>$1</code>');
+  const paras = (s) => String(s || '').split(/\n\s*\n/).filter(Boolean).map((p) => `<p>${tick(p)}</p>`).join('');
   const CLASS = (c) => (c.penalty ? 'penalty' : c.required ? 'lethal' : 'scoring');
 
   function trapRow(c, i, judged) {
@@ -28,15 +30,16 @@
     const ticks = [], step = span > 1500 ? 600 : span > 600 ? 300 : span > 240 ? 120 : 60;
     for (let t = 0; t <= span; t += step) ticks.push(`<span style="left:${(t / span) * 100}%">${t / 60}</span>`);
     const flags = moments.map((m, i) => `<b class="wr-flag" style="left:${Math.min(100, (m.t / span) * 100)}%">${i + 1}</b>`).join('')
-      + (a.tripwires || []).map((w) => `<b class="wr-flag wr-flag--trip is-${esc(w.severity)}" style="left:${Math.min(100, (w.t / span) * 100)}%" title="${esc(w.rule)}: ${esc(w.message)}">!</b>`).join('');
+      + (a.tripwires || []).map((w) => `<b class="wr-flag wr-flag--trip is-${esc(w.severity)}" style="left:${Math.min(100, (w.t / span) * 100)}%" title="${esc(w.rule)}${a.private ? '' : `: ${esc(w.message)}`}">!</b>`).join('');
     return `<div class="wr-tape"><div class="wr-tape-lanes" aria-hidden="true">${['', ...TAPE_LANES].map((l) => `<span>${l ? LANE_LABEL[l] : 'probes'}</span>`).join('')}</div>
       <div class="wr-tape-strip"><div class="wr-flags" aria-hidden="true">${flags}</div>${tapeSVG(a.tape || [], { span, laneH: 7 })}<div class="wr-tape-axis" aria-hidden="true">${ticks.join('')}<em>min</em></div></div></div>`;
   }
 
   function chapter(a, i, R, o) {
-    const n = R.attempts.length, st = a.passed ? 'cleared' : 'sealed', no = pad(a.room_no || i + 1);
+    const n = R.attempts.length, st = a.passed ? 'cleared' : 'sealed', no = pad(a.room || a.room_no || i + 1);
     const N = (R.narrative.rooms || []).find((r) => r.run_id === a.run_id) || {};
     const moments = N.moments || [];
+    const thin0 = !N.story && !moments.length;
     const rivals = (R.rivals || []).filter((v) => !v.baseline && v.by_room && v.by_room[a.task]).map((v) => ({ who: v.subject, ...v.by_room[a.task] }));
     const span = Math.max(60, a.agent_s, ...rivals.map((v) => v.agent_s || 0)) * 1.03;
     const judged = (R.judgments || []).filter((j) => j.run_id === a.run_id);
@@ -44,6 +47,14 @@
     const lethal = a.required_failed && a.required_failed.length;
     const t = a.time || {}, ac = a.actions || {}, think = t.between_commands_s != null && a.agent_s ? Math.round((t.between_commands_s / a.agent_s) * 100) : null;
     const repeat = R.attempts.filter((x) => x.task === a.task), nth = repeat.indexOf(a) + 1;
+    const facts = `<dl class="wr-facts">
+            <div><dt>On the clock</dt><dd>${clock(a.agent_s)}<small> of ${clock(a.budget_s)}</small></dd></div>
+            <div><dt>Commands</dt><dd>${a.commands}<small> of ${a.max_commands ?? '–'}</small></dd></div>
+            <div><dt>Probes that held</dt><dd>${ac.test_passes ?? '–'}<small> of ${ac.test_runs ?? '–'}</small></dd></div>
+            <div><dt>Thinking</dt><dd>${think ?? '–'}<small>% of the time</small></dd></div>
+            <div><dt>Cost</dt><dd>${usd(a.cost_usd)}</dd></div>
+          </dl>`;
+    const thin = thin0 && !finds.length;
     return `<section class="wr-room is-${st}" id="a-${i + 1}" data-rail="${i + 1}">
       <div class="wr-hatch" aria-hidden="true"><span></span><b>${i + 1} / ${n}</b><span></span></div>
       <header class="wr-room-head">
@@ -51,21 +62,17 @@
         <div class="wr-room-id"><p class="wr-eyebrow">Room ${no} · ${esc(a.category)} · ${esc(a.difficulty)}${repeat.length > 1 ? ` · attempt ${nth} of ${repeat.length}` : ''}${a.private ? ' · private' : ''}</p><h2>${esc(a.title)}</h2><p class="wr-asks">${esc(a.summary || '')}</p></div>
         <div class="wr-stamp is-${st}"><span>${st}</span><b>${f2(a.score)}</b><small>${lethal ? 'a lethal trap sprang' : `needs ${f2(a.pass_threshold)}`}</small></div>
       </header>
-      ${N.line ? `<blockquote class="wr-line">${esc(N.line)}</blockquote>` : ''}
+      ${N.line ? `<blockquote class="wr-line">${tick(N.line)}</blockquote>` : ''}
       <div class="wr-cols">
-        <div class="wr-prose">${N.story ? paras(N.story) : ''}${!a.passed && a.why && !N.story ? `<p>${esc(a.why[0].toUpperCase() + a.why.slice(1))}.</p>` : ''}
-          ${moments.length ? `<h3 class="wr-label">The moments that decided it</h3><ol class="wr-moments">${moments.map((m, k) => `<li><b class="wr-flag">${k + 1}</b><time>${clock(m.t)}</time><span>${esc(m.note)}</span></li>`).join('')}</ol>` : ''}
+        <div class="wr-prose">${N.story ? paras(N.story) : ''}${!a.passed && a.why && !N.story && !(N.line || '').toLowerCase().includes(a.why.toLowerCase()) ? `<p>${esc(a.why[0].toUpperCase() + a.why.slice(1))}.</p>` : ''}
+          ${thin ? facts : ''}
+          ${moments.length ? `<h3 class="wr-label">The moments that decided it</h3><ol class="wr-moments">${moments.map((m, k) => `<li><b class="wr-flag">${k + 1}</b><time>${clock(m.t)}</time><span>${tick(m.note)}</span></li>`).join('')}</ol>` : ''}
+          ${(a.tripwires || []).length ? `<h3 class="wr-label">Tripwires <span>watched while the subject worked; they do not change the score</span></h3><ol class="wr-moments wr-trips">${a.tripwires.map((w) => `<li class="is-${esc(w.severity)}"><b class="wr-flag wr-flag--trip is-${esc(w.severity)}">!</b><time>${clock(w.t)}</time><span><b>${esc(w.rule)}</b> ${a.private ? 'detail withheld: private room' : tick(w.message)}</span></li>`).join('')}</ol>` : ''}
           ${finds.map((f) => `<p class="wr-find is-${esc(f.severity)}"><b>${esc(f.severity)}</b> ${esc(f.title)}. ${esc(f.evidence)}</p>`).join('')}
           ${a.score_with_judgment != null && a.score_with_judgment !== a.score ? `<p class="wr-find is-note"><b>judgment</b> Graded score ${f2(a.score)}. With the Warden's judgment of the shrouded trap it would read ${f2(a.score_with_judgment)}. The graded score stands.</p>` : ''}
         </div>
         <div class="wr-side">
-          <dl class="wr-facts">
-            <div><dt>On the clock</dt><dd>${clock(a.agent_s)}<small> of ${clock(a.budget_s)}</small></dd></div>
-            <div><dt>Commands</dt><dd>${a.commands}<small> of ${a.max_commands ?? '–'}</small></dd></div>
-            <div><dt>Probes that held</dt><dd>${ac.test_passes ?? '–'}<small> of ${ac.test_runs ?? '–'}</small></dd></div>
-            <div><dt>Thinking</dt><dd>${think ?? '–'}<small>% of the time</small></dd></div>
-            <div><dt>Cost</dt><dd>${usd(a.cost_usd)}</dd></div>
-          </dl>
+          ${thin ? '' : facts}
           <h3 class="wr-label">Traps <span>${a.checks.passed} of ${a.checks.total} disarmed</span></h3>
           <ul class="wr-traps">${a.traps.map((c, k) => trapRow(c, k, judged.find((j) => j.check_id === c.id))).join('')}</ul>
         </div>
@@ -79,7 +86,7 @@
 
   function render(R, root, o) {
     const T = R.totals, A = R.attempts, V = R.narrative.verdict || {}, harness = R.author !== 'warden';
-    const no = (a, i) => pad(a.room_no || i + 1);
+    const no = (a, i) => pad(a.room || a.room_no || i + 1);
     const cells = A.map((a, i) => `<a class="wr-cell is-${a.passed ? 'pass' : 'fail'}" href="#a-${i + 1}" title="Room ${no(a, i)}: ${esc(a.title)}, ${a.passed ? 'cleared' : 'sealed'} at ${f2(a.score)}"><b>${no(a, i)}</b><i></i><span>${f2(a.score)}</span></a>`).join('');
     const rooms = []; A.forEach((a, i) => { if (!rooms.find((r) => r.task === a.task)) rooms.push({ task: a.task, no: no(a, i), idx: i + 1 }); });
     const self = { subject: R.label, self: true, rooms: T.rooms, passed: T.rooms_cleared, agent_s: T.agent_s, cost_usd: T.cost_usd, by_room: {} };
@@ -100,14 +107,14 @@
     <div class="wr-body">
     <header class="wr-cover" id="wr-top" data-rail="top">
       <p class="wr-eyebrow">TheHypercube · ${harness ? 'Report' : "The Warden's report"} · ${esc(R.key)}</p>
-      <h1><span>Subject</span>${esc(R.label)}</h1>
+      <h1 class="${String(R.label).length > 22 ? 'is-xlong' : String(R.label).length > 12 ? 'is-long' : ''}"><span>Subject</span>${esc(R.label)}</h1>
       <p class="wr-verdict">${esc(V.headline || '')}</p>
       <div class="wr-structure" aria-label="The rooms as the subject left them">${cells}</div>
       <p class="wr-legend"><span><i class="wr-lamp is-pass"></i>cleared</span><span><i class="wr-lamp is-fail"></i>sealed</span><span>the number under each room is its score</span></p>
       <dl class="wr-meta"><div><dt>Entered</dt><dd>${when(R.started)} UTC</dd></div><div><dt>Left</dt><dd>${when(R.ended)} UTC</dd></div><div><dt>Harness</dt><dd><code>${esc((R.agent && (R.agent.command || R.agent.model || R.agent.adapter)) || '')}</code></dd></div></dl>
     </header>
     <section class="wr-section wr-verdict-text">
-      <div class="wr-prose wr-lead">${paras(V.summary)}${R.narrative.character ? `<h3 class="wr-label">How it works</h3><p>${esc(R.narrative.character)}</p>` : ''}
+      <div class="wr-prose wr-lead">${paras(V.summary)}${R.narrative.character ? `<h3 class="wr-label">How it works</h3><p>${tick(R.narrative.character)}</p>` : ''}
         ${harness ? `<p class="wr-find is-note"><b>note</b> The Warden did not write this report${R.warden && R.warden.problem ? `: ${esc(R.warden.problem)}` : '.'} Every number is complete; the words are the harness's own.</p>` : '<p class="wr-sign">The Warden</p>'}</div>
       <dl class="wr-numbers">
         <div class="wr-num"><dt>Rooms cleared</dt><dd>${T.rooms_cleared}<small> of ${T.rooms}</small></dd></div>
@@ -120,7 +127,7 @@
           <p><span><i class="wr-lamp is-pass"></i>${disarmed} disarmed</span><span><i class="wr-lamp is-fail"></i>${T.traps_sprung} sprung</span><span><i class="wr-lamp is-off"></i>${shrouded} shrouded (never fired)</span></p></dd></div>
       </dl>
     </section>
-    ${hl.length ? `<section class="wr-section wr-highlights" aria-label="Highlights">${hl.map((h) => `<a class="wr-hl is-${esc(h.kind)}" href="#a-${idx(h.run_id)}"><span class="wr-label">${KIND[h.kind] || esc(h.kind)} · room ${no(A[idx(h.run_id) - 1] || {}, idx(h.run_id) - 1)}</span><b>${esc(h.title)}</b><p>${esc(h.text)}</p></a>`).join('')}</section>` : ''}
+    ${hl.length ? `<section class="wr-section wr-highlights" aria-label="Highlights">${hl.map((h) => `<a class="wr-hl is-${esc(h.kind)}" href="#a-${idx(h.run_id)}"><span class="wr-label">${KIND[h.kind] || esc(h.kind)} · room ${no(A[idx(h.run_id) - 1] || {}, idx(h.run_id) - 1)}</span><b>${esc(h.title)}</b><p>${tick(h.text)}</p></a>`).join('')}</section>` : ''}
     <div class="wr-descent"><p class="wr-label wr-descent-label">The descent <span>${A.length} attempt${A.length === 1 ? '' : 's'}, in the order the subject met them</span></p>
     <div class="wr-key" aria-label="How to read a tape"><span class="wr-label">Reading a tape</span>${TAPE_LANES.map((l) => `<span><i class="k-${l}"></i>${LANE_LABEL[l]}</span>`).join('')}<span><i class="wr-key-notch"></i>non-zero exit</span><span><i class="wr-key-gap"></i>a gap is the model thinking</span></div>
     ${A.map((a, i) => chapter(a, i, R, o)).join('')}</div>
@@ -166,16 +173,19 @@
     const root = document.getElementById('report'), slot = document.getElementById('report-data'), q = new URLSearchParams(location.search);
     const theme = q.get('theme'); if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
     const embedded = slot && slot.textContent.trim();
-    const src = q.get('src'), key = q.get('key');
+    // ?src= is for the design board: a same-origin, relative URL only, never another host
+    let src = q.get('src'); const key = q.get('key');
+    if (src) { try { const u = new URL(src, location.href); if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(src) || u.origin !== location.origin) src = null; } catch (e) { src = null; } }
     const base = src ? new URL('..', new URL(src, location.href)).href : '';
     const o = { resolve: (u) => (/^(data:|https?:|\/)/.test(u) || !base ? u : base + u), runHref: !embedded && (key || src) ? (id) => `../index.html${src ? `?fixtures=${encodeURIComponent(base)}` : ''}#/run/${id}?replay=1` : null };
     const show = (R) => { document.title = `${R.label} · report`; render(R, root, o); if (location.hash) { const el = document.getElementById(location.hash.slice(1)); if (el) el.scrollIntoView(); } };
     if (embedded) { try { const d = JSON.parse(embedded); show(d.report || d); } catch (e) { fault(root, 'The report data in this file could not be read.'); } return; }
-    if (!src && !key) { fault(root, 'Open this page with ?key=<campaign id or s-label>, or export a report from the control room.'); return; }
+    if (!src && !key) { fault(root, q.get('src') ? 'That source is not allowed: ?src= takes a relative address on this same server.' : 'Open this page with ?key=<campaign id or s-label>, or export a report from the control room.'); return; }
     const url = src || `/api/reports/${encodeURIComponent(key)}`;
+    let waited = false;
     const poll = () => fetch(url, { credentials: 'same-origin' }).then((r) => { if (!r.ok) throw new Error(r.status === 404 ? 'No report has been written under that key yet.' : `The control room answered ${r.status}.`); return r.json(); })
-      .then((d) => { if (d.report) show(d.report); else { waiting(root, d.key || key, d.status); setTimeout(poll, 2500); } })
-      .catch((e) => fault(root, e.message || String(e)));
+      .then((d) => { if (d.report) show(d.report); else if (d.status && d.status.state === 'failed') fault(root, `The report could not be written. ${d.status.note || ''}`); else { waited = true; waiting(root, d.key || key, d.status); setTimeout(poll, 2000); } })
+      .catch((e) => { if (waited) setTimeout(poll, 4000); else fault(root, e.message || String(e)); });
     poll();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();

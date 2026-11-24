@@ -50,6 +50,10 @@ code, pre, time { font-family: var(--f-mono); font-size: .92em; }
 .topbar-right { margin-left: auto; display: flex; align-items: center; gap: var(--s-3); }
 .livechip { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 1px solid var(--lamp); font-size: var(--t-12); color: var(--ink-2); }
 .livechip b { color: var(--ink); } .livechip.is-idle { border-color: var(--seam); }
+.livechip.is-lost { border-color: var(--fail); }
+.notices { position: fixed; left: var(--gutter); bottom: var(--s-4); z-index: 45; display: grid; gap: 6px; max-width: min(440px, calc(100vw - 2 * var(--gutter))); }
+.notice { display: flex; align-items: center; gap: 10px; padding: 10px 8px 10px 14px; background: #12161a; color: #e9ece8; border: 1px solid #3e484e; border-left: 3px solid #ffb224; font-size: var(--t-13); animation: dock var(--d-slide) var(--e-slide) both; }
+.notice--fail { border-left-color: #ff6450; } .notice a { flex: 1; min-width: 0; } .notice a:hover { text-decoration: underline; } .notice .iconbtn { color: #aab3b1; }
 .who { font: 500 var(--t-12) var(--f-mono); color: var(--ink-3); }
 .fixture-flag { position: fixed; right: 0; bottom: 0; z-index: 40; font: 600 9px/1 var(--f-mono); letter-spacing: .1em; text-transform: uppercase; padding: 4px 6px; background: var(--lamp); color: #14181a; opacity: .85; pointer-events: none; }
 

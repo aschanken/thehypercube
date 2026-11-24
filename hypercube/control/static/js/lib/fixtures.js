@@ -34,11 +34,17 @@ export function fixtureApi(framePump, params) {
       if (STATE === 'no-claude') return { ...s, claude: { ready: false, detail: 'No Claude Code login on this machine. Run `claude` once, or set ANTHROPIC_API_KEY.' } };
       return s;
     },
-    async tasks() { if (STATE === 'error') fail(); return F('tasks.json'); },
+    // an empty install has rooms but no history: nobody has been in, so no records, no bests, nothing occupied
+    async tasks() {
+      if (STATE === 'error') fail();
+      const t = await F('tasks.json');
+      return STATE !== 'empty' ? t : t.map((r) => ({ ...r, occupied: [], record: { attempts: 0, passes: 0, subjects: 0, best: null, last: null, by_subject: [], check_stats: Object.fromEntries(r.checks.map((c) => [c.id, { attempts: 0, passed: 0 }])) } }));
+    },
     async task(id) {
       const [tasks, runs] = await Promise.all([F('tasks.json'), F('runs.json')]);
       const t = tasks.find((x) => x.id === id);
       if (!t) throw new Error(`404: no room called ${id}`);
+      if (STATE === 'empty') return { ...(await api.tasks()).find((x) => x.id === id), prompt: t.prompt, runs: [] };
       return { ...t, runs: runs.filter((r) => r.task === id) };
     },
     async runs(q = {}) {

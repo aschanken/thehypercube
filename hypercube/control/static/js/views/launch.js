@@ -6,6 +6,7 @@ import { api, FIXTURES } from '../lib/api.js';
 import { rooms, campaigns, session } from '../lib/store.js';
 import { Plate, Numeral, Icon, Btn, Seg, Switch, Lamp, Chip } from '../components/ui.js';
 import { usd, compact } from '../lib/fmt.js';
+import { claudeState } from './airlock.js';
 import { play } from '../lib/sound.js';
 
 const BLANK = () => ({ label: '', tasks: [], repeat: 1, parallel: 1, order: 'listed',
@@ -47,7 +48,7 @@ function Intercom({ form, onPatch, demo }) {
   const sid = useMemo(() => `bay-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`, []);
   const formRef = useRef(form); formRef.current = form;
   const end = useRef(), ctl = useRef();
-  const claude = session.value?.claude;
+  const claude = session.value?.claude, cl = claudeState(claude), can = cl.tone !== 'bad';
   const send = (t) => {
     t = (t ?? text).trim(); if (!t || busy) return;
     setText(''); setBusy(true);
@@ -60,16 +61,18 @@ function Intercom({ form, onPatch, demo }) {
       else if (e.type === 'patch') { onPatch(e); edit((l) => { l.patched = Object.keys(e.fields).length; }); }
       else if (e.type === 'saved') edit((l) => { l.saved = e.preset; });
       else if (e.type === 'error') setMsgs((m) => [...m, { who: 'fault', text: e.message }]);
-      else if (e.type === 'done') { setBusy(false); edit((l) => { l.open = false; }); }
+      else if (e.type === 'done') { setBusy(false); edit((l) => { l.open = false; }); if (cl.tone === 'wait') api.session().then((v) => { session.value = v; }).catch(() => {}); }
     });
   };
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [msgs]);
-  useEffect(() => { let t; if (demo) api.operatorScript?.().then((s) => { t = setTimeout(() => send(s.opening), 700); }); return () => { clearTimeout(t); ctl.current?.close(); }; }, []);
+  useEffect(() => { let t; if (demo) api.operatorScript?.().then((s) => { t = setTimeout(() => send(s.opening), 700); }); return () => { clearTimeout(t); ctl.current?.close(); api.operatorEnd?.(sid); }; }, []);
   return html`<aside class="intercom" aria-label="Operator intercom">
-    <header class="intercom-head"><${Lamp} state=${claude?.ready ? (busy ? 'live' : 'pass') : 'fail'} pulse=${busy} /><span class="label">Operator</span><span class="intercom-state">${claude?.ready ? (busy ? 'speaking' : 'on the line') : 'no Claude link'}</span></header>
+    <header class="intercom-head"><${Lamp} state=${!can ? 'fail' : busy ? 'live' : cl.lamp} pulse=${busy} /><span class="label">Operator</span><span class="intercom-state">${!can ? 'no Claude link' : busy ? 'speaking' : cl.tone === 'wait' ? 'will try' : 'on the line'}</span></header>
     <div class="intercom-log" role="log" aria-live="polite">
-      ${!msgs.length && html`<p class="intercom-hint">Say what you want to test. The Operator fills the form and tells you why. It cannot launch anything: the seal is yours.</p>
-        <div class="intercom-ideas">${['every room once with pi-sonnet', 'the three algorithm rooms, five times, deepseek', 'rerun whatever pi-haiku failed'].map((s) => html`<button type="button" onClick=${() => send(s)}>${s}</button>`)}</div>`}
+      ${!can && html`<p class="intercom-hint intercom-hint--bad"><b>The Operator is off the line.</b> ${claude?.detail || 'Claude is not linked on this machine.'} The form works by hand without it, and so does the seal.</p>`}
+      ${can && cl.tone === 'wait' && !msgs.length && html`<p class="intercom-hint intercom-hint--wait">${claude?.detail}</p>`}
+      ${can && !msgs.length && html`<p class="intercom-hint">Say what you want to test. The Operator fills the form and tells you why. It cannot launch anything: the seal is yours.</p>
+        <div class="intercom-ideas">${['prove the rooms: the reference solution, every room once', 'the algorithm rooms, three attempts each', 'which rooms fail most often? set up a rerun'].map((s) => html`<button type="button" onClick=${() => send(s)}>${s}</button>`)}</div>`}
       ${msgs.map((m) => m.text || m.tools?.length || m.patched ? html`<div class=${cx('msg', `msg--${m.who}`)}>
         ${m.tools?.length ? html`<p class="msg-tools">${m.tools.map((t) => html`<span>${t}</span>`)}</p>` : ''}
         ${m.text && html`<p>${m.text}${m.open && html`<i class="caret"></i>`}</p>`}
@@ -77,8 +80,8 @@ function Intercom({ form, onPatch, demo }) {
       <span ref=${end}></span></div>
     <form class="intercom-input" onSubmit=${(e) => { e.preventDefault(); send(); }}>
       <label class="sr" for="intercom-text">Message the Operator</label>
-      <input id="intercom-text" class="input" autocomplete="off" placeholder=${claude?.ready ? 'talk to the Operator' : 'Claude is not linked on this machine'} disabled=${!claude?.ready} value=${text} onInput=${(e) => setText(e.target.value)} />
-      <button type="submit" class="iconbtn" aria-label="Send" disabled=${busy || !claude?.ready}><${Icon} name="send" /></button></form>
+      <input id="intercom-text" class="input" autocomplete="off" placeholder=${can ? 'talk to the Operator' : 'Claude is not linked on this machine'} disabled=${!can} value=${text} onInput=${(e) => setText(e.target.value)} />
+      <button type="submit" class="iconbtn" aria-label="Send" disabled=${busy || !can}><${Icon} name="send" /></button></form>
   </aside>`;
 }
 
@@ -86,7 +89,7 @@ export function LaunchView({ query }) {
   const list = rooms.value;
   const [form, setForm] = useState(() => { const f = BLANK(); if (query.room) f.tasks = [query.room]; return f; });
   const [latches, setLatches] = useState({}), [problems, setProblems] = useState({}), [forecast, setForecast] = useState(null), [state, setState] = useState('open'), [queued, setQueued] = useState(null), [presets, setPresets] = useState({ saved: [], archive: [] });
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(false), [sealError, setSealError] = useState(null);
   const set = (p, v) => { setDirty(true); setForm((f) => setPath(f, p, v)); };
   const unlatch = (p) => { setLatches((l) => { const c = { ...l }; delete c[p]; return c; }); play('latch'); };
   useEffect(() => { api.presets().then((p) => setPresets(Array.isArray(p) ? { saved: p, archive: [] } : p)).catch(() => {}); }, []);
@@ -99,13 +102,15 @@ export function LaunchView({ query }) {
     setDirty(true); setProblems(e.problems || {}); if (e.forecast) setForecast(e.forecast);
   };
   const all = form.tasks[0] === 'all', chosen = all ? list.map((r) => r.id) : form.tasks;
-  useEffect(() => { const t = setTimeout(() => { api.forecast({ tasks: chosen, label: form.label, repeat: form.repeat }).then(setForecast).catch(() => {}); api.validate?.(form).then((v) => setProblems(v.fields || {})).catch(() => {}); }, 250); return () => clearTimeout(t); }, [chosen.join(','), form.label, form.repeat, form.agent.adapter, form.agent.command, form.agent.endpoint]);
+  useEffect(() => { const t = setTimeout(() => { api.forecast({ tasks: chosen, label: form.label, repeat: form.repeat }).then(setForecast).catch(() => {}); api.validate?.(form).then((v) => setProblems(v.fields || {})).catch(() => {}); }, 250); return () => clearTimeout(t); }, [JSON.stringify(form)]);
   const toggle = (id) => set('tasks', chosen.includes(id) ? chosen.filter((x) => x !== id) : list.map((r) => r.id).filter((x) => x === id || chosen.includes(x)));
   const ready = !Object.keys(problems).length && form.label && chosen.length;
-  const seal = async () => { setState('sealing'); try { const c = await api.launch(form); setQueued(c); setState('sealed'); } catch (e) { setState('open'); setProblems((p) => ({ ...p, label: String(e.message || e) })); } };
+  const seal = async () => { setState('sealing'); setSealError(null); try { const c = await api.launch(form); setQueued(c); setState('sealed'); setTimeout(() => setState('open'), 2500); } catch (e) { setState('open'); setDirty(true); if (e.fields) setProblems(e.fields); setSealError(e.fields ? 'The server refused this form. The fields at fault are marked.' : `The campaign did not start: ${e.message || e}`); } };
+  const shownProblems = dirty ? Object.entries(problems) : [];
+  const goField = (p) => { const el = document.getElementById(`f-${p}`) || document.querySelector(`[data-path="${p}"]`); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.focus?.({ preventScroll: true }); };
   const ahead = campaigns.value.filter((c) => c.status === 'running' || c.status === 'queued').length;
   const F = { latches, unlatch, problems: dirty ? problems : {} }, ad = form.agent.adapter, attempts = chosen.length * form.repeat;
-  const pickPreset = (name) => { const p = presets.saved.find((x) => x.name === name); if (!p) return; setForm((f) => ({ ...f, label: f.label || p.label, agent: { ...f.agent, ...p.agent } })); };
+  const pickPreset = (name) => { const p = name.startsWith('archive:') ? (presets.archive || []).find((x) => x.label === name.slice(8)) : presets.saved.find((x) => x.name === name); if (!p) return; setDirty(true); setForm((f) => ({ ...f, label: f.label || p.label, agent: { ...f.agent, ...p.agent } })); };
 
   return html`<div class="launch">
     <header class="page-head"><div><h1 class="stencil">Launch bay</h1><p class="page-sub">One campaign: a subject, the rooms it enters, and the terms. Nothing starts until you seal it.</p></div></header>
@@ -114,7 +119,7 @@ export function LaunchView({ query }) {
       <${Plate} title="Subject" meta="who goes in">
         <div class="fields">
           <${Field} path="label" label="Name in the archive" hint="required" ...${F}><input class="input" id="f-label" placeholder="pi-haiku-4" value=${form.label} onInput=${(e) => set('label', e.target.value)} /><//>
-          <div class="field"><div class="field-head"><label class="label" for="f-preset">Start from a saved subject</label></div><label class="select select--block"><select id="f-preset" onChange=${(e) => pickPreset(e.target.value)}><option value="">choose…</option>${presets.saved.map((p) => html`<option value=${p.name}>${p.name}</option>`)}</select></label></div>
+          <div class="field"><div class="field-head"><label class="label" for="f-preset">Start from a saved subject</label></div><label class="select select--block"><select id="f-preset" onChange=${(e) => pickPreset(e.target.value)}><option value="">choose…</option>${presets.saved.length ? html`<optgroup label="Saved by hand">${presets.saved.map((p) => html`<option value=${p.name}>${p.name}</option>`)}</optgroup>` : ''}${presets.archive?.length ? html`<optgroup label="Seen in the archive">${presets.archive.map((p) => html`<option value=${`archive:${p.label}`}>${p.label} · ${p.agent.adapter}</option>`)}</optgroup>` : ''}</select></label></div>
           <${Field} path="agent.adapter" label="Adapter" wide ...${F}><${Seg} label="Adapter" value=${ad} onChange=${(v) => set('agent.adapter', v)} options=${[{ value: 'command', label: 'command (any CLI)' }, { value: 'openai-tools', label: 'openai-tools' }, { value: 'reference', label: 'reference' }, { value: 'noop', label: 'noop' }]} /><//>
           ${ad === 'command' && html`
             <${Field} path="agent.command" label="Command template" hint="{prompt_file} {prompt} {workdir} {bin}" wide ...${F}><textarea class="input input--code" id="f-agent.command" rows="2" spellcheck=${false} placeholder=${'claude -p "$(cat {prompt_file})" --allowedTools Bash'} value=${form.agent.command || ''} onInput=${(e) => set('agent.command', e.target.value)}></textarea><//>
@@ -132,7 +137,7 @@ export function LaunchView({ query }) {
           <div class="roompick" id="f-tasks" role="group" aria-label="Rooms">${list.map((r) => html`<button type="button" key=${r.id} class=${cx('roompick-room', chosen.includes(r.id) && 'is-on')} aria-pressed=${String(chosen.includes(r.id))} onClick=${() => toggle(r.id)} title=${r.summary}>
             <${Numeral} n=${r.designation} /><span class="roompick-title">${r.title}</span><span class="roompick-sub">${r.category} · ${r.limits.timeout_minutes} min</span></button>`)}</div><//>
       <//>
-      <${Plate} title="Terms" meta="null keeps each room's own limit">
+      <${Plate} title="Terms" meta="blank keeps each room's own limit">
         <div class="fields fields--terms">
           <${Field} path="repeat" label="Attempts per room" ...${F}><${Num} id="f-repeat" value=${form.repeat} min=${1} max=${20} onChange=${(v) => set('repeat', Math.max(1, v || 1))} /><//>
           <${Field} path="parallel" label="Rooms at once" hint="gauges are cleanest at 1" ...${F}><${Seg} label="Parallel" value=${form.parallel} onChange=${(v) => set('parallel', v)} options=${[1, 2, 3, 4]} /><//>
@@ -151,9 +156,11 @@ export function LaunchView({ query }) {
       <${Intercom} form=${form} onPatch=${onPatch} demo=${FIXTURES && query.demo === 'operator'} />
       <section class="sealbay" aria-label="Forecast and seal">
         <div class="forecast"><span class="label">Forecast</span>
-          <div class="forecast-nums"><div><b>${attempts}</b><span>attempt${attempts === 1 ? '' : 's'}</span></div><div><b>${forecast && attempts ? `~${forecast.minutes}` : '–'}</b><span>minutes</span></div><div><b>${forecast && attempts && forecast.cost_usd ? `~${usd(forecast.cost_usd)}` : '–'}</b><span>cost</span></div><div><b>${forecast && attempts && forecast.tokens ? compact(forecast.tokens) : '–'}</b><span>tokens</span></div></div>
+          <div class="forecast-nums"><div><b>${attempts}</b><span>attempt${attempts === 1 ? '' : 's'}</span></div><div><b>${forecast && attempts && forecast.minutes != null ? `${forecast.basis === 'limits' ? '≤' : '~'}${Math.round(forecast.minutes)}` : '–'}</b><span>minutes</span></div><div><b>${forecast && attempts && forecast.cost_usd ? `~${usd(forecast.cost_usd)}` : '–'}</b><span>cost</span></div><div><b>${forecast && attempts && forecast.tokens ? compact(forecast.tokens) : '–'}</b><span>tokens</span></div></div>
           <p class="forecast-basis">${!attempts ? 'Choose rooms to see a forecast.' : forecast?.basis === 'label' ? "From this subject's own record in these rooms." : forecast?.basis === 'all' ? 'From every subject that has entered these rooms; this one has no record yet.' : "No record yet: this is the rooms' full time limits."}${ahead ? ` ${ahead} campaign${ahead > 1 ? 's' : ''} ahead in the queue.` : ''}</p></div>
-        ${state === 'sealed' && queued ? html`<div class="sealed-note" role="status"><b>Queued.</b> ${queued.label}: ${queued.progress.total} attempts. <a class="link" href=${`#/campaign/${queued.id}`}>Watch the campaign</a></div>` : ''}
+        ${shownProblems.length ? html`<ul class="seal-problems" aria-label="What stops the seal">${shownProblems.map(([p, why]) => html`<li><button type="button" onClick=${() => goField(p)}><${Icon} name="warn" size=${12} /><b>${p}</b> ${why}</button></li>`)}</ul>` : ''}
+        ${sealError && html`<p class="field-problem" role="alert"><${Icon} name="warn" size=${12} /> ${sealError}</p>`}
+        ${queued ? html`<div class="sealed-note" role="status"><b>Queued.</b> ${queued.label}: ${(queued.progress?.total ?? attempts) === 1 ? '1 attempt' : `${queued.progress?.total ?? attempts} attempts`}. <a class="link" href=${`#/campaign/${queued.id}`}>Watch the campaign</a></div>` : ''}
         <${Seal} ready=${!!ready} state=${state} onSeal=${seal} />
       </section>
     </div>

@@ -52,7 +52,7 @@ export function LiveTape({ store }) {
         ctx.fillStyle = col[a.lane];
         if (a.running) { ctx.globalAlpha = 0.55 + 0.35 * Math.sin(performance.now() / 160); ctx.fillRect(X, y, w, lh); ctx.globalAlpha = 1; continue; }
         if (a.exit) { ctx.fillRect(X, y, w, lh / 2); ctx.fillStyle = col.fail; ctx.fillRect(X, y + lh / 2, w, lh / 2); } else ctx.fillRect(X, y, w, lh);
-        if (a.kind === 'test') { ctx.fillStyle = a.exit ? col.fail : col.pass; const s = 7; if (a.exit) { ctx.fillRect(X, 2, s, s); ctx.fillStyle = col.bg; ctx.fillRect(X + 2, 4, s - 4, s - 4); } else ctx.fillRect(X, 2, s, s); }
+        if (a.kind === 'test') { const bad = a.held != null ? !a.held : !!a.exit; ctx.fillStyle = bad ? col.fail : col.pass; const s = 7; if (bad) { ctx.fillRect(X, 2, s, s); ctx.fillStyle = col.bg; ctx.fillRect(X + 2, 4, s - 4, s - 4); } else ctx.fillRect(X, 2, s, s); }
       }
       // tripwires
       for (const w of store.tripwires) { ctx.fillStyle = w.severity === 'alarm' ? col.fail : col.lamp; const X = x(w.t); ctx.fillRect(X, top - 4, 2, liveH + 6); ctx.beginPath(); ctx.moveTo(X - 4, 0); ctx.lineTo(X + 6, 0); ctx.lineTo(X + 1, 7); ctx.fill(); }

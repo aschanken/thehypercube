@@ -4,11 +4,11 @@ import { html, cx, useState, useMemo } from '../lib/h.js';
 import { api } from '../lib/api.js';
 import { rooms, des } from '../lib/store.js';
 import { Plate, Lamp, Numeral, Outcome, Btn, Icon, Empty, Async, useAsync, Tape, Chip, Seg } from '../components/ui.js';
-import { ago, clockStr, score, usd, compact, pct, stamp } from '../lib/fmt.js';
+import { ago, clockStr, score, usd, compact, pct, stamp, isBase, voided, outcome, plural } from '../lib/fmt.js';
 
 function Matrix({ labels, runs, pick, picked, onRoom, room }) {
   const list = rooms.value;
-  const cell = (label, task) => runs.filter((r) => r.label === label && r.task === task && !r.live);
+  const cell = (label, task) => runs.filter((r) => (r.subject || r.label) === label && r.task === task);
   const two = picked.length === 2 ? picked.map((l) => labels.find((x) => x.label === l)) : null;
   return html`<div class="matrix-wrap"><table class="matrix">
     <thead><tr><th scope="col" class="matrix-corner">Subject <span class="quiet">pick two to compare</span></th>
@@ -16,7 +16,7 @@ function Matrix({ labels, runs, pick, picked, onRoom, room }) {
       <th scope="col">Cleared</th><th scope="col">Score</th><th scope="col">Cost</th></tr></thead>
     <tbody>${labels.map((l) => html`<tr key=${l.label} class=${cx(picked.includes(l.label) && 'is-picked', l.baseline && 'is-baseline')}>
       <th scope="row"><button type="button" class="matrix-subject" aria-pressed=${String(picked.includes(l.label))} onClick=${() => pick(l.label)}><span class="matrix-check"></span>${l.label}${l.baseline ? html`<small>baseline</small>` : ''}</button></th>
-      ${list.map((r) => { const c = cell(l.label, r.id); return html`<td class=${cx(room === r.id && 'is-col')}>${c.length ? html`<a class="matrix-cell" href=${`#/run/${c[0].run_id}`} title=${`${l.label} in room ${r.designation}: ${c.map((x) => `${x.passed ? 'cleared' : 'sealed'} ${score(x.score)}`).join(', ')}`}>${c.slice(0, 3).map((x) => html`<i class=${x.passed ? 'is-pass' : 'is-fail'}></i>`)}</a>` : html`<span class="matrix-none">·</span>`}</td>`; })}
+      ${list.map((r) => { const c = cell(l.label, r.id); return html`<td class=${cx(room === r.id && 'is-col')}>${c.length ? html`<a class="matrix-cell" href=${`#/run/${c[0].run_id}`} title=${`${l.label} in room ${r.designation}: ${c.map((x) => (voided(x) ? outcome(x) : `${x.passed ? 'cleared' : 'sealed'} ${score(x.score)}`)).join(', ')}`}>${c.slice(0, 3).map((x) => html`<i class=${`is-${outcome(x) === 'none' ? 'fail' : outcome(x)}`}></i>`)}</a>` : html`<span class="matrix-none">·</span>`}</td>`; })}
       <td class="num"><b>${l.passes}</b>/${l.runs}</td><td class="num">${score(l.mean_score)}</td><td class="num">${l.cost_usd ? usd(l.cost_usd) : '–'}</td></tr>`)}</tbody></table>
     ${two && html`<div class="compare"><span class="label">Room by room</span>
       <div class="compare-grid">${list.map((r) => { const a = cell(two[0].label, r.id)[0], b = cell(two[1].label, r.id)[0]; if (!a && !b) return null; const d = a && b ? a.score - b.score : null;
@@ -33,8 +33,8 @@ export function ArchiveView({ query }) {
   const pick = (l) => setPicked((p) => (p.includes(l) ? p.filter((x) => x !== l) : [...p.slice(-1), l]));
   return html`<div class="archive"><${Async} state=${st} what="Reading the archive">${({ runs, labels, camps, tapes }) => {
     if (!runs.length) return html`<${Empty} title="The archive is empty" action=${html`<${Btn} href="#/launch" kind="lamp" icon="plus">Send the first subject in<//>`}>No subject has entered a room yet. Every attempt launched from here or from a terminal is kept in the runs folder and shows up on this page.<//>`;
-    const ls = labels.map((l) => ({ ...l, baseline: l.agent.adapter !== 'command' && l.agent.adapter !== 'openai-tools' })).filter((l) => base || !l.baseline).sort((a, b) => a.baseline - b.baseline || b.pass_rate - a.pass_rate);
-    const shown = runs.filter((r) => (base || (r.agent.adapter === 'command' || r.agent.adapter === 'openai-tools')) && (!subject || r.label === subject) && (!room || r.task === room) && (out === 'all' || (out === 'live' ? r.live : out === 'pass' ? r.passed : r.passed === false)));
+    const ls = labels.map((l) => ({ ...l, baseline: isBase(l) })).filter((l) => base || !l.baseline).sort((a, b) => a.baseline - b.baseline || b.pass_rate - a.pass_rate);
+    const shown = runs.filter((r) => (base || !isBase(r)) && (!subject || (r.subject || r.label) === subject) && (!room || r.task === room) && (out === 'all' || (out === 'live' ? r.live : out === 'pass' ? r.passed && !voided(r) : r.passed === false && !voided(r) && !r.live)));
     return html`
     <header class="page-head"><div><h1 class="stencil">The archive</h1><p class="page-sub">${runs.length} attempts by ${labels.length} subjects across ${camps.length} campaigns</p></div>
       <label class="check"><input type="checkbox" id="arch-base" checked=${base} onChange=${(e) => setBase(e.target.checked)} /> show baselines (reference, do-nothing)</label></header>

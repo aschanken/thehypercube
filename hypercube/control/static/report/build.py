@@ -16,15 +16,24 @@ FONTS = [("Big Shoulders Display", "big-shoulders-display-latin-wght-normal.woff
          ("JetBrains Mono", "jetbrains-mono-latin-wght-normal.woff2", "100 800", "normal"),
          ("Newsreader", "newsreader-latin-wght-normal.woff2", "200 800", "normal"),
          ("Newsreader", "newsreader-latin-wght-italic.woff2", "200 800", "italic")]
-faces = []
-for family, file, weight, style in FONTS:
-    b64 = base64.b64encode(open(os.path.join(HERE, "..", "fonts", file), "rb").read()).decode()
-    faces.append(f'@font-face{{font-family:"{family}";font-style:{style};font-weight:{weight};font-display:swap;'
-                 f'src:url(data:font/woff2;base64,{b64}) format("woff2")}}')
-tape = re.sub(r"^export\s+", "", read("..", "js", "lib", "tapeprint.js"), flags=re.M)
-js = tape + "\n" + read("src", "report.js")
-assert "</script" not in js.lower()
-html = read("src", "shell.html").replace("/*__FONTS__*/", "\n".join(faces)).replace("/*__CSS__*/", read("src", "report.css")).replace("/*__JS__*/", js)
-assert html.count('<script id="report-data" type="application/json"></script>') == 1
-open(os.path.join(HERE, "index.html"), "w", encoding="utf-8").write(html)
-print(f"report/index.html: {len(html.encode()) / 1024:.0f} KB")
+
+
+def build() -> str:
+    """The page as one string, exactly as it should sit in report/index.html."""
+    faces = []
+    for family, file, weight, style in FONTS:
+        b64 = base64.b64encode(open(os.path.join(HERE, "..", "fonts", file), "rb").read()).decode()
+        faces.append(f'@font-face{{font-family:"{family}";font-style:{style};font-weight:{weight};font-display:swap;'
+                     f'src:url(data:font/woff2;base64,{b64}) format("woff2")}}')
+    tape = re.sub(r"^export\s+", "", read("..", "js", "lib", "tapeprint.js"), flags=re.M)
+    js = tape + "\n" + read("src", "report.js")
+    assert "</script" not in js.lower()
+    html = read("src", "shell.html").replace("/*__FONTS__*/", "\n".join(faces)).replace("/*__CSS__*/", read("src", "report.css")).replace("/*__JS__*/", js)
+    assert html.count('<script id="report-data" type="application/json"></script>') == 1
+    return html
+
+
+if __name__ == "__main__":
+    html = build()
+    open(os.path.join(HERE, "index.html"), "w", encoding="utf-8").write(html)
+    print(f"report/index.html: {len(html.encode()) / 1024:.0f} KB")

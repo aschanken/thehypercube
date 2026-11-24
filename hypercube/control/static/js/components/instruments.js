@@ -11,7 +11,7 @@ export function PhaseRail({ store }) {
   store.version.value;
   const cur = FOLD[store.phase] || store.phase, at = PHASES.findIndex((p) => p[0] === cur);
   return html`<ol class="phase-rail" aria-label="Phases of this attempt">
-    ${PHASES.map(([id, name], i) => html`<li class=${cx('phase', i < at && 'is-done', i === at && 'is-now', id === 'done' && store.result && (store.result.passed ? 'is-pass' : 'is-fail'))} aria-current=${i === at ? 'step' : undefined}>
+    ${PHASES.map(([id, name], i) => html`<li class=${cx('phase', i < at && 'is-done', i === at && 'is-now', id === 'done' && store.result && !store.voided && (store.result.passed ? 'is-pass' : 'is-fail'))} aria-current=${i === at ? 'step' : undefined}>
       <span class="phase-bolt" aria-hidden="true"></span><span class="phase-name">${name}</span></li>`)}
   </ol>`;
 }
@@ -24,7 +24,7 @@ export function Clock({ store }) {
   const B = store.budget.budget_s || 1;
   const paint = () => {
     if (!root.current) return;
-    const t = store.phase === 'agent' || store.phase === 'grade' || store.phase === 'shots' || store.phase === 'done' ? store.now() : 0;
+    const t = store.phase === 'agent' || store.phase === 'grade' || store.phase === 'shots' || store.phase === 'done' || store.phase === 'lost' || store.phase === 'stopped' ? store.now() : 0;
     const left = Math.max(0, B - t), s = Math.ceil(left);
     mm.current.textContent = pad(Math.floor(s / 60)); ss.current.textContent = pad(s % 60);
     const p = Math.min(1, t / B);
@@ -35,7 +35,7 @@ export function Clock({ store }) {
   useFrame(paint, store.phase === 'agent' && !store.ended);
   useEffect(paint);
   const stopped = store.phase && store.phase !== 'agent' && store.anchor.t > 0;
-  const state = !store.phase || ['build', 'seal', 'snapshot'].includes(store.phase) ? 'the room is sealing' : stopped ? (store.anchor.t >= B - 1 ? 'time ran out: sealed' : 'the subject has stopped') : 'until the room seals';
+  const state = !store.phase || ['build', 'seal', 'snapshot'].includes(store.phase) ? 'the room is sealing' : store.voided === 'lost' ? 'the process died here' : store.voided === 'stopped' ? 'stopped by hand here' : stopped ? (store.anchor.t >= B - 1 ? 'time ran out: sealed' : 'the subject has stopped') : 'until the room seals';
   const g = store.ghost;
   return html`<div class=${cx('clock', stopped && 'is-stopped')} ref=${root} data-zone="ok">
     <div class="clock-head"><span class="label">Time left</span><span class="clock-state">${state}</span></div>
@@ -98,7 +98,8 @@ export function Gauges({ store }) {
   return html`<div class="gauges">
     <${Gauge} label="CPU" value=${r?.cpu_pct} max=${cpus * 100} unit=${`% of ${cpus} cores`} series=${store.cpu} />
     <${Gauge} label="Memory" value=${r?.mem_mb} max=${r?.mem_limit_mb || 2048} unit=${`MB of ${Math.round((r?.mem_limit_mb || 2048) / 1024)} GB`} series=${store.mem} />
-  </div>`;
+  </div>
+  ${store.host && html`<p class="hostline" title="The agent's own process on this machine, outside the sandbox"><span>agent process on the host</span><span><b>${store.host.rss_mb != null ? Math.round(store.host.rss_mb) : '–'}</b> MB</span><span><b>${store.host.cpu_s != null ? store.host.cpu_s.toFixed(1) : '–'}</b> cpu s</span><span><b>${store.host.processes ?? '–'}</b> proc</span></p>`}`;
 }
 
-export const LiveLamp = ({ store }) => { store.version.value; return store.replay ? html`<span class="live-tag live-tag--replay">replay</span>` : store.ended || store.run?.live === false ? html`<span class="live-tag live-tag--done">archived</span>` : html`<span class="live-tag"><${Lamp} state="live" pulse />live</span>`; };
+export const LiveLamp = ({ store }) => { store.version.value; return store.link === 'lost' ? html`<span class="live-tag live-tag--lost"><${Lamp} state="fail" pulse />reconnecting</span>` : store.replay ? html`<span class="live-tag live-tag--replay">replay</span>` : store.ended || store.run?.live === false ? html`<span class="live-tag live-tag--done">archived</span>` : html`<span class="live-tag"><${Lamp} state="live" pulse />live</span>`; };

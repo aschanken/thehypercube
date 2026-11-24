@@ -1,5 +1,5 @@
 // The control room's one door to the server. Every view talks to `api`; nothing else calls fetch.
-// With ?fixtures (or under /design/) the same surface is served from static/design/fixtures by fixtures.js,
+// With ?fixtures the same surface is served from docs/design/board/fixtures by fixtures.js (the design board),
 // including timed event streams, so the comps are the real views.
 import { fixtureApi } from './fixtures.js';
 
@@ -14,7 +14,12 @@ const get = async (path) => {
 };
 const send = async (method, path, body) => {
   const r = await fetch(path, { method, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: body == null ? undefined : JSON.stringify(body) });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `${r.status} ${r.statusText}`);
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({})), d = j.detail;
+    const e = new Error((typeof d === 'string' ? d : d?.message) || j.error || j.message || `${r.status} ${r.statusText}`);
+    e.status = r.status; e.fields = j.fields || d?.fields || null;      // a 422 from the launch bay names the fields at fault
+    throw e;
+  }
   return r.json();
 };
 const qs = (o) => { const p = new URLSearchParams(); Object.entries(o || {}).forEach(([k, v]) => v != null && v !== '' && p.set(k, v)); const s = p.toString(); return s ? `?${s}` : ''; };
@@ -31,17 +36,47 @@ export function framePump(onBatch) {
   };
 }
 
-const RUN_EVENTS = ['hello', 'phase', 'action.start', 'action.end', 'file', 'say', 'tool', 'usage', 'resource', 'host', 'budget', 'trap', 'tripwire', 'shot', 'result', 'end'];
+const RUN_EVENTS = ['hello', 'phase', 'action.start', 'action.end', 'file', 'say', 'tool', 'usage', 'resource', 'host', 'budget', 'trap', 'tripwire', 'shot', 'result', 'caught_up', 'end'];
+
+// One run's stream. History arrives first (flagged `backlog`, drawn without animation or sound), then
+// `caught_up`, then news. If the connection drops before `end`, the store is told (`_lost`) and the stream is
+// reopened with a growing delay; a replay resumes from where the page had got to.
+function runStream(id, { replay = false, speed = 1, start = 0, at = () => 0 }, onBatch) {
+  const pump = framePump(onBatch);
+  let es = null, caught = false, ended = false, closed = false, paused = false, tries = 0, timer = 0;
+  const url = (from) => `/api/runs/${encodeURIComponent(id)}/live${qs({ replay: replay ? 1 : 0, speed: replay ? speed : null, start: replay && from > 0 ? Math.floor(from) : null })}`;
+  const open = (from) => {
+    clearTimeout(timer); es?.close(); caught = false;
+    es = new EventSource(url(from), { withCredentials: true });
+    RUN_EVENTS.forEach((t) => es.addEventListener(t, (e) => {
+      const d = JSON.parse(e.data);
+      if (t === 'hello') { tries = 0; caught = false; }
+      if (t === 'caught_up') { caught = true; pump.push('_caught', d); return; }
+      if (t === 'end') { ended = true; es.close(); }
+      pump.push(t, d, !caught);
+    }));
+    es.onerror = () => {
+      es.close();
+      if (ended || closed || paused) return;
+      pump.push('_lost', { tries: ++tries });
+      timer = setTimeout(() => open(replay ? at() : 0), Math.min(8000, 800 * 2 ** Math.min(tries, 4)));
+    };
+  };
+  open(start);
+  return {
+    canSeek: replay,
+    close() { closed = true; clearTimeout(timer); es?.close(); pump.close(); },
+    setSpeed(n) { speed = n; if (replay && !paused) { ended = false; open(at()); } },
+    seek(t) { if (replay) { ended = false; paused = false; open(t); } },
+    pause(p) { if (!replay) return; paused = p; if (p) { es?.close(); } else { ended = false; open(at()); } },
+  };
+}
 function sse(url, types, onBatch) {
   const pump = framePump(onBatch);
-  let es;
-  const open = (u) => {
-    es = new EventSource(u, { withCredentials: true });
-    types.forEach((t) => es.addEventListener(t, (e) => pump.push(t, JSON.parse(e.data))));
-    es.onerror = () => pump.push('_error', {});
-  };
-  open(url);
-  return { pump, reopen(u) { es.close(); open(u); }, close() { es.close(); pump.close(); } };
+  const es = new EventSource(url, { withCredentials: true });      // the browser reconnects this one by itself
+  types.forEach((t) => es.addEventListener(t, (e) => pump.push(t, JSON.parse(e.data))));
+  es.onerror = () => pump.push('_lost', {});
+  return { close() { es.close(); pump.close(); } };
 }
 
 const realApi = {
@@ -50,9 +85,13 @@ const realApi = {
   task: (id) => get(`/api/tasks/${id}`),
   runs: (q) => get(`/api/runs${qs(q)}`),
   run: (id) => get(`/api/runs/${id}`),
-  steps: (id) => get(`/api/runs/${id}/steps`),
+  steps: (id, withhold) => get(`/api/runs/${id}/steps${qs({ withhold: withhold ? 1 : null })}`),
   tape: async (id) => (await get(`/api/runs/${id}/tape`)).marks,
-  tapes: async (ids) => Object.fromEntries(await Promise.all(ids.map(async (id) => [id, (await get(`/api/runs/${id}/tape`).catch(() => ({ marks: [] }))).marks]))),
+  async tapes(ids) {
+    const out = {};
+    for (let i = 0; i < ids.length; i += 80) Object.entries(await get(`/api/tapes${qs({ ids: ids.slice(i, i + 80).join(',') })}`)).forEach(([k, v]) => { out[k] = v?.marks || []; });
+    return out;
+  },
   labels: () => get('/api/labels'),
   campaigns: () => get('/api/campaigns'),
   campaign: (id) => get(`/api/campaigns/${id}`),
@@ -64,14 +103,15 @@ const realApi = {
   console: (id) => get(`/api/campaigns/${id}/console`),
   reports: () => get('/api/reports'),
   writeReport: (body) => send('POST', '/api/reports', body),
+  report: (key) => get(`/api/reports/${encodeURIComponent(key)}`),
   reportUrl: (key) => `report/index.html?key=${encodeURIComponent(key)}`,
+  exportUrl: (key) => `/api/reports/${encodeURIComponent(key)}/export`,
+  logout: () => send('POST', '/api/logout'),
+  savePreset: (name, body) => send('PUT', `/api/presets/${encodeURIComponent(name)}`, body),
+  operatorEnd: (sid) => fetch(`/api/operator/${sid}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {}),
   login: (key) => send('POST', '/api/login', { key }),
-  stream: (onBatch) => sse('/api/stream', ['hello', 'campaign', 'run', 'pulse'], onBatch),
-  runLive(id, { replay = false, speed = 1 } = {}, onBatch) {
-    const url = (s) => `/api/runs/${id}/live${qs({ replay: replay ? 1 : 0, speed: s })}`;
-    const s = sse(url(speed), RUN_EVENTS, onBatch);
-    return { close: s.close, setSpeed(n) { speed = n; s.reopen(url(n)); }, pause() {}, seek() {}, canSeek: false };
-  },
+  stream: (onBatch) => sse('/api/stream', ['hello', 'campaign', 'run', 'pulse', 'report'], onBatch),
+  runLive: (id, opts, onBatch) => runStream(id, opts || {}, onBatch),
   // the intercom: POST /api/operator/{sid} with {text, form}; an event stream that ends with `done`
   operator(sid, text, form, onEvent) {
     const ctl = new AbortController();

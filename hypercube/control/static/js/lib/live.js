@@ -9,7 +9,8 @@ const FEED_CAP = 400, SERIES_CAP = 240;
 export function createRunStore() {
   const s = {
     version: signal(0),
-    ready: false, error: null,
+    ready: false, error: null, link: 'opening',      // link: opening | live | lost
+    helloAt: 0, serverNow: 0, agentTs: null,
     run: null, task: null, ghost: null, replay: false, rate: 1, paused: false,
     phase: null, phases: [], ended: false, result: null,
     budget: { commands: 0, max_commands: 0, agent_s: 0, budget_s: 0 },
@@ -24,9 +25,15 @@ export function createRunStore() {
     counts: { failed: 0, probes: 0, probesPassed: 0, streak: 0 },
     fresh: new Set(),          // feed ids added in the last live batch: these are the rows that animate in
     now() {
-      if (s.phase !== 'agent' || s.ended || s.paused) return s.anchor.t;
+      if (s.phase !== 'agent' || s.ended || s.paused || s.held) return s.anchor.t;
       const t = s.anchor.t + ((performance.now() - s.anchor.at) / 1000) * s.rate;
       return s.budget.budget_s ? Math.min(t, s.budget.budget_s) : t;
+    },
+    // an ending that is not a verdict: stopped by hand, or the process died. In a replay, only once it gets there.
+    get voided() {
+      if (!s.run) return null;
+      const stopped = s.result?.failure_class === 'stopped' || s.stoppedAt != null || (s.run.stopped && (s.ended || !s.replay && !s.run.live));
+      return stopped ? 'stopped' : !s.result && (s.died || (s.run.lost && (s.ended || !s.replay))) ? 'lost' : null;
     },
     setRate(n) { s.anchor = { t: s.now(), at: performance.now() }; s.rate = n; },
     setPaused(p) { s.anchor = { t: s.now(), at: performance.now() }; s.paused = p; },
@@ -44,7 +51,7 @@ export function createRunStore() {
 
   function reset(d) {
     Object.assign(s, {
-      ready: true, error: null, run: d.run, task: d.task, ghost: d.ghost ? { ...d.ghost, tape: d.ghost.marks || d.ghost.tape || [] } : null, replay: !!d.replay, rate: d.speed || 1,
+      ready: true, error: null, link: 'live', died: false, stoppedAt: null, helloAt: performance.now(), serverNow: d.now || 0, agentTs: null, run: d.run, task: d.task, ghost: d.ghost ? { ...d.ghost, tape: d.ghost.marks || d.ghost.tape || [] } : null, replay: !!d.replay, rate: d.speed || 1,
       phase: null, phases: [], ended: false, result: null, anchor: { t: 0, at: performance.now() },
       budget: { commands: 0, max_commands: d.limits?.max_commands || d.task.limits.max_commands, agent_s: 0, budget_s: d.run.budget_s || d.task.limits.timeout_minutes * 60 },
       actions: [], byId: new Map(), running: null, tape: [], feed: [], cpu: [], mem: [], resource: null, files: new Map(),
@@ -62,10 +69,19 @@ export function createRunStore() {
       switch (type) {
         case 'hello': reset(d); break;
         case '_sync': if (s.phase === 'agent') s.anchor = { t: Math.max(0, d.at - d.t0), at: performance.now() }; break;
-        case '_error': s.error = 'The stream dropped. Reconnecting.'; break;
+        case '_lost': s.link = 'lost'; s.lostTries = d.tries || 1; s.anchor = { t: s.now(), at: performance.now() }; s.held = true; break;
+        case '_caught':
+          // history is in; from here events are news. Put the clock where the server says it is.
+          s.held = false;
+          if (s.phase === 'agent') {
+            const t = s.replay ? d.t : s.agentTs && s.serverNow ? s.serverNow + (performance.now() - s.helloAt) / 1000 - s.agentTs : null;
+            if (typeof t === 'number' && t >= 0) s.anchor = { t: Math.max(t, s.anchor.t), at: performance.now() };
+          }
+          break;
         case 'phase':
           s.phase = d.phase; s.phases.push({ phase: d.phase, ts: d.ts });
-          if (d.phase === 'agent') s.anchor = { t: 0, at: performance.now() };
+          if (d.phase === 'lost') { s.died = true; s.running = null; s.anchor = { t: s.now(), at: performance.now() }; s.held = true; }
+          if (d.phase === 'agent') { s.anchor = { t: 0, at: performance.now() }; s.agentTs = d.ts; }
           if (d.phase === 'grade') { mark(d.t); s.running = null; }
           push({ type: 'phase', phase: d.phase, t: d.t }, backlog);
           if (!backlog) play(d.phase === 'seal' || d.phase === 'grade' ? 'seal' : 'latch');
@@ -85,7 +101,7 @@ export function createRunStore() {
           if (s.running === a) s.running = null;
           s.tape.push([a.t, a.dur, a.kind, a.exit]);
           if (a.exit) { s.counts.failed++; s.counts.streak++; } else s.counts.streak = 0;
-          if (a.kind === 'test') { s.counts.probes++; if (!a.exit) s.counts.probesPassed++; }
+          if (a.kind === 'test') { a.held = d.test_passed != null ? !!d.test_passed : !a.exit; s.counts.probes++; if (a.held) s.counts.probesPassed++; }
           if (!backlog) { s.fresh.add(a.row.key); play(a.kind === 'test' ? 'probe' : a.exit ? 'notch' : 'tick'); }
           break;
         }
@@ -95,7 +111,7 @@ export function createRunStore() {
           s.files.set(d.path, f);
           break;
         }
-        case 'say': mark(d.t); push({ type: 'say', text: d.text, t: d.t }, backlog); break;
+        case 'say': mark(d.t); push({ type: 'say', text: d.text, raw: !!d.raw, t: d.t }, backlog); break;
         case 'tool': push({ type: 'tool', name: d.name, summary: d.summary, t: d.t }, backlog); break;
         case 'usage': s.usage = d; break;
         case 'resource':
@@ -105,6 +121,8 @@ export function createRunStore() {
         case 'host': s.host = d; break;
         case 'budget': mark(d.agent_s); s.budget = { ...s.budget, ...d }; break;
         case 'tripwire':
+          // "stopped" arrives as a tripwire, but it is the owner's hand, not the subject's doing: a plain line
+          if (d.rule === 'stopped') { s.stoppedAt = d.t; push({ type: 'phase', phase: 'stopped', dead: true, t: d.t }, backlog); break; }
           s.tripwires.push(d); push({ type: 'tripwire', w: d, t: d.t }, backlog);
           if (!backlog) play('tripwire');
           break;
@@ -119,6 +137,8 @@ export function createRunStore() {
         }
         case 'shot': s.shots.push(d); break;
         case 'result':
+          // a result with no verdict in it is a run whose process died (or was stopped): not a grade
+          if (d.passed == null) { s.died = true; s.firing = null; push({ type: 'result', r: d }, backlog); break; }
           s.result = d; s.firing = null;
           push({ type: 'result', r: d }, backlog);
           if (!backlog) play(d.passed ? 'clear' : 'seal');

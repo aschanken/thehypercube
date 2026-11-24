@@ -260,9 +260,9 @@
 
 /* ===== the report, framed =============================================================================== */
 .view:has(.reportview) { padding: 0; }
-.reportview { display: grid; grid-template-rows: auto 1fr; height: calc(100vh - var(--bar)); }
+.reportview { display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); height: calc(100vh - var(--bar)); }
 .reportbar { display: flex; align-items: center; gap: var(--s-3); padding: 8px var(--gutter); border-bottom: 1px solid var(--seam-2); background: var(--panel); flex-wrap: wrap; } .reportbar b { font: 500 var(--t-12) var(--f-mono); }
-.reportbar-right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.reportbar-right { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .reportframe { width: 100%; height: 100%; border: 0; background: var(--bg); }
 
 /* ===== narrower screens ================================================================================= */
@@ -298,3 +298,25 @@
   .runtable td.runtable-tape { grid-area: 3 / 1 / 4 / 3; width: auto; min-width: 0; } .runtable td.num, .runtable td.runtable-act, .runtable .outcome-why { display: none; }
   .runtable-room { max-width: 100%; } .runtable-room span { max-width: none; }
 }
+
+.door-row--enter { display: flex; align-items: center; gap: var(--s-4); }
+
+/* phase 2: stream lost, void endings, raw CLI lines, the private-room tag */
+.runview.is-lost .instruments, .runview.is-lost .panel--tape { opacity: .62; }
+.live-tag--lost { border-color: var(--fail); color: var(--fail); }
+.banner b { font-weight: 600; }
+.verdict.is-void { border-color: var(--seam-2); background: var(--panel-3); background-image: repeating-linear-gradient(135deg, transparent 0 10px, color-mix(in srgb, var(--ink-3) 12%, transparent) 10px 20px); }
+.verdict.is-void .verdict-word { color: var(--ink-2); }
+.fr--say.fr--raw p { font: 400 var(--t-12)/1.5 var(--f-mono); font-style: normal; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.fr--tool { display: grid; grid-template-columns: 46px 86px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 6px 12px; border-top: 1px solid var(--seam); font-size: var(--t-12); color: var(--ink-2); } .fr--tool p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fr--tool code { color: var(--ink); }
+.private-tag { display: inline-flex; align-items: center; gap: 6px; font: 600 var(--t-11)/1.2 var(--f-ui); letter-spacing: .04em; color: var(--lamp-ink); border: 1px dashed var(--lamp); padding: 4px 8px; }
+.hostline { display: flex; gap: 6px 14px; flex-wrap: wrap; justify-content: center; font: 400 var(--t-11)/1.3 var(--f-mono); color: var(--ink-3); border-top: 1px solid var(--seam); margin-top: 10px; padding-top: 8px; } .hostline b { color: var(--ink-2); font-weight: 500; }
+@media (max-width: 720px) { .fr--tool { grid-template-columns: 38px minmax(0, 1fr); padding: 6px 8px; } .fr--tool .fr-kind { display: none; } }
+.trapwall-void { margin: 6px 0 10px; } .traps--void { opacity: .7; }
+.seal-problems { display: grid; gap: 2px; margin: 0 0 10px; } .seal-problems button { display: flex; gap: 6px; align-items: baseline; text-align: left; font-size: var(--t-12); color: var(--fail); padding: 3px 0; } .seal-problems button:hover { text-decoration: underline; } .seal-problems b { font: 600 var(--t-11) var(--f-mono); white-space: nowrap; } .seal-problems .icon { align-self: center; }
+.intercom-hint--bad { border-left: 3px solid var(--fail); padding-left: 10px; color: var(--ink); } .intercom-hint--wait { border-left: 3px solid var(--seam-2); padding-left: 10px; font-size: var(--t-12); color: var(--ink-3); }
+.pathroom.is-never .pathroom-tile { background: transparent; border-style: dashed; color: var(--ink-3); } .pathroom.is-never .numeral { color: var(--ink-3); }
+.pathroom.is-stopped .pathroom-tile, .pathroom.is-lost .pathroom-tile { background-image: repeating-linear-gradient(135deg, transparent 0 8px, color-mix(in srgb, var(--ink-3) 14%, transparent) 8px 16px); }
+.private-note { display: flex; gap: 10px; align-items: flex-start; font-size: var(--t-12); line-height: 1.5; color: var(--ink-2); border: 1px dashed var(--lamp); background: var(--lamp-wash); padding: 10px 12px; margin-bottom: 12px; } .private-note .icon { color: var(--lamp-ink); margin-top: 2px; } .private-note b { color: var(--ink); }
+.matrix-cell i.is-stopped, .matrix-cell i.is-lost, .pips i.is-stopped, .pips i.is-lost { background: repeating-linear-gradient(135deg, var(--ink-3) 0 2px, transparent 2px 4px); box-shadow: inset 0 0 0 1px var(--ink-3); }
+.matrix-cell i.is-live { background: var(--lamp); }

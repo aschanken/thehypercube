@@ -217,7 +217,12 @@ alone and the layout does not look broken. While the Warden works the page shows
 | live | amber: the lamp in the top bar, the room in the structure, the row edge in lists |
 | error | a fail-coloured plate with what failed, the server's message and Retry; the shell stays usable |
 | signed out | everything routes to the airlock |
-| stream lost | phase 2: the live tag should turn hollow and read "reconnecting" while instruments hold their last values. Not built yet |
+| stream lost | the run view shows a pale amber banner ("Stream lost. Reconnecting (try N)"), the live tag turns hollow and reads "reconnecting", the clock and gauges hold their last values and dim; the top bar shows a "reconnecting" chip when the global stream drops. The stream reopens by itself with a growing delay (0.8 s to 8 s); on return the history is refilled as backlog (no animation, no sound, no duplicates) and the clock re-anchors to the server's time. A replay resumes from where it had got to |
+| stopped | not a verdict: a hatched grey banner "Stopped", the time it was stopped at, "not graded"; the traps stay armed under "never fired". Left out of records, bests and reports. In lists and on the campaign path it is a hatched tile, never red |
+| lost | the same treatment as stopped, with "Lost: the process running this attempt died" |
+| Claude unknown | neutral, never an error: the Operator panel reads "will try" and shows the server's sentence; the input is enabled. Only `ready: false` turns the panel off, with the reason and "the form works by hand" |
+| private room | in the room and on its runs a labelled note says that this machine shows commands and output while reports, exports and the Warden get kinds, timing and exit codes only |
+| notices | a short stack bottom-left: campaign finished, report filed or failed. The bell in the top bar turns on browser notifications; permission is asked only from that click |
 
 ## 11. How live events animate
 
@@ -239,7 +244,9 @@ paint. The run store is mutable with a single version signal.
 | `trap` | one device at a time: the row flashes, the iris opens green or crosses red, the score bar advances toward the threshold mark |
 | `result` | the verdict banner stamps in above the instruments: ROOM CLEARED or ROOM SEALED, the score, one line of why |
 | `shot` | the Screenshots tab appears |
-| `tool`, `host` | recorded by the store; not drawn in phase 1 |
+| `tool` | a quiet row in the feed: the tool's name and a one-line summary of its input |
+| `host` | one mono line under the gauges: the agent process on the host, its memory, CPU seconds and process count |
+| `caught_up` | not drawn: it is the line between history and news. Everything before it lands at once without motion or sound; after it the clock anchors to the server's time (`t` in a replay) |
 | `end` | the live tag becomes "archived" and Replay appears |
 
 **The ghost.** If an earlier attempt at this room exists, the best one runs underneath the live tape in grey, and
@@ -260,3 +267,8 @@ live subject is.
 the real reference and do-nothing runs, and seeded synthetic subjects. The app switches to fixtures with
 `?fixtures`; `&speed=`, `&at=` (seconds past "now") and `&state=signed-out|no-claude|empty|error` shape the comp.
 The private room's fixtures withhold commands and output, and the only address in them is an example.com one.
+
+Fixtures are off unless the URL asks for them: the shipped app talks only to the real API. Room numbers are the
+server's `room` field everywhere (tasks, runs, report attempts); the fixture builder uses the same numbering,
+so the board and the product agree. `state=empty` is an install with rooms but no history: no records, no
+bests, nothing occupied, an empty archive.

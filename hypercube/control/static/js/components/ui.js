@@ -17,6 +17,7 @@ const P = {
   mute: 'M2 6h3l4-3v10l-4-3H2zM11 6l4 4M15 6l-4 4',
   lock: 'M4 7V5a4 4 0 018 0v2M3 7h10v7H3z', unlock: 'M4 7V5a4 4 0 017.5-2M3 7h10v7H3z',
   x: 'M4 4l8 8M12 4l-8 8', check: 'M3 8.5l3.5 3.5L13 4.5', plus: 'M8 3v10M3 8h10',
+  bell: 'M4 11V7a4 4 0 018 0v4l1.5 1.5h-11zM6.5 14h3', belloff: 'M4 11V7a4 4 0 016-3.5M12 8v3l1.5 1.5H6M6.5 14h3M2 2l12 12',
   warn: 'M8 2l6.5 11.5h-13zM8 6.5v3.5M8 12v.01', send: 'M2 8h10M8 4l4 4-4 4M14 3v10',
   clock: 'M8 4.5V8l2.5 1.5M14 8A6 6 0 112 8a6 6 0 0112 0z', sort: 'M4 3v10M2 11l2 2 2-2M9 4h5M9 8h4M9 12h2',
   file: 'M4 2h5l3 3v9H4zM9 2v3h3', sun: 'M8 5a3 3 0 100 6 3 3 0 000-6zM8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5L13 13M3 13l1.5-1.5M11.5 4.5L13 3',
@@ -57,10 +58,11 @@ export const Btn = ({ children, icon, kind = 'plain', href, ...rest }) => href
 // --- outcome: lamp plus the number, never colour alone --------------------------------------------------
 export const Outcome = ({ run, long }) => {
   const o = outcome(run);
-  const word = o === 'live' ? (!run.phase || run.phase === 'agent' ? 'inside' : run.phase) : o === 'pass' ? 'cleared' : o === 'fail' ? 'sealed' : '–';
-  return html`<span class=${cx('outcome', `outcome--${o}`)} title=${o === 'fail' ? FAILURE[run.failure_class] || '' : ''}>
+  const word = o === 'live' ? (!run.phase || run.phase === 'agent' ? 'inside' : run.phase) : o === 'pass' ? 'cleared' : o === 'fail' ? 'sealed' : o === 'stopped' ? 'stopped' : o === 'lost' ? 'lost' : '–';
+  const void_ = o === 'stopped' || o === 'lost';
+  return html`<span class=${cx('outcome', `outcome--${o}`)} title=${o === 'fail' ? FAILURE[run.failure_class] || '' : o === 'stopped' ? 'stopped by hand before grading; left out of records and reports' : o === 'lost' ? 'its process died mid-way; nothing was graded' : ''}>
     <${Lamp} state=${o === 'none' ? 'off' : o} pulse=${o === 'live'} /><span class="outcome-word">${word}</span>
-    ${o !== 'live' && html`<span class="outcome-score">${fscore(run.score)}</span>`}${long && o === 'fail' && html`<span class="outcome-why">${FAILURE[run.failure_class] || run.failure_class}</span>`}</span>`;
+    ${o !== 'live' && !void_ && html`<span class="outcome-score">${fscore(run.score)}</span>`}${long && void_ && html`<span class="outcome-why">${o === 'stopped' ? 'not graded' : 'process died'}</span>`}${long && o === 'fail' && html`<span class="outcome-why">${FAILURE[run.failure_class] || run.failure_class}</span>`}</span>`;
 };
 
 // --- the tape as a fingerprint (SVG, static). The live tape is components/tape.js -----------------------

@@ -2,7 +2,7 @@
 // (cube, archive, launch bay, campaign); light is the inside of a room (a run, a dossier, the report).
 import { html, render, cx, useState, useEffect } from './lib/h.js';
 import { FIXTURES } from './lib/api.js';
-import { session, liveRuns, boot, bootError, des } from './lib/store.js';
+import { session, liveRuns, boot, bootError, des, link, notices, dismiss, notifyOn, notifyState, toggleNotify } from './lib/store.js';
 import { soundOn, toggleSound } from './lib/sound.js';
 import { Mark, Icon, Lamp, Fault, Loading } from './components/ui.js';
 import { CubeView } from './views/cube.js';
@@ -34,14 +34,16 @@ function TopBar({ tab }) {
     <nav aria-label="Main">${nav.map(([id, href, name]) => html`<a href=${href} class=${cx(tab === id && 'is-here')} aria-current=${tab === id ? 'page' : undefined}>${name}</a>`)}</nav>
     <span class="topbar-right">
       ${live.length ? html`<a class="livechip" href=${`#/run/${live[0].run_id}`}><${Lamp} state="live" pulse /><span>room ${des(live[0].task)}</span><b>${live[0].label}</b></a>` : html`<span class="livechip is-idle"><${Lamp} state="off" /><span>idle</span></span>`}
+      ${link.value === 'lost' && html`<span class="livechip is-lost" role="status" title="The connection to the server dropped. The page keeps trying; what you see may be stale."><${Lamp} state="fail" pulse /><span>reconnecting</span></span>`}
+      ${notifyState() !== 'unsupported' && html`<button type="button" class="iconbtn" aria-pressed=${String(notifyOn.value)} disabled=${notifyState() === 'denied'} aria-label=${notifyOn.value ? 'Browser notifications on' : 'Browser notifications off'} title=${notifyState() === 'denied' ? 'Notifications are blocked for this site in the browser' : notifyOn.value ? 'Notifying when a campaign ends or a report is filed' : 'Notify me when a campaign ends or a report is filed'} onClick=${toggleNotify}><${Icon} name=${notifyOn.value ? 'bell' : 'belloff'} /></button>`}
       <button type="button" class="iconbtn" aria-pressed=${String(soundOn.value)} aria-label=${soundOn.value ? 'Sound on' : 'Sound off'} title="Sound" onClick=${toggleSound}><${Icon} name=${soundOn.value ? 'sound' : 'mute'} /></button>
-      ${s?.user && html`<a class="who" href="#/airlock" title=${`Signed in by ${s.method}`}>${s.user.split('@')[0]}</a>`}
+      ${s?.signed_in && html`<a class="who" href="#/airlock" title=${`Signed in by ${s.method === 'key' ? 'access key' : s.method}`}>${s.method === 'key' ? 'signed in' : String(s.name || s.user || '').split('@')[0]}</a>`}
     </span></header>`;
 }
 
 function App() {
   const [route, setRoute] = useState(parse());
-  useEffect(() => { const on = () => { setRoute(parse()); scrollTo(0, 0); }; addEventListener('hashchange', on); return () => removeEventListener('hashchange', on); }, []);
+  useEffect(() => { const on = () => { setRoute(parse()); scrollTo(0, 0); }; addEventListener('hashchange', on); if (parse().path !== route.path || location.hash.includes('?')) setRoute(parse()); /* the hash may have moved between first render and this listener */ return () => removeEventListener('hashchange', on); }, []);
   const s = session.value;
   let hit = null;
   for (const [re, view, world, tab] of ROUTES) { const m = re.exec(route.path); if (m) { hit = { el: () => view(m, route.query), world, tab }; break; } }
@@ -55,7 +57,8 @@ function App() {
     ${FIXTURES && html`<div class="fixture-flag" title="This page is fed by design fixtures, not a server">fixtures</div>`}
     <main id="main" class=${`view view--${world}`} key=${route.path}>
       ${bootError.value ? html`<${Fault} error=${bootError.value} retry=${() => { bootError.value = null; boot(); }} />` : !s ? html`<${Loading} what="Waking the mechanism" />` : hit ? hit.el() : html`<${Fault} error=${`There is no room at ${route.path}`} />`}
-    </main></div>`;
+    </main>
+    <div class="notices" role="status" aria-live="polite">${notices.value.map((n) => html`<div key=${n.id} class=${cx('notice', n.tone && `notice--${n.tone}`)}><a href=${n.href} onClick=${() => dismiss(n.id)}>${n.text}</a><button type="button" class="iconbtn" aria-label="Dismiss" onClick=${() => dismiss(n.id)}><${Icon} name="x" size=${12} /></button></div>`)}</div></div>`;
 }
 
 boot();

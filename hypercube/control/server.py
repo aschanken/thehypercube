@@ -277,7 +277,8 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
                 for ev in events:
                     ts = ev.get("ts")
                     if not caught_up and (ev.get("t") or 0) >= start and (ev.get("t") is not None or not start):
-                        caught_up, clock = True, ts or clock   # everything before `start` arrives at once, unpaced
+                        caught_up = True   # everything before `start` arrives at once, unpaced
+                        clock = ts - (ev["t"] - start) if ts and ev.get("t") is not None and start else ts or clock
                         yield sse({"type": "caught_up", "t": start})
                     if caught_up and ts and clock and ts > clock:
                         await asyncio.sleep(min((ts - clock) / speed, 2.5))  # long thinks are capped, not skipped silently
@@ -468,7 +469,8 @@ def serve(host: str = "127.0.0.1", port: int = 7480, runs_dir: Path | None = Non
     print(f"  tailnet: `tailscale serve --bg {port}` publishes it to your tailnet over HTTPS; your Tailscale login signs you in")
     if os.environ.get("HC_REDACT"):
         print("  masking HC_REDACT strings everywhere")
-    uvicorn.run(app, host=host, port=port, log_level="warning", access_log=False)
+    uvicorn.run(app, host=host, port=port, log_level="warning", access_log=False,
+                timeout_graceful_shutdown=3)  # open event streams never end by themselves; do not wait for them
 
 
 def default_runs_dir() -> Path:

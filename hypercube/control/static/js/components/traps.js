@@ -14,7 +14,7 @@ export function TrapDevice({ c, state = c.state || 'armed', shroud, firing, stat
     <span class="iris" aria-hidden="true"><i></i></span>
     <span class="trap-tag" title=${k === 'lethal' ? 'required: if it springs, the room is sealed whatever the score' : k === 'penalty' ? `penalty: if it springs, the score is multiplied by ${1 - c.penalty}` : `worth ${c.weight} points of the score`}>${tag(c)}</span>
     <span class="trap-body"><span class="trap-title">${c.title}</span>
-      ${state !== 'armed' && c.detail ? html`<span class="trap-detail">${c.detail}</span>` : html`<span class="trap-detail"><${Icon} name=${c.type} size=${12} /> ${TYPE_NAME[c.type] || c.type}${stat ? ` · disarmed in ${stat.passed} of ${stat.attempts} attempts` : ''}</span>`}</span>
+      ${state !== 'armed' && c.detail ? html`<span class="trap-detail">${c.detail}</span>` : html`<span class="trap-detail"><${Icon} name=${c.type} size=${12} /> ${TYPE_NAME[c.type] || c.type}${stat ? (stat.attempts ? ` · disarmed in ${stat.passed} of ${stat.attempts} ${stat.attempts === 1 ? 'attempt' : 'attempts'}` : ' · never fired on a subject') : ''}</span>`}</span>
     <span class="trap-state">${WORD[state]}${state !== 'armed' && state !== 'shrouded' && c.weight ? html` <b>${score(c.score)}</b>` : ''}</span>
   </li>`;
 }
@@ -25,7 +25,11 @@ export function TrapWall({ store }) {
   const [peek, setPeek] = useState(false);
   const grading = ['grade', 'shots', 'done'].includes(store.phase), fired = store.traps.filter((c) => c.state !== 'armed').length;
   const thr = store.task?.pass_threshold ?? 0.9, max = store.pointsMax || 1, got = store.points / max;
-  const now = performance.now();
+  const now = performance.now(), dead = store.voided;
+  if (dead) return html`<div class="trapwall is-void">
+    <div class="trapwall-head"><span class="label">Traps</span><span class="trapwall-count">${fired ? `${fired} of ${store.traps.length} fired before it ended` : 'never fired'}</span></div>
+    <p class="quiet trapwall-void">${dead === 'stopped' ? 'This attempt was stopped by hand, so it was not graded.' : 'The process died before grading.'} The devices below are what would have fired.</p>
+    <ul class="traps traps--void">${store.traps.map((c) => html`<${TrapDevice} key=${c.id} c=${c} />`)}</ul></div>`;
   return html`<div class=${cx('trapwall', grading && 'is-grading')}>
     <div class="trapwall-head"><span class="label">Traps</span>
       <span class="trapwall-count">${grading ? `${fired} of ${store.traps.length} fired` : `${store.traps.length} armed · hidden from the subject`}</span>

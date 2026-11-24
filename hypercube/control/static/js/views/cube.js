@@ -5,7 +5,7 @@ import { api } from '../lib/api.js';
 import { rooms, campaigns, liveRuns, onPulse, des } from '../lib/store.js';
 import { Structure } from '../components/structure.js';
 import { Plate, Lamp, Numeral, Outcome, Btn, Icon, Empty, Fault, Loading, useAsync, Vernier } from '../components/ui.js';
-import { ago, clockStr, mins, pct, score, lane, usd } from '../lib/fmt.js';
+import { ago, clockStr, mins, pct, score, lane, usd, isBase, voided, outcome, plural } from '../lib/fmt.js';
 
 const CATS = ['build', 'ops', 'debug', 'data', 'forensics', 'algorithm'];
 const rate = (r) => (r.record.attempts ? r.record.passes / r.record.attempts : -1);
@@ -39,10 +39,10 @@ function Occupied({ run }) {
 }
 
 const CampaignRow = ({ c }) => html`<a class="crow" href=${`#/campaign/${c.id}`}>
-  <${Lamp} state=${c.status === 'running' ? 'live' : c.status === 'queued' ? 'off' : c.progress.failed ? (c.progress.passed ? 'mixed' : 'fail') : 'pass'} pulse=${c.status === 'running'} />
+  <${Lamp} state=${c.status === 'running' ? 'live' : c.status === 'queued' ? 'off' : c.status === 'stopped' && !c.progress.done ? 'stopped' : c.status === 'failed' && !c.progress.done ? 'lost' : c.progress.failed ? (c.progress.passed ? 'mixed' : 'fail') : 'pass'} pulse=${c.status === 'running'} />
   <span class="crow-label">${c.label}</span>
   <span class="crow-pips">${Array.from({ length: c.progress.total }, (_, i) => html`<i class=${i < c.progress.passed ? 'is-pass' : i < c.progress.done ? 'is-fail' : ''}></i>`)}</span>
-  <span class="crow-num">${c.status === 'queued' ? `${c.progress.total} attempts` : `${c.progress.passed}/${c.progress.total}`}</span>
+  <span class="crow-num">${c.status === 'queued' ? `${c.progress.total} attempts` : c.status === 'stopped' || c.status === 'failed' ? `${c.status} · ${c.progress.passed}/${c.progress.total}` : `${c.progress.passed}/${c.progress.total}`}</span>
   <span class="crow-when">${c.status === 'queued' ? 'queued' : c.status === 'running' ? 'running' : ago(c.ended || c.started)}</span></a>`;
 
 export function CubeView() {
@@ -50,15 +50,15 @@ export function CubeView() {
   const [mode, setMode] = useState('number'), [hot, setHot] = useState(null);
   const runs = useAsync(() => api.runs({}), []);
   const labels = useAsync(() => api.labels(), []);
-  const bySubject = useMemo(() => { const m = new Map(); for (const r of (runs.data || []).slice().reverse()) { if (r.live || r.agent.adapter !== 'command') continue; if (!m.has(r.label)) m.set(r.label, new Map()); m.get(r.label).set(r.task, r); } return m; }, [runs.data]);
-  const byRoom = useMemo(() => { const m = new Map(); for (const r of runs.data || []) { if (r.live || r.agent.adapter !== 'command') continue; (m.get(r.task) || m.set(r.task, []).get(r.task)).push(r); } return m; }, [runs.data]);
+  const bySubject = useMemo(() => { const m = new Map(); for (const r of (runs.data || []).slice().reverse()) { if (r.live || isBase(r) || voided(r)) continue; const k = r.subject || r.label; if (!m.has(k)) m.set(k, new Map()); m.get(k).set(r.task, r); } return m; }, [runs.data]);
+  const byRoom = useMemo(() => { const m = new Map(); for (const r of runs.data || []) { if (r.live || isBase(r) || voided(r)) continue; (m.get(r.task) || m.set(r.task, []).get(r.task)).push(r); } return m; }, [runs.data]);
   const order = useMemo(() => orderRooms(list, mode, bySubject), [list, mode, bySubject]);
   const subject = mode.startsWith('subject:') ? mode.slice(8) : null;
   const occupied = live.map((r) => r.task);
   const lampOf = (r) => { if (occupied.includes(r.id)) return 'live'; if (subject) { const s = bySubject.get(subject)?.get(r.id); return s ? (s.passed ? 'pass' : 'fail') : 'off'; } return r.record.attempts ? (r.record.passes ? 'pass' : 'fail') : 'off'; };
   const pips = (r) => (byRoom.get(r.id) || []).slice(0, 5).reverse().map((x) => (x.passed ? 'pass' : 'fail'));
   const focus = list.find((r) => r.id === hot) || list.find((r) => r.id === occupied[0]) || list[0];
-  const subjects = (labels.data || []).filter((l) => l.agent.adapter === 'command');
+  const subjects = (labels.data || []).filter((l) => !isBase(l));
   const queue = camps.filter((c) => c.status === 'queued'), recent = camps.filter((c) => c.status !== 'queued').slice(0, 6);
   const stageRef = useRef();
   if (!list.length) return html`<${Loading} what="Reading the structure" />`;
@@ -72,7 +72,7 @@ export function CubeView() {
       <ol class="roomlist">${sorted.map((r) => { const s = subject && bySubject.get(subject)?.get(r.id); return html`<li key=${r.id}>
         <a class=${cx('roomrow', hot === r.id && 'is-hot', occupied.includes(r.id) && 'is-live')} href=${`#/room/${r.id}`} onMouseEnter=${() => setHot(r.id)} onMouseLeave=${() => setHot(null)} onFocus=${() => setHot(r.id)} onBlur=${() => setHot(null)}>
           <${Numeral} n=${r.designation} /><span class="roomrow-main"><span class="roomrow-title">${r.title}</span><span class="roomrow-sub">${r.category} · ${r.difficulty}${occupied.includes(r.id) ? html` · <em>occupied</em>` : ''}</span></span>
-          <span class="roomrow-rec">${s ? html`<${Lamp} state=${s.passed ? 'pass' : 'fail'} /><b>${score(s.score)}</b>` : subject ? html`<span class="dim">–</span>` : html`<span class="pips">${pips(r).map((p) => html`<i class=${`is-${p}`}></i>`)}</span><b>${r.record.passes}/${r.record.attempts}</b>`}</span>
+          <span class="roomrow-rec">${s ? html`<${Lamp} state=${s.passed ? 'pass' : 'fail'} /><b>${score(s.score)}</b>` : subject ? html`<span class="dim">–</span>` : html`<span class="pips">${pips(r).map((p) => html`<i class=${`is-${p}`}></i>`)}</span><b class=${r.record.attempts ? '' : 'dim'}>${r.record.attempts ? `${r.record.passes}/${r.record.attempts}` : 'unvisited'}</b>`}</span>
         </a></li>`; })}</ol>
     <//>
 
@@ -85,7 +85,7 @@ export function CubeView() {
         <${Numeral} n=${focus.designation} class="numeral--xl" />
         <div class="readout-body"><div class="readout-title">${focus.title}</div><div class="readout-sub">${focus.summary}</div></div>
         <dl class="readout-facts">
-          <div><dt>Cleared</dt><dd>${focus.record.passes}<small>/${focus.record.attempts}</small></dd></div>
+          <div><dt>Cleared</dt><dd>${focus.record.attempts ? html`${focus.record.passes}<small>/${focus.record.attempts}</small>` : '–'}</dd></div>
           <div><dt>Traps</dt><dd>${focus.checks.length}<small> · ${focus.checks.filter((c) => c.required).length} lethal</small></dd></div>
           <div><dt>Clock</dt><dd>${focus.limits.timeout_minutes}<small> min</small></dd></div>
           <div><dt>Best</dt><dd class="readout-best">${focus.record.best ? html`${focus.record.best.label}<small> ${score(focus.record.best.score)} in ${mins(focus.record.best.agent_s)}</small>` : '–'}</dd></div>
