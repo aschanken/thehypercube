@@ -150,6 +150,13 @@ def cmd_serve(a):
         from .control import server
     except ImportError as e:
         sys.exit(f"the control room needs its extras: pip install -e '.[control]'  ({e})")
+    if a.install_service:
+        from .control import service
+        from .control.auth import Auth
+        runs = Path(a.runs) if a.runs else server.default_runs_dir()
+        print("\n".join(service.install(a.port, runs)))
+        print(f"sign in:  http://127.0.0.1:{a.port}/login?key={Auth(new_key=a.new_key).key}")
+        return
     server.serve(host=a.host, port=a.port, runs_dir=Path(a.runs) if a.runs else None, new_key=a.new_key)
 
 
@@ -217,6 +224,8 @@ def main(argv=None):
     sv.add_argument("--port", type=int, default=7480)
     sv.add_argument("--runs")
     sv.add_argument("--new-key", action="store_true", help="replace the access key and print a fresh login link")
+    sv.add_argument("--install-service", action="store_true",
+                    help="install and start it as a systemd user service, with this shell's PATH and HC_* settings")
     sv.set_defaults(fn=cmd_serve)
     rl = sub.add_parser("replay", help="step through one run's commands")
     rl.add_argument("run_dir")

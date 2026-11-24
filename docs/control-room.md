@@ -35,6 +35,23 @@ Two ways in, either one is enough:
 The server binds 127.0.0.1 unless `--host` says otherwise. The Operator and the Warden use the Claude Agent SDK,
 which uses the Claude Code login on that machine (or `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN`).
 
+## Keeping it running
+
+`hypercube serve --install-service` writes a systemd user unit (`~/.config/systemd/user/hypercube-control.service`)
+and starts it. Run it from the shell where `hypercube run` already works, in the repository: the unit copies that
+shell's `PATH` and `HC_*` settings, because a campaign runs whatever agent command the form names and needs
+Docker. Run it again after changing those. Secrets the agents need, such as API keys, go in
+`~/.config/hypercube/control.env` as `NAME=value` lines (mode 600), not in the unit.
+
+```
+hypercube serve --install-service        # write, enable and start the service; prints the sign-in link
+loginctl enable-linger $USER             # keep it running while you are logged out
+tailscale serve --bg 7480                # publish it to your tailnet over HTTPS
+```
+
+Restarting the service does not touch running campaigns: they are separate processes and the control room
+picks them up again when it comes back.
+
 ## Files the control room adds to `runs/`
 
 | path | written by | contents |

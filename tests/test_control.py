@@ -440,3 +440,14 @@ def test_report_api_and_export(tmp_path, monkeypatch):
     page = '<html><script id="report-data" type="application/json"></script></html>'
     out = server.export_html(page, {"label": "x</script><b>", "note": "mail me@private-mail.io secret-codename"})
     assert "x<\\/script>" in out and "me@private-mail.io" not in out and "secret-codename" not in out and out.count("</script>") == 1
+
+
+def test_service_unit_carries_the_shell_but_no_secrets(tmp_path):
+    from hypercube.control import service
+    text = service.unit_text("/opt/venv/bin/python", 7480, tmp_path / "my runs", tmp_path,
+                             {"PATH": "/usr/bin:/home/me/.local/bin", "HC_REDACT": 'a "b" 100%', "HC_EMPTY": "",
+                              "OPENROUTER_API_KEY": "sk-secret", "HOME": "/home/me"})
+    assert "ExecStart=/opt/venv/bin/python -m hypercube.cli serve --port 7480 --runs '" in text
+    assert 'Environment="PATH=/usr/bin:/home/me/.local/bin"' in text and 'Environment="HC_REDACT=a \\"b\\" 100%%"' in text
+    assert "sk-secret" not in text and "HC_EMPTY" not in text and "KillMode=process" in text
+    assert "EnvironmentFile=-" in text and text.rstrip().endswith("WantedBy=default.target")
