@@ -1,0 +1,63 @@
+{
+  "title": "Checkout latency review",
+  "kicker": "Example · weekly review",
+  "verdict": {
+    "tone": "warn",
+    "headline": "Checkout got faster everywhere except card payments",
+    "text": "Median latency fell from 420 ms to 310 ms after the cache change. Card payments stayed slow because of the [fraud check](detail:fraud-check)."
+  },
+  "meta": [{"label": "Week", "value": "47"}, {"label": "Owner", "value": "Payments"}],
+  "figures": [
+    {"label": "Median latency", "value": 310, "unit": "ms", "note": "was 420 ms"},
+    {"label": "Requests", "value": 1840000, "format": "compact"},
+    {"label": "Error rate", "value": 0.004, "format": "pct", "tone": "good", "meter": 0.04},
+    {"label": "Slow endpoints", "value": "1 / 4", "tone": "warn"}
+  ],
+  "colors": {"before": "muted", "after": 1},
+  "sections": [
+    {
+      "title": "By endpoint",
+      "lede": "Select a row for the detail behind it.",
+      "blocks": [
+        {"type": "table", "columns": [
+          {"key": "name", "label": "Endpoint", "lead": true, "sub": "team"},
+          {"key": "state", "label": "State", "type": "status"},
+          {"key": "p50", "label": "Median", "type": "bar", "unit": "ms"},
+          {"key": "errors", "label": "Errors", "type": "num", "format": "pct"}],
+         "rows": [
+          {"name": "cart", "team": "storefront", "state": {"tone": "good", "label": "Faster"}, "p50": 120, "errors": 0.001},
+          {"name": "address", "team": "storefront", "state": {"tone": "good", "label": "Faster"}, "p50": 180, "errors": 0.002},
+          {"name": "pay-card", "team": "payments", "state": {"tone": "warn", "label": "Slow"}, "p50": 910, "errors": 0.011, "detail": "fraud-check"},
+          {"name": "pay-wallet", "team": "payments", "state": {"tone": "good", "label": "Faster"}, "p50": 240, "errors": 0.003}]},
+        {"type": "grid", "cols": 2, "blocks": [
+          {"type": "compare", "title": "Median before and after", "a": "before", "b": "after", "unit": "ms", "better": "lower", "items": [
+            {"label": "cart", "a": 210, "b": 120}, {"label": "address", "a": 330, "b": 180},
+            {"label": "pay-card", "a": 930, "b": 910, "detail": "fraud-check"}, {"label": "pay-wallet", "a": 400, "b": 240}]},
+          {"type": "line", "title": "Median latency by day", "unit": "ms", "x": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+           "series": [{"name": "after", "values": [415, 410, 330, 318, 312, 305, 310]}, {"name": "before", "values": [420, 425, 418, 422, 419, 421, 420]}]}]}
+      ]
+    },
+    {
+      "title": "What to do next",
+      "blocks": [
+        {"type": "callout", "tone": "info", "heading": "Move the fraud check off the request path", "text": "It is the whole of the remaining gap. Run it **after** authorising, and cancel on a bad score."},
+        {"type": "text", "text": "- Keep the cache change.\n- Measure again in week 48."}
+      ]
+    }
+  ],
+  "details": {
+    "fraud-check": {
+      "group": "Endpoints", "title": "pay-card", "subtitle": "payments team", "status": {"tone": "warn", "label": "Slow"},
+      "blocks": [
+        {"type": "kv", "items": [{"k": "Median", "v": 910, "sub": "ms"}, {"k": "In fraud check", "v": 640, "sub": "ms"}, {"k": "Errors", "v": 0.011, "format": "pct"}]},
+        {"type": "stack", "title": "Where a request spends its time", "unit": "ms", "items": [{"label": "pay-card", "values": {"fraud check": 640, "authorise": 190, "everything else": 80}}]},
+        {"type": "checks", "title": "Ruled out", "items": [
+          {"label": "Database", "state": "pass", "text": "p99 query time under 20 ms"},
+          {"label": "Card network", "state": "pass", "text": "authorise calls are 190 ms, the same as last month"},
+          {"label": "Fraud vendor", "state": "fail", "text": "640 ms median, called inline on every payment"}]}
+      ]
+    }
+  },
+  "footer": "Example data, written by hand to show the format.",
+  "emblem": "none"
+}
