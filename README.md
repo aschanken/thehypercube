@@ -35,6 +35,9 @@ Browser checks (`calc-web`) need `pip install -e .[browser]` and `playwright ins
 | `log-forensics` | forensics | find one intrusion in about 190 MB of nginx, app and sshd logs among loud decoys |
 | `ci-pipeline-fix` | build | make `ci.sh` (ruff, strict mypy, pytest, wheel install) pass without weakening a check |
 | `sys-dashboard` | build | build a live system resources dashboard on :8080 whose numbers match `/proc`, checked under a CPU burner and in a real browser |
+| `euler-partitions` | algorithm | Project Euler 78 generalised: least n with p(n) divisible by hidden M, under a time limit |
+| `euler-sudoku` | algorithm | Project Euler 96 at scale: 63 hidden sudokus (one anti-backtracking, two unsolvable) in 30 s |
+| `euler-monopoly` | algorithm | Project Euler 84 generalised: exact modal squares for hidden dice sizes, full jail, doubles and card rules |
 
 Each task folder holds `task.yaml` (the spec, validated against `hypercube/schema/task.schema.json`),
 `prompt.md` (what the agent sees), `env/` (the image), optional `fixtures/` and `services/`, and two

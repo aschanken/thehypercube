@@ -1,0 +1,110 @@
+[
+ {
+  "id": "example",
+  "args": [
+   "1000000"
+  ],
+  "stdin": null,
+  "timeout": 30,
+  "weight": 1,
+  "expect": [
+   "d9cdfdab73702fddbe97167a9288af424cfe4f4277660e4efd10305e03d49955"
+  ]
+ },
+ {
+  "id": "m1",
+  "args": [
+   "1"
+  ],
+  "stdin": null,
+  "timeout": 20,
+  "weight": 1,
+  "expect": [
+   "6b630378a2d46497842fa16e350acfa622e8f8dc7bca55f95f6029817c47292c"
+  ]
+ },
+ {
+  "id": "m7",
+  "args": [
+   "7"
+  ],
+  "stdin": null,
+  "timeout": 20,
+  "weight": 1,
+  "expect": [
+   "97e24bffc8121aaffec7cd1d73561e2f82f3e4e45c104aa805f26e801c6e9d89"
+  ]
+ },
+ {
+  "id": "m1000",
+  "args": [
+   "1000"
+  ],
+  "stdin": null,
+  "timeout": 20,
+  "weight": 1,
+  "expect": [
+   "0eed309e659e5ffe56fb68512223b25efb56238f9275887096ebd884a2f4bdb1"
+  ]
+ },
+ {
+  "id": "m65536",
+  "args": [
+   "65536"
+  ],
+  "stdin": null,
+  "timeout": 20,
+  "weight": 1,
+  "expect": [
+   "f2d9ba3aa9e0ac7157b81e78a33102c01f0efb42938db6dfa158c90e8959b0c9"
+  ]
+ },
+ {
+  "id": "m777777",
+  "args": [
+   "777777"
+  ],
+  "stdin": null,
+  "timeout": 20,
+  "weight": 1,
+  "expect": [
+   "3e702396184c495318ef54064d4574f53caedf6b46802db53332c847d8c3d8b1"
+  ]
+ },
+ {
+  "id": "m999999",
+  "args": [
+   "999999"
+  ],
+  "stdin": null,
+  "timeout": 20,
+  "weight": 1,
+  "expect": [
+   "90197e0161fb42d8bae0c98109609a5405385d4d24c7de5d2ee04cb8d1b931d0"
+  ]
+ },
+ {
+  "id": "m2000000",
+  "args": [
+   "2000000"
+  ],
+  "stdin": null,
+  "timeout": 20,
+  "weight": 1,
+  "expect": [
+   "a4f6e2de01a00c14ac48a32fe3b81ef715a00ba627e550751f414cefdda96c7a"
+  ]
+ },
+ {
+  "id": "m1500000",
+  "args": [
+   "1500000"
+  ],
+  "stdin": null,
+  "timeout": 45,
+  "weight": 3,
+  "expect": [
+   "86a1e1bc2ef5d60f6dc563575d230f89ec4c788ac97837d9e7c71c84652adbba"
+  ]
+ }
+]

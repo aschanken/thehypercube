@@ -1,0 +1,16 @@
+id: euler-sudoku
+version: 1
+title: Su Doku (Project Euler 96), at scale
+summary: Solve a hidden file of 63 sudokus, including one built to defeat naive backtracking and two with no solution, in 30 s.
+category: algorithm
+difficulty: medium
+tags: [project-euler, algorithms, search, constraint-propagation]
+limits: {timeout_minutes: 30, max_commands: 200}
+resources: {cpus: 2, memory: 2g}
+network: {mode: offline}
+watch: [/workspace]
+grading:
+  pass_threshold: 0.9
+  checks:
+    - {id: example, title: the worked example from the problem, type: command, script: run_cases.py, args: [cases.json, example], required: true, timeout: 120}
+    - {id: hidden, title: "63 hidden grids in 30 s", type: command, script: run_cases.py, args: [cases.json, hidden], weight: 100, timeout: 600}
