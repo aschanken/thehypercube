@@ -74,6 +74,15 @@ def cmd_validate(a):
 
 
 def cmd_report(a):
+    if a.html:
+        from . import html_report
+        mets = report.all_metrics(Path(a.runs or settings.runs_dir), a.recompute, include_baselines=a.baselines)
+        if a.versus is not None:
+            keep = {a.label, *[v for v in a.versus.split(",") if v]}
+            mets = [m for m in mets if report.who(m) in keep or (a.baselines and (m.get("agent") or {}).get("adapter") in ("noop", "reference"))]
+        spec = html_report.write(mets, Path(a.html), subject=a.label, title=a.title)
+        print(f"{a.html}: {spec['verdict']['headline']} ({len(spec['details'])} runs with drill-downs)")
+        return
     print(report.table(Path(a.runs or settings.runs_dir), a.format, by=a.by, label=a.label,
                        recompute=a.recompute, baselines=a.baselines))
 
@@ -147,6 +156,10 @@ def main(argv=None):
     rp.add_argument("--label", help="only runs with this label")
     rp.add_argument("--baselines", action="store_true", help="include noop and reference runs")
     rp.add_argument("--recompute", action="store_true", help="recompute metrics.json for every run")
+    rp.add_argument("--html", metavar="FILE", help="write an interactive HTML report about --label (default: the label with the "
+                    "most tasks), next to every other label; see docs/report-template.md")
+    rp.add_argument("--versus", metavar="LABELS", help="with --html: compare only against these comma-separated labels ('' for none)")
+    rp.add_argument("--title", help="with --html: the report's title")
     rp.set_defaults(fn=cmd_report)
     mt = sub.add_parser("metrics", help="every metric for one or more runs")
     mt.add_argument("run_dirs", nargs="+")
