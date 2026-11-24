@@ -257,11 +257,13 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
             bits.append("Every run of every task passed." if len(runs) > len(tasks) else "Every task passed.")
         med = _med([_g(latest[(subject, t)], "time", "agent_s") for t in tasks])
         if med is not None:
-            bits.append(f"A typical task took {med:.0f} seconds; the whole set took {total_s / 60:.0f} minute{"s" if round(total_s / 60) != 1 else ""} of agent time.")
+            bits.append(f"A typical task took {med:.0f} seconds; the whole set took {total_s / 60:.0f} minute{'s' if round(total_s / 60) != 1 else ''} of agent time.")
         summary = " ".join(bits)
     first = latest[(subject, tasks[0])]
     started = sorted(m.get("started") or "" for m in runs)
-    model = _g(first, "agent", "model") or next((p.split("/")[-1] for p in str(_g(first, "agent", "command") or "").split() if "claude" in p or "gpt" in p or "gemma" in p), None)
+    cmd_words = str(_g(first, "agent", "command") or "").split()
+    flagged = next((cmd_words[i + 1] for i, x in enumerate(cmd_words[:-1]) if x in ("--model", "-m")), None)  # what the CLI was told to run
+    model = _g(first, "agent", "model") or (flagged.strip("'\"").split("/")[-1] if flagged else None)
     meta = [{"label": "Agent", "value": short_agent(first).split()[0]}] + ([{"label": "Model", "value": model}] if model else []) + [
         {"label": "Label", "value": subject}, {"label": "Runs", "value": len(runs)},
         {"label": "When", "value": started[0][:16].replace("T", " ") + " UTC"}]
