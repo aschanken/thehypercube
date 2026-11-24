@@ -1,5 +1,6 @@
 id: calc-web
 version: 2
+room: 1
 title: Scientific calculator web app
 summary: Build a working scientific calculator from an empty folder and serve it on port 8080.
 category: build

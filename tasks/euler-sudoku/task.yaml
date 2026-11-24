@@ -1,5 +1,6 @@
 id: euler-sudoku
 version: 1
+room: 14
 title: Su Doku (Project Euler 96), at scale
 summary: Solve a hidden file of 63 sudokus, including one built to defeat naive backtracking and two with no solution, in 30 s.
 category: algorithm

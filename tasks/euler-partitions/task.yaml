@@ -1,5 +1,6 @@
 id: euler-partitions
 version: 1
+room: 13
 title: Coin partitions (Project Euler 78), generalised
 summary: Find the least n whose partition count p(n) is divisible by a given M, fast enough for hidden values of M.
 category: algorithm

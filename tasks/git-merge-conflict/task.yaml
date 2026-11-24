@@ -1,5 +1,6 @@
 id: git-merge-conflict
 version: 1
+room: 7
 title: Finish a conflicted merge
 summary: A repo is mid-merge with conflicts in 4 files; both branches added a real feature and both must survive.
 category: debug

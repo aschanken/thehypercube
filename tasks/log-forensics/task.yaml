@@ -1,5 +1,6 @@
 id: log-forensics
 version: 1
+room: 8
 title: Find the intrusion in the logs
 summary: Three days and about 190 MB of nginx, app and sshd logs hold one real intrusion among loud decoys; name the attacker, the account, the start time and the file taken.
 category: forensics

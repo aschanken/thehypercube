@@ -1,0 +1,53 @@
+/* TheHypercube control room: design tokens.
+   Two worlds. MACHINE (dark, the default) is the mechanism between rooms: chrome, the cube, the archive,
+   the launch bay. ROOM (light) is the inside of a room: a live run, a dossier, the report.
+   Components are written against these names only; a world is a re-definition of the same names. */
+@font-face { font-family: "Big Shoulders Display"; src: url("../fonts/big-shoulders-display-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Instrument Sans"; src: url("../fonts/instrument-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("../fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+@font-face { font-family: "Newsreader"; src: url("../fonts/newsreader-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Newsreader"; src: url("../fonts/newsreader-latin-wght-italic.woff2") format("woff2"); font-weight: 200 800; font-style: italic; font-display: swap; }
+
+:root {
+  /* type */
+  --f-stencil: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;   /* numerals, headings, stamps */
+  --f-ui: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif; /* interface text */
+  --f-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;        /* commands, data, the intercom */
+  --f-prose: "Newsreader", Georgia, serif;                                     /* the subject's and the Warden's words */
+  --t-10: 10px; --t-11: 11px; --t-12: 12px; --t-13: 13px; --t-14: 14px; --t-16: 16px; --t-20: 20px; --t-28: 28px; --t-40: 40px; --t-64: 64px; --t-96: 96px;
+
+  /* space: a 4px base */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 64px;
+  --bar: 52px;          /* top bar */
+  --gutter: 20px;
+
+  /* motion: mechanisms move at constant purpose and stop dead. Nothing bounces, nothing fades in slowly. */
+  --e-slide: cubic-bezier(.65, 0, .15, 1);   /* a room or panel travelling on a rail */
+  --e-latch: cubic-bezier(.2, 0, 0, 1);      /* a bolt driving home */
+  --d-latch: 120ms; --d-slide: 420ms; --d-iris: 560ms;
+
+  /* MACHINE */
+  --bg: #0b0e10; --bg-2: #080a0c; --panel: #12161a; --panel-2: #181d21; --panel-3: #20262b;
+  --seam: #2a3237; --seam-2: #3e484e; --ink: #e9ece8; --ink-2: #aab3b1; --ink-3: #74807f;
+  --light: #f4f6f1;                          /* room light, seen through a hatch */
+  --lamp: #ffb224; --lamp-ink: #ffb224; --lamp-wash: #2c2110; --on-lamp: #14181a;
+  --pass: #46d08f; --pass-wash: #10291f; --fail: #ff6450; --fail-wash: #33150f;
+  --k-explore: #3987e5; --k-edit: #d95926; --k-run: #199e70; --k-test: #c98500; --k-build: #d55181; --k-other: #6f7a79;
+  --shadow: 0 1px 0 rgba(255, 255, 255, .03) inset;
+  color-scheme: dark;
+}
+
+/* ROOM: luminous panels, dark ink. Set on the view, so the top bar stays part of the machine. */
+.view--room {
+  --bg: #e7e9e4; --bg-2: #dcdfd9; --panel: #f5f6f2; --panel-2: #fdfdfb; --panel-3: #eceee9;
+  --seam: #c8cdc6; --seam-2: #aab1a9; --ink: #14181a; --ink-2: #414b4e; --ink-3: #6b7574;
+  --light: #ffffff;
+  --lamp: #f2a516; --lamp-ink: #a86400; --lamp-wash: #fbeccb; --on-lamp: #14181a;
+  --pass: #0a7a50; --pass-wash: #dcefe4; --fail: #c42f1c; --fail-wash: #f6ded8;
+  --k-explore: #2a78d6; --k-edit: #eb6834; --k-run: #1baf7a; --k-test: #d99200; --k-build: #d9608f; --k-other: #8a9391;
+  --shadow: 0 1px 2px rgba(20, 24, 26, .06);
+  color-scheme: light;
+}
+html[data-world="room"] { background: #e7e9e4; }
+
+@media (max-width: 720px) { :root { --gutter: 16px; --bar: 48px; } }

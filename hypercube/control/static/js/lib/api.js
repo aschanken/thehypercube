@@ -1,0 +1,139 @@
+// The control room's one door to the server. Every view talks to `api`; nothing else calls fetch.
+// With ?fixtures the same surface is served from docs/design/board/fixtures by fixtures.js (the design board),
+// including timed event streams, so the comps are the real views.
+import { fixtureApi } from './fixtures.js';
+
+const params = new URLSearchParams(location.search);
+export const FIXTURES = params.has('fixtures');
+
+const get = async (path) => {
+  const r = await fetch(path, { credentials: 'same-origin' });
+  if (r.status === 401) { location.hash = '#/airlock'; throw new Error('signed out'); }
+  if (!r.ok) throw new Error(`${r.status} ${r.statusText}: ${path}`);
+  return r.json();
+};
+const send = async (method, path, body) => {
+  const r = await fetch(path, { method, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: body == null ? undefined : JSON.stringify(body) });
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({})), d = j.detail;
+    const e = new Error((typeof d === 'string' ? d : d?.message) || j.error || j.message || `${r.status} ${r.statusText}`);
+    e.status = r.status; e.fields = j.fields || d?.fields || null;      // a 422 from the launch bay names the fields at fault
+    throw e;
+  }
+  return r.json();
+};
+const qs = (o) => { const p = new URLSearchParams(); Object.entries(o || {}).forEach(([k, v]) => v != null && v !== '' && p.set(k, v)); const s = p.toString(); return s ? `?${s}` : ''; };
+
+// Events arrive faster than frames (bursts of 50 a second, replays at 64x). Every stream is pumped once per
+// animation frame: handlers get an array, and the DOM is touched at most once per frame.
+export function framePump(onBatch) {
+  let q = [], raf = 0, closed = false;
+  const flush = () => { raf = 0; if (closed || !q.length) return; const b = q; q = []; onBatch(b); };
+  return {
+    push(type, data, backlog) { q.push({ type, data, backlog }); if (!raf) raf = requestAnimationFrame(flush); },
+    pushNow(batch) { if (!closed) onBatch(batch); },
+    close() { closed = true; cancelAnimationFrame(raf); },
+  };
+}
+
+const RUN_EVENTS = ['hello', 'phase', 'action.start', 'action.end', 'file', 'say', 'tool', 'usage', 'resource', 'host', 'budget', 'trap', 'tripwire', 'shot', 'result', 'caught_up', 'end'];
+
+// One run's stream. History arrives first (flagged `backlog`, drawn without animation or sound), then
+// `caught_up`, then news. If the connection drops before `end`, the store is told (`_lost`) and the stream is
+// reopened with a growing delay; a replay resumes from where the page had got to.
+function runStream(id, { replay = false, speed = 1, start = 0, at = () => 0 }, onBatch) {
+  const pump = framePump(onBatch);
+  let es = null, caught = false, ended = false, closed = false, paused = false, tries = 0, timer = 0;
+  const url = (from) => `/api/runs/${encodeURIComponent(id)}/live${qs({ replay: replay ? 1 : 0, speed: replay ? speed : null, start: replay && from > 0 ? Math.floor(from) : null })}`;
+  const open = (from) => {
+    clearTimeout(timer); es?.close(); caught = false;
+    es = new EventSource(url(from), { withCredentials: true });
+    RUN_EVENTS.forEach((t) => es.addEventListener(t, (e) => {
+      const d = JSON.parse(e.data);
+      if (t === 'hello') { tries = 0; caught = false; }
+      if (t === 'caught_up') { caught = true; pump.push('_caught', d); return; }
+      if (t === 'end') { ended = true; es.close(); }
+      pump.push(t, d, !caught);
+    }));
+    es.onerror = () => {
+      es.close();
+      if (ended || closed || paused) return;
+      pump.push('_lost', { tries: ++tries });
+      timer = setTimeout(() => open(replay ? at() : 0), Math.min(8000, 800 * 2 ** Math.min(tries, 4)));
+    };
+  };
+  open(start);
+  return {
+    canSeek: replay,
+    close() { closed = true; clearTimeout(timer); es?.close(); pump.close(); },
+    setSpeed(n) { speed = n; if (replay && !paused) { ended = false; open(at()); } },
+    seek(t) { if (replay) { ended = false; paused = false; open(t); } },
+    pause(p) { if (!replay) return; paused = p; if (p) { es?.close(); } else { ended = false; open(at()); } },
+  };
+}
+function sse(url, types, onBatch) {
+  const pump = framePump(onBatch);
+  const es = new EventSource(url, { withCredentials: true });      // the browser reconnects this one by itself
+  types.forEach((t) => es.addEventListener(t, (e) => pump.push(t, JSON.parse(e.data))));
+  es.onerror = () => pump.push('_lost', {});
+  return { close() { es.close(); pump.close(); } };
+}
+
+const realApi = {
+  session: () => get('/api/session'),
+  tasks: () => get('/api/tasks'),
+  task: (id) => get(`/api/tasks/${id}`),
+  runs: (q) => get(`/api/runs${qs(q)}`),
+  run: (id) => get(`/api/runs/${id}`),
+  steps: (id, withhold) => get(`/api/runs/${id}/steps${qs({ withhold: withhold ? 1 : null })}`),
+  tape: async (id) => (await get(`/api/runs/${id}/tape`)).marks,
+  async tapes(ids) {
+    const out = {};
+    for (let i = 0; i < ids.length; i += 80) Object.entries(await get(`/api/tapes${qs({ ids: ids.slice(i, i + 80).join(',') })}`)).forEach(([k, v]) => { out[k] = v?.marks || []; });
+    return out;
+  },
+  labels: () => get('/api/labels'),
+  campaigns: () => get('/api/campaigns'),
+  campaign: (id) => get(`/api/campaigns/${id}`),
+  launch: (cfg) => send('POST', '/api/campaigns', cfg),
+  stop: (id) => send('POST', `/api/campaigns/${id}/stop`),
+  forecast: (q) => get(`/api/forecast${qs({ tasks: (q.tasks || []).join(','), label: q.label, repeat: q.repeat })}`),
+  presets: () => get('/api/presets'),
+  validate: (cfg) => send('POST', '/api/campaigns/validate', cfg),
+  console: (id) => get(`/api/campaigns/${id}/console`),
+  reports: () => get('/api/reports'),
+  writeReport: (body) => send('POST', '/api/reports', body),
+  report: (key) => get(`/api/reports/${encodeURIComponent(key)}`),
+  reportUrl: (key) => `report/index.html?key=${encodeURIComponent(key)}`,
+  exportUrl: (key) => `/api/reports/${encodeURIComponent(key)}/export`,
+  logout: () => send('POST', '/api/logout'),
+  savePreset: (name, body) => send('PUT', `/api/presets/${encodeURIComponent(name)}`, body),
+  operatorEnd: (sid) => fetch(`/api/operator/${sid}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {}),
+  login: (key) => send('POST', '/api/login', { key }),
+  stream: (onBatch) => sse('/api/stream', ['hello', 'campaign', 'run', 'pulse', 'report'], onBatch),
+  runLive: (id, opts, onBatch) => runStream(id, opts || {}, onBatch),
+  // the intercom: POST /api/operator/{sid} with {text, form}; an event stream that ends with `done`
+  operator(sid, text, form, onEvent) {
+    const ctl = new AbortController();
+    fetch(`/api/operator/${sid}`, { method: 'POST', credentials: 'same-origin', signal: ctl.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, form }) })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+        const rd = r.body.getReader(), dec = new TextDecoder();
+        let buf = '';
+        for (;;) {
+          const { value, done } = await rd.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let i;
+          while ((i = buf.indexOf('\n\n')) >= 0) {
+            const blk = buf.slice(0, i); buf = buf.slice(i + 2);
+            const type = /^event: (.*)$/m.exec(blk)?.[1], data = /^data: (.*)$/m.exec(blk)?.[1];
+            if (type) onEvent({ type, ...(data ? JSON.parse(data) : {}) });
+          }
+        }
+      }).catch((e) => { if (e.name !== 'AbortError') { onEvent({ type: 'error', message: String(e.message || e) }); onEvent({ type: 'done', is_error: true }); } });
+    return { close: () => ctl.abort() };
+  },
+};
+
+export const api = FIXTURES ? fixtureApi(framePump, params) : realApi;

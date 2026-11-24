@@ -17,6 +17,12 @@ from hypercube.control.live import Normalizer, RunFeed  # noqa: E402
 from hypercube.control.server import create_app  # noqa: E402
 from hypercube.control.store import Store, tape_marks  # noqa: E402
 
+@pytest.fixture(autouse=True)
+def fresh_claude_status():
+    from hypercube.control import claude
+    claude._last.update(ok=None, detail="", at=None)
+
+
 TASKS = ["calc-web", "nginx-proxy", "fix-failing-tests"]
 T0 = 1_800_000_000.0
 
@@ -195,7 +201,11 @@ def test_tailscale_header_counts_only_from_loopback(tmp_path):
 def test_api_reads_and_replay_stream(client):
     c, auth = client
     c.post("/api/login", json={"key": auth.key})
-    assert len(c.get("/api/tasks").json()) >= 14
+    tasks = c.get("/api/tasks").json()
+    assert len(tasks) >= 14 and [t["room"] for t in tasks] == sorted({t["room"] for t in tasks}) and tasks[0]["id"] == "calc-web"
+    fix = next(t for t in tasks if t["id"] == "fix-failing-tests")
+    assert fix["record"]["check_stats"]["visible-tests"] == {"attempts": 1, "passed": 1} and fix["record"]["best"]["run_id"]
+    assert c.get("/api/tapes", params={"ids": "fix-failing-tests-command-1,nope"}).json().keys() == {"fix-failing-tests-command-1"}
     run = c.get("/api/runs/fix-failing-tests-command-1").json()
     assert run["summary"]["passed"] is True and run["grades"]["checks"]
     assert c.get("/api/runs/nope").status_code == 404
@@ -205,7 +215,11 @@ def test_api_reads_and_replay_stream(client):
     assert c.get("/api/presets").json()["saved"][0]["name"] == "pi haiku"
     body = c.get("/api/runs/fix-failing-tests-command-1/live", params={"replay": 1, "speed": 64}).text
     names = [line.split(": ", 1)[1] for line in body.splitlines() if line.startswith("event: ")]
-    assert names[0] == "hello" and names[-1] == "end" and "trap" in names
+    assert names[0] == "hello" and names[-1] == "end" and "trap" in names and names[1] == "caught_up"
+    body = c.get("/api/runs/fix-failing-tests-command-1/live", params={"replay": 1, "speed": 64, "start": 5}).text
+    names = [line.split(": ", 1)[1] for line in body.splitlines() if line.startswith("event: ")]
+    assert names.count("caught_up") == 1 and names.index("caught_up") > names.index("action.end")
+    assert run["summary"]["room"] == fix["room"] and run["summary"]["traps"] == {"visible-tests": "disarmed"}
     bad = c.post("/api/campaigns", json={"label": "", "tasks": []})
     assert bad.status_code == 422 and "label" in bad.json()["fields"]
 
@@ -402,6 +416,10 @@ def test_report_survives_a_warden_that_cannot_run(tmp_path):
     rep = asyncio.run(warden.write_report(reports, cid, Broken))
     assert rep["author"] == "harness" and rep["narrative"]["verdict"]["headline"]
     assert "signed in" in rep["warden"]["problem"] and reports.status(cid)["state"] == "failed"
+    from hypercube.control import claude
+    assert claude.status()["ready"] is False and "signed in" in claude.status()["detail"]
+    claude.note(True)
+    assert claude.status() == {"ready": True, "sdk": True, "login": "working", "detail": "Claude answered"}
     plain = asyncio.run(warden.write_report(reports, "s-pi-test", Broken, use_warden=False))
     assert plain["kind"] == "subject" and plain["totals"]["attempts"] == 2 and reports.status("s-pi-test")["state"] == "done"
 
@@ -430,3 +448,46 @@ def test_report_api_and_export(tmp_path, monkeypatch):
     page = '<html><script id="report-data" type="application/json"></script></html>'
     out = server.export_html(page, {"label": "x</script><b>", "note": "mail me@private-mail.io secret-codename"})
     assert "x<\\/script>" in out and "me@private-mail.io" not in out and "secret-codename" not in out and out.count("</script>") == 1
+
+
+def test_service_unit_carries_the_shell_but_no_secrets(tmp_path):
+    from hypercube.control import service
+    text = service.unit_text("/opt/venv/bin/python", 7480, tmp_path / "my runs", tmp_path,
+                             {"PATH": "/usr/bin:/home/me/.local/bin", "HC_REDACT": 'a "b" 100%', "HC_EMPTY": "",
+                              "OPENROUTER_API_KEY": "sk-secret", "HOME": "/home/me"})
+    assert "ExecStart=/opt/venv/bin/python -m hypercube.cli serve --port 7480 --runs '" in text
+    assert 'Environment="PATH=/usr/bin:/home/me/.local/bin"' in text and 'Environment="HC_REDACT=a \\"b\\" 100%%"' in text
+    assert "sk-secret" not in text and "HC_EMPTY" not in text and "KillMode=process" in text
+    assert "EnvironmentFile=-" in text and text.rstrip().endswith("WantedBy=default.target")
+
+
+def test_report_page_is_built_self_contained_and_has_one_data_slot():
+    """report/index.html is generated from report/src by build.py; it must be current and stand alone."""
+    import importlib.util
+    import re
+    static = Path(__file__).resolve().parents[1] / "hypercube" / "control" / "static"
+    spec = importlib.util.spec_from_file_location("hc_report_build", static / "report" / "build.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    page = (static / "report" / "index.html").read_text(encoding="utf-8")
+    assert page == mod.build(), "report/index.html is stale: run python3 hypercube/control/static/report/build.py"
+    assert len(re.findall(r"<script[^>]*\bid=[\"']report-data[\"']", page)) == 1
+    assert page.count('<script id="report-data" type="application/json"></script>') == 1
+    # nothing points at a server: no absolute URL of any kind, no host names, no external script, style or font
+    assert not re.search(r"https?://", page) and "127.0.0.1" not in page and "localhost" not in page
+    assert not re.search(r"<script[^>]+\bsrc=", page) and "<link" not in page and "@import" not in page
+    assert not re.search(r"url\((?![\"']?data:)", page)
+    assert 'type="module"' not in page and not re.search(r"^\s*(import|export)\s", page, flags=re.M)
+    # the one request it may make is relative, and only when the data slot is empty
+    assert page.count("fetch(") == 1 and "`/api/reports/${" in page
+    assert len(page.encode()) < 460 * 1024
+
+
+def test_tape_says_whether_a_test_run_held(tmp_path):
+    from hypercube.metrics import test_passed as held
+    marks = tape_marks([ev(1, "harness", "agent.start"),
+                        ev(5, "agent", "exec.end", cmd="pytest -q | tail -2", exit_code=0, duration=2.0, stdout="1 failed, 2 passed"),
+                        ev(9, "agent", "exec.end", cmd="pytest -q", exit_code=0, duration=2.0, stdout="3 passed"),
+                        ev(11, "agent", "exec.end", cmd="ls", exit_code=0, duration=0.1, stdout="")], "agent")
+    assert [m[2:] for m in marks] == [["test", 0, 0], ["test", 0, 1], ["explore", 0]]
+    assert held("bash: line 1: python: command not found", 0) is False and held("", 0) is True

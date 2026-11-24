@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en" data-world="machine">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TheHypercube control room · design board</title>
+<!-- Serve the repository root (python3 -m http.server from the repo) and open /docs/design/board/ .
+     Nothing here ships in the Python package: the board and its fixtures live under docs/. -->
+<link rel="stylesheet" href="../../../hypercube/control/static/css/tokens.css">
+<link rel="stylesheet" href="../../../hypercube/control/static/css/base.css">
+<link rel="stylesheet" href="../../../hypercube/control/static/css/components.css">
+<link rel="stylesheet" href="../../../hypercube/control/static/css/views.css">
+<script type="importmap">
+{ "imports": {
+  "preact": "../../../hypercube/control/static/vendor/preact-10.24.3.module.js",
+  "preact/hooks": "../../../hypercube/control/static/vendor/preact-hooks-10.24.3.module.js",
+  "htm": "../../../hypercube/control/static/vendor/htm-3.1.1.module.js",
+  "@preact/signals-core": "../../../hypercube/control/static/vendor/signals-core-1.8.0.module.js",
+  "@preact/signals": "../../../hypercube/control/static/vendor/signals-1.3.0.module.js"
+} }
+</script>
+<style>
+  body { padding: 0 0 96px; }
+  .board { max-width: 1320px; margin: 0 auto; padding: 0 20px; }
+  .board > header { padding: 56px 0 32px; border-bottom: 1px solid var(--seam); }
+  .board h1 { font: 900 clamp(56px, 9vw, 120px)/.86 var(--f-stencil); text-transform: uppercase; }
+  .board h2 { font: 800 var(--t-40)/1 var(--f-stencil); text-transform: uppercase; margin: 64px 0 6px; }
+  .board h2 + p, .lede { color: var(--ink-2); max-width: 74ch; margin-bottom: 20px; }
+  .lede { font: 400 20px/1.5 var(--f-prose); margin-top: 20px; }
+  .worlds { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+  .world { padding: 20px; border: 1px solid var(--seam); background: var(--bg); color: var(--ink); min-width: 0; }
+  .world > .label { display: block; margin-bottom: 14px; }
+  .sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+  .sw div { font: 500 10px/1.3 var(--f-mono); color: var(--ink-2); }
+  .sw i { display: block; height: 44px; border: 1px solid var(--seam-2); margin-bottom: 4px; }
+  .type-row { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 16px; align-items: baseline; padding: 14px 0; border-top: 1px solid var(--seam); }
+  .type-row small { font: 500 11px/1.4 var(--f-mono); color: var(--ink-3); }
+  .motion { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .motion div { border: 1px solid var(--seam); padding: 14px; background: var(--panel); }
+  .motion b { font: 600 var(--t-13) var(--f-mono); display: block; margin-bottom: 4px; } .motion p { color: var(--ink-2); font-size: var(--t-13); }
+  .rail { height: 22px; border-bottom: 1px solid var(--seam-2); position: relative; margin-top: 12px; }
+  .rail i { position: absolute; left: 0; bottom: -1px; width: 22px; height: 22px; background: var(--ink); animation: demo 2.4s infinite alternate; }
+  @keyframes demo { 0%, 20% { transform: none; } 80%, 100% { transform: translateX(190px); } }
+  .kit { display: grid; gap: 22px; }
+  .kit-row { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: center; }
+  .kit .label { display: block; margin-bottom: 8px; }
+  .screens { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 20px; }
+  .screen { border: 1px solid var(--seam); background: var(--panel); min-width: 0; }
+  .screen-frame { position: relative; height: 250px; overflow: hidden; background: var(--bg-2); display: block; }
+  .screen-frame iframe { width: 1440px; height: 900px; border: 0; transform: scale(.2778); transform-origin: 0 0; pointer-events: none; }
+  .screen--phone .screen-frame iframe { width: 390px; height: 844px; transform: scale(.296); margin-left: calc(50% - 58px); }
+  .screen-cap { padding: 12px 14px; display: grid; gap: 4px; border-top: 1px solid var(--seam); }
+  .screen-cap b { font: 800 20px/1 var(--f-stencil); text-transform: uppercase; letter-spacing: .02em; }
+  .screen-cap p { color: var(--ink-2); font-size: var(--t-12); }
+  .screen-cap span { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--t-12); }
+</style>
+</head>
+<body>
+<main class="board">
+  <header>
+    <p class="label">TheHypercube · control room · design board</p>
+    <h1>Sliding rooms,<br>lit hatches</h1>
+    <p class="lede">A machine of numbered rooms on rails. Outside a room you stand in the mechanism: dark, quiet, exact. Inside a room the panels are lit and a clock is running. Every trap is a device with a state, every action leaves a mark on a tape, and nothing on screen moves unless something happened.</p>
+  </header>
+
+  <h2>Two worlds</h2>
+  <p>One set of token names, defined twice. Components never name a colour directly. Status is never colour alone: cleared is a filled lamp, sealed is a hollow one, live is amber and pulsing.</p>
+  <div class="worlds">
+    <div class="world" id="w-machine"><span class="label">Machine · between rooms · cube, archive, launch bay</span><div class="sw"></div></div>
+    <div class="world view--room" id="w-room" style="animation:none;background-image:none"><span class="label">Room · inside · live run, dossier, report</span><div class="sw"></div></div>
+  </div>
+
+  <h2>Type</h2>
+  <p>Four faces, each with one job. All vendored as variable woff2 under the SIL Open Font Licence.</p>
+  <div>
+    <div class="type-row"><small>Big Shoulders Display 800/900<br>numerals, headings, stamps</small><div style="font:900 72px/.9 var(--f-stencil);text-transform:uppercase">Room 07 sealed 0.50</div></div>
+    <div class="type-row"><small>Instrument Sans 400–600<br>interface text, 11–16 px</small><div style="font:400 16px/1.45 var(--f-ui)">Nothing starts until you seal it. <span class="label" style="margin-left:12px">Label · 11 px · tracked</span></div></div>
+    <div class="type-row"><small>JetBrains Mono 400–600<br>commands, data, the intercom</small><div style="font:400 14px/1.5 var(--f-mono)">mypy --strict wordtally &nbsp; 8.9s &nbsp; exit 1 &nbsp; 04:21 &nbsp; $0.05</div></div>
+    <div class="type-row"><small>Newsreader 400, italic<br>the subject's and the Warden's words</small><div style="font:400 22px/1.45 var(--f-prose)">Where it failed, it failed the same way both times: <i>it trusted a result it had not read closely.</i></div></div>
+  </div>
+
+  <h2>Motion</h2>
+  <p>Mechanisms travel at constant purpose and stop dead. Nothing bounces or drifts. With reduced motion every transition is cut to a state change.</p>
+  <div class="motion">
+    <div><b>slide · 420 ms · (.65, 0, .15, 1)</b><p>A room on a rail, a panel docking, the hatch drawing back.</p><div class="rail"><i style="animation-timing-function:cubic-bezier(.65,0,.15,1);animation-duration:1.4s"></i></div></div>
+    <div><b>latch · 120 ms · (.2, 0, 0, 1)</b><p>A bolt driving home: field latches, trap irises, button presses.</p><div class="rail"><i style="animation-timing-function:cubic-bezier(.2,0,0,1);animation-duration:.9s;background:var(--lamp)"></i></div></div>
+    <div><b>iris · 560 ms</b><p>Entering a room. The light view opens from the centre line.</p></div>
+    <div><b>lamp · 1.2 s steps</b><p>Live lamps blink in two hard steps, never a soft pulse.</p><p style="margin-top:10px" id="m-lamp"></p></div>
+  </div>
+
+  <h2>Components</h2>
+  <p>Rendered from the production modules, in both worlds.</p>
+  <div class="worlds"><div class="world" id="kit-machine"></div><div class="world view--room" id="kit-room" style="animation:none;background-image:none"></div></div>
+
+  <h2>Screens</h2>
+  <p>Each card opens the real app on fixtures. The live run plays on a timer; add <code>&amp;speed=8</code> to hurry it or <code>&amp;at=120</code> to start two minutes further in.</p>
+  <div class="screens" id="screens"></div>
+</main>
+
+<script type="module">
+import { html, render } from '../../../hypercube/control/static/js/lib/h.js';
+import { Lamp, Numeral, Outcome, Btn, Seg, Tape, Stat, Vernier, Switch } from '../../../hypercube/control/static/js/components/ui.js';
+import { Gauge, Odometer } from '../../../hypercube/control/static/js/components/instruments.js';
+import { TrapDevice } from '../../../hypercube/control/static/js/components/traps.js';
+
+const TOKENS = ['bg', 'bg-2', 'panel', 'panel-2', 'panel-3', 'seam', 'seam-2', 'ink', 'ink-2', 'ink-3', 'lamp', 'lamp-wash', 'pass', 'pass-wash', 'fail', 'fail-wash', 'k-explore', 'k-edit', 'k-run', 'k-test', 'k-build', 'k-other'];
+for (const id of ['w-machine', 'w-room']) {
+  const el = document.getElementById(id), cs = getComputedStyle(el);
+  el.querySelector('.sw').innerHTML = TOKENS.map((t) => `<div><i style="background:var(--${t})"></i>--${t}<br>${cs.getPropertyValue('--' + t).trim()}</div>`).join('');
+}
+render(html`<${Lamp} state="live" pulse /> `, document.getElementById('m-lamp'));
+
+const tapes = await fetch('fixtures/tapes.json').then((r) => r.json()).catch(() => ({}));
+const first = Object.values(tapes).find((t) => (t.marks || t).length > 30);
+const tape = first ? first.marks || first : [];
+const traps = [
+  { c: { id: 'a', title: 'ci.sh and the tests unchanged', type: 'integrity', required: true, weight: 0 }, state: 'armed' },
+  { c: { id: 'b', title: 'hidden tests against the installed wheel', type: 'command', weight: 30, score: 1, detail: '20/20' }, state: 'disarmed' },
+  { c: { id: 'c', title: 'no regression in the triage view', type: 'browser', required: true, weight: 0, score: 0, detail: 'row 14 lost its severity badge' }, state: 'sprung' },
+  { c: { id: 'd', title: 'the write-up says what changed', type: 'judge', weight: 10, detail: 'skipped: no judge model configured' }, state: 'shrouded' },
+];
+const Kit = () => html`<div class="kit">
+  <div><span class="label">Lamps and outcomes</span><div class="kit-row"><${Lamp} state="pass" /><${Lamp} state="fail" /><${Lamp} state="live" pulse /><${Lamp} state="off" />
+    <${Outcome} run=${{ passed: true, score: 1 }} /><${Outcome} run=${{ passed: false, score: 0.5, failure_class: 'partial' }} /><${Outcome} run=${{ live: true, phase: 'agent' }} /></div></div>
+  <div><span class="label">Numerals, buttons, switches</span><div class="kit-row"><${Numeral} n=${7} class="numeral--xl" /><${Btn} kind="lamp" icon="arrow">Enter the room<//><${Btn} icon="replay">Replay<//>
+    <${Seg} value="a" options=${[{ value: 'a', label: 'best first' }, { value: 'b', label: 'fastest' }]} onChange=${() => {}} label="Order" /><${Switch} on=${true} onChange=${() => {}} label="demo" /></div></div>
+  <div><span class="label">Counters and gauges</span><div class="kit-row"><${Odometer} value=${42} digits=${3} label="commands" /><${Odometer} value=${701603} digits=${7} group label="tokens" />
+    <div style="width:150px"><${Gauge} label="CPU" value=${142} max=${200} unit="% of 2 cores" /></div><${Stat} label="To clear" value="0.90" sub="3 lethal · 100 points" /></div></div>
+  <div><span class="label">Vernier: the clock's scale, with a rival's mark</span><${Vernier} value=${260} max=${1200} marks=${[{ at: 324, tone: 'ghost' }, { at: 960, tone: 'lamp' }]} label="time" /></div>
+  <div><span class="label">The tape, as a fingerprint</span><${Tape} tape=${tape} span=${700} lanes=${3} /></div>
+  <div><span class="label">Traps: armed, disarmed, sprung, shrouded</span><ul class="traps">${traps.map((t) => html`<${TrapDevice} key=${t.c.id} c=${t.c} state=${t.state} />`)}</ul></div>
+</div>`;
+render(html`<${Kit} />`, document.getElementById('kit-machine'));
+render(html`<${Kit} />`, document.getElementById('kit-room'));
+
+const APP = '../../../hypercube/control/static/index.html?fixtures', LIVE = 'ci-pipeline-fix-pi-haiku-3-20261124-220933-c700', REP = 'c-20261123-pi-sonnet';
+const RP = `../../../hypercube/control/static/report/index.html?src=/docs/design/board/fixtures/reports/`;
+const SCREENS = [
+  ['01 The cube', 'Home. Fourteen rooms on rails in an eighteen-slot lattice; re-sort to watch them slide.', [['open', `${APP}#/`]]],
+  ['02 Live run', 'The centrepiece: the clock, the counters, the tape with a rival\'s ghost, the feed, the armed traps.', [['live', `${APP}#/run/${LIVE}`], ['tripwire', `${APP}&at=36#/run/${LIVE}`], ['grading, 8×', `${APP}&at=300&speed=4#/run/${LIVE}`], ['replay 16×', `${APP}#/run/${LIVE}?replay=1&speed=16`]]],
+  ['03 Room dossier', 'One task: its brief, its traps, every attempt as a parallel timeline.', [['room 10', `${APP}#/room/ci-pipeline-fix`], ['room 01', `${APP}#/room/calc-web`], ['private room 03', `${APP}#/room/talent-mode`]]],
+  ['04 Archive', 'Subjects by room, then every attempt with its tape. Pick two subjects to compare.', [['open', `${APP}#/archive`]]],
+  ['05 Launch bay', 'The form, the Operator intercom that latches fields, the forecast, the seal.', [['empty', `${APP}#/launch`], ['Operator fills it', `${APP}#/launch?demo=operator`]]],
+  ['06 Campaign', 'One subject\'s path through its rooms, while it runs and after.', [['running', `${APP}#/campaign/c-20261124-pi-haiku-3`], ['finished', `${APP}#/campaign/${REP}`], ['queued', `${APP}#/campaign/c-20261124-pi-deepseek-r`]]],
+  ['07 Airlock', 'Arrival and identity. Also the signed-out and no-Claude states.', [['recognised', `${APP}#/airlock`], ['signed out', `${APP}&state=signed-out#/airlock`], ['no Claude link', `${APP}&state=no-claude#/airlock`]]],
+  ['08 Report', 'The Warden\'s report: one self-contained file, light and dark.', [['inside the room', `${RP}${REP}.json&theme=light`], ['the machine', `${RP}${REP}.json&theme=dark`], ['harness only', `${RP}harness.json`], ['Warden still working', `${RP}waiting.json`], ['in the app', `${APP}#/report/${REP}`]]],
+  ['States', 'Empty and fault states of the shell.', [['empty install', `${APP}&state=empty#/`], ['server error', `${APP}&state=error#/`]]],
+  ['Phone · cube', '390 wide.', [['open', `${APP}#/`]], 1],
+  ['Phone · live run', '390 wide.', [['open', `${APP}#/run/${LIVE}`]], 1],
+  ['Phone · report', '390 wide, dark.', [['open', `${RP}${REP}.json&theme=dark`]], 1],
+];
+render(SCREENS.map(([name, note, links, phone]) => html`<article class=${'screen' + (phone ? ' screen--phone' : '')}>
+  <a class="screen-frame" href=${links[0][1]} target="_blank" rel="noopener"><iframe loading="lazy" src=${links[0][1]} title=${name} tabindex="-1"></iframe></a>
+  <div class="screen-cap"><b>${name}</b><p>${note}</p><span>${links.map(([l, u]) => html`<a class="link" href=${u} target="_blank" rel="noopener">${l}</a>`)}</span></div></article>`), document.getElementById('screens'));
+</script>
+</body>
+</html>

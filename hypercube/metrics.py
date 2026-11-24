@@ -63,6 +63,8 @@ def test_passed(out: str, exit_code) -> bool:
         return "failed" not in jest[-1]
     if re.search(r"npm ERR!|ERR_TEST_FAILURE|^FAILED ", out, re.M):
         return False
+    if re.search(r"command not found|No module named|: not found$", out, re.M):   # the runner never started
+        return False
     return exit_code == 0
 
 

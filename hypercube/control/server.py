@@ -248,8 +248,21 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
         return StreamingResponse(gen, media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
+    @app.get("/api/tapes")
+    async def tapes(ids: str = ""):
+        """Several tapes in one call: `?ids=a,b,c` (up to 80)."""
+        def read():
+            out = {}
+            for rid in [x for x in ids.split(",") if x][:80]:
+                try:
+                    out[rid] = store.tape(rid)
+                except NotFound:
+                    pass
+            return out
+        return await bg(read)
+
     @app.get("/api/runs/{run_id}/live")
-    async def run_live(request: Request, run_id: str, replay: bool = False, speed: float = 8):
+    async def run_live(request: Request, run_id: str, replay: bool = False, speed: float = 8, start: float = 0):
         store.summary(run_id)  # 404 before the stream starts
         speed = min(64.0, max(0.25, speed))
 
@@ -260,20 +273,30 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
             if playing_back:
                 events = await bg(feed.poll)
                 clock = next((e["ts"] for e in events if e.get("ts")), None)
+                caught_up = False
                 for ev in events:
                     ts = ev.get("ts")
-                    if ts and clock and ts > clock:
+                    if not caught_up and (ev.get("t") or 0) >= start and (ev.get("t") is not None or not start):
+                        caught_up = True   # everything before `start` arrives at once, unpaced
+                        clock = ts - (ev["t"] - start) if ts and ev.get("t") is not None and start else ts or clock
+                        yield sse({"type": "caught_up", "t": start})
+                    if caught_up and ts and clock and ts > clock:
                         await asyncio.sleep(min((ts - clock) / speed, 2.5))  # long thinks are capped, not skipped silently
                         clock = ts
                     if await request.is_disconnected():
                         return
                     yield sse(ev)
+                if not caught_up:
+                    yield sse({"type": "caught_up", "t": start})
                 return
-            quiet = time.time()
+            quiet, first = time.time(), True
             while True:
                 events = await bg(feed.poll)
                 for ev in events:
                     yield sse(ev)
+                if first:   # what came before this line is history, not news
+                    first = False
+                    yield sse({"type": "caught_up"})
                 if any(ev["type"] == "end" for ev in events) or await request.is_disconnected():
                     return
                 if events:
@@ -297,6 +320,12 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
             sent_r = {r["run_id"]: json.dumps(r, sort_keys=True, default=str) for r in live}
             tails: dict[str, Tail] = {}
             quiet = time.time()
+
+            def report_states():
+                return {d.name: (st.get("state"), st.get("note")) for d in (reports.dir.iterdir() if reports.dir.is_dir() else [])
+                        if (st := reports.status(d.name)).get("state") not in (None, "none")}
+
+            sent_p = await bg(report_states)
             while not await request.is_disconnected():
                 await asyncio.sleep(1.0)
                 cs, live = await bg(snapshot)
@@ -306,6 +335,10 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
                     if sent_c.get(c["id"]) != j:
                         sent_c[c["id"]] = j
                         out.append({"type": "campaign", **c})
+                for key, (state, note) in (await bg(report_states)).items():
+                    if sent_p.get(key) != (state, note):
+                        sent_p[key] = (state, note)
+                        out.append({"type": "report", "key": key, "state": state, "note": note})
                 now_live = {r["run_id"]: r for r in live}
                 for rid in [rid for rid in sent_r if rid not in now_live]:   # finished since the last look
                     del sent_r[rid]
@@ -436,7 +469,8 @@ def serve(host: str = "127.0.0.1", port: int = 7480, runs_dir: Path | None = Non
     print(f"  tailnet: `tailscale serve --bg {port}` publishes it to your tailnet over HTTPS; your Tailscale login signs you in")
     if os.environ.get("HC_REDACT"):
         print("  masking HC_REDACT strings everywhere")
-    uvicorn.run(app, host=host, port=port, log_level="warning", access_log=False)
+    uvicorn.run(app, host=host, port=port, log_level="warning", access_log=False,
+                timeout_graceful_shutdown=3)  # open event streams never end by themselves; do not wait for them
 
 
 def default_runs_dir() -> Path:

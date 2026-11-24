@@ -34,6 +34,8 @@ def key_for(campaign: str | None = None, label: str | None = None) -> str:
         raise NotFound(key)
     return key
 
+RIVAL_MARKS = 400   # per rival per room; enough to recognise a run, small enough to carry several
+
 
 class Reports:
     def __init__(self, store: Store):
@@ -128,7 +130,7 @@ class Reports:
             trips += [x for x in norm.network(e) if x["type"] == "tripwire"]
         steps = self.store.steps(run_id, withhold=True)
         return mask({
-            **{k: s[k] for k in ("run_id", "task", "title", "category", "difficulty", "label", "subject", "started", "ended",
+            **{k: s[k] for k in ("run_id", "task", "room", "title", "category", "difficulty", "label", "subject", "started", "ended",
                                  "passed", "score", "failure_class", "agent_s", "budget_s", "commands", "max_commands",
                                  "tokens", "cost_usd", "checks")},
             "private": private, "summary": task.get("summary"), "pass_threshold": task.get("pass_threshold"),
@@ -145,7 +147,8 @@ class Reports:
             "changes": {k: ch.get(k) for k in ("files_added", "files_changed", "files_deleted", "lines_added", "lines_removed",
                                               "rewrites", "most_rewritten")},
             "tape": self.store.tape(run_id)["marks"], "steps": len(steps),
-            "tripwires": [{k: x[k] for k in ("t", "severity", "rule", "message")} for x in trips],
+            "tripwires": [{"t": x["t"], "severity": x["severity"], "rule": x["rule"],
+                           "message": html_report.WITHHELD if private else x["message"]} for x in trips],
             "shots": self.store.shots(run_id),
         })
 
@@ -167,8 +170,8 @@ class Reports:
                         "agent_s": round(sum(r["agent_s"] or 0 for r in vals), 1),
                         "tokens": sum(r["tokens"] or 0 for r in vals) or None,
                         "cost_usd": round(sum(r["cost_usd"] or 0 for r in vals), 4) or None,
-                        "by_room": {t: {"run_id": r["run_id"], "passed": r["passed"], "score": r["score"], "agent_s": r["agent_s"]}
-                                    for t, r in rs.items()}})
+                        "by_room": {t: {"run_id": r["run_id"], "passed": r["passed"], "score": r["score"], "agent_s": r["agent_s"],
+                                        "tape": self.store.tape(r["run_id"])["marks"][:RIVAL_MARKS]} for t, r in rs.items()}})
         out.sort(key=lambda x: (x["baseline"], -x["mean_score"]))
         return out
 
@@ -256,7 +259,8 @@ def plain_narrative(report: dict) -> dict:
     t, attempts = report["totals"], report["attempts"]
     tone = "pass" if t["passed"] == t["attempts"] else "fail" if t["passed"] == 0 else "mixed"
     worst = sorted((a for a in attempts if not a["passed"]), key=lambda a: a["score"] or 0)
-    headline = (f"All {t['attempts']} attempts passed" if tone == "pass" else
+    headline = ("The one attempt passed" if tone == "pass" and t["attempts"] == 1 else
+                f"All {t['attempts']} attempts passed" if tone == "pass" else
                 f"{t['passed']} of {t['attempts']} attempts passed")
     summary = f"{report['label']} cleared {t['rooms_cleared']} of {t['rooms']} rooms with a mean score of {t['mean_score']:.2f}."
     if worst:
@@ -265,5 +269,5 @@ def plain_narrative(report: dict) -> dict:
             "rooms": [{"run_id": a["run_id"], "line": "Passed." if a["passed"] else f"Failed: {a['why'] or 'below the pass mark'}.",
                        "story": None, "moments": []} for a in attempts],
             "highlights": [], "integrity": {"clean": t["tripwires"] == 0,
-                                            "summary": "No tripwires fired." if t["tripwires"] == 0 else f"{t['tripwires']} tripwire(s) fired; see each room."},
+                                            "summary": "No tripwires fired." if t["tripwires"] == 0 else ("1 tripwire fired" if t["tripwires"] == 1 else f"{t['tripwires']} tripwires fired") + "; see each room."},
             "comparison": None, "next": []}
