@@ -1,5 +1,6 @@
 id: sys-dashboard
 version: 1
+room: 11
 title: Live system resources dashboard
 summary: Build a feature-rich, live system dashboard from an empty folder, serve it on :8080, and report the machine's real numbers.
 category: build

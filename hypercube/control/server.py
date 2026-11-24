@@ -248,8 +248,21 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
         return StreamingResponse(gen, media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
+    @app.get("/api/tapes")
+    async def tapes(ids: str = ""):
+        """Several tapes in one call: `?ids=a,b,c` (up to 80)."""
+        def read():
+            out = {}
+            for rid in [x for x in ids.split(",") if x][:80]:
+                try:
+                    out[rid] = store.tape(rid)
+                except NotFound:
+                    pass
+            return out
+        return await bg(read)
+
     @app.get("/api/runs/{run_id}/live")
-    async def run_live(request: Request, run_id: str, replay: bool = False, speed: float = 8):
+    async def run_live(request: Request, run_id: str, replay: bool = False, speed: float = 8, start: float = 0):
         store.summary(run_id)  # 404 before the stream starts
         speed = min(64.0, max(0.25, speed))
 
@@ -260,20 +273,29 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
             if playing_back:
                 events = await bg(feed.poll)
                 clock = next((e["ts"] for e in events if e.get("ts")), None)
+                caught_up = False
                 for ev in events:
                     ts = ev.get("ts")
-                    if ts and clock and ts > clock:
+                    if not caught_up and (ev.get("t") or 0) >= start and (ev.get("t") is not None or not start):
+                        caught_up, clock = True, ts or clock   # everything before `start` arrives at once, unpaced
+                        yield sse({"type": "caught_up", "t": start})
+                    if caught_up and ts and clock and ts > clock:
                         await asyncio.sleep(min((ts - clock) / speed, 2.5))  # long thinks are capped, not skipped silently
                         clock = ts
                     if await request.is_disconnected():
                         return
                     yield sse(ev)
+                if not caught_up:
+                    yield sse({"type": "caught_up", "t": start})
                 return
-            quiet = time.time()
+            quiet, first = time.time(), True
             while True:
                 events = await bg(feed.poll)
                 for ev in events:
                     yield sse(ev)
+                if first:   # what came before this line is history, not news
+                    first = False
+                    yield sse({"type": "caught_up"})
                 if any(ev["type"] == "end" for ev in events) or await request.is_disconnected():
                     return
                 if events:

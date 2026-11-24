@@ -1,5 +1,6 @@
 id: nginx-proxy
 version: 1
+room: 9
 title: nginx reverse proxy
 summary: Put nginx in front of two running services with correct routing, headers, WebSocket, limits and gzip.
 category: ops

@@ -133,8 +133,10 @@ class Store:
             "checks": {"total": len(checks), "passed": sum(1 for c in checks if c.get("passed") and not c.get("skipped")),
                        "failed": sum(1 for c in checks if not c.get("passed") and not c.get("skipped")),
                        "skipped": sum(1 for c in checks if c.get("skipped"))},
+            "traps": {c["id"]: "shrouded" if c.get("skipped") else "disarmed" if c.get("passed") else "sprung" for c in checks},
             "shots": (d / "shots").is_dir(),
         }
+        s["room"] = self.room(s["task"])
         if s["category"] is None and s["task"]:
             t = self._task_or_none(s["task"])
             if t:
@@ -273,8 +275,17 @@ class Store:
                 tasks.append(taskmod.load(self.tasks_dir / name))
             except taskmod.TaskError:
                 continue  # a broken task must not take the interface down; `hypercube list` reports it
+        taken = {t.spec.get("room") for t in tasks}
+        spare = (n for n in range(1, len(tasks) * 2 + 2) if n not in taken)
+        self._rooms = {t.id: t.spec.get("room") or next(spare) for t in tasks}   # unnumbered rooms take the gaps, in id order
+        tasks.sort(key=lambda t: self._rooms[t.id])
         self._tasks = (sig, tasks)
         return tasks
+
+    def room(self, task_id: str | None) -> int | None:
+        """The room's number: `room:` in its task.yaml, or the first free number."""
+        self._load_tasks()
+        return self._rooms.get(task_id)
 
     def _task_or_none(self, task_id: str):
         return next((t for t in self._load_tasks() if t.id == task_id), None)
@@ -288,7 +299,7 @@ class Store:
             by.setdefault(r["subject"], []).append(r)
         occupied = [r for r in runs if r["task"] == t.id and r["live"]]
         return {
-            "id": t.id, "title": t.spec["title"], "summary": t.spec.get("summary"), "category": t.spec["category"],
+            "id": t.id, "room": self.room(t.id), "title": t.spec["title"], "summary": t.spec.get("summary"), "category": t.spec["category"],
             "difficulty": t.spec["difficulty"], "tags": t.spec.get("tags") or [], "status": t.status, "version": t.version,
             "limits": t.limits, "resources": t.resources, "network": t.network,
             "pass_threshold": t.grading["pass_threshold"], "restart": bool(t.grading["restart"]),
@@ -302,6 +313,9 @@ class Store:
                 "best": best and {"run_id": best["run_id"], "label": best["subject"], "score": best["score"],
                                   "passed": best["passed"], "agent_s": best["agent_s"]},
                 "last": real[0] if real else None,
+                "check_stats": {c["id"]: {"attempts": sum(1 for r in real if r["traps"].get(c["id"]) in ("disarmed", "sprung")),
+                                          "passed": sum(1 for r in real if r["traps"].get(c["id"]) == "disarmed")}
+                                for c in t.grading["checks"]},
                 "by_subject": [{"subject": k, "attempts": len(v), "passes": sum(1 for r in v if r["passed"]),
                                 "best_score": max(r["score"] or 0 for r in v), "last_run": v[0]["run_id"],
                                 "last_passed": v[0]["passed"], "last_score": v[0]["score"]} for k, v in by.items()],

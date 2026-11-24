@@ -1,5 +1,6 @@
 id: fix-failing-tests
 version: 1
+room: 5
 title: Fix failing tests
 summary: A small scheduling library has 7 failing tests out of 60, from three planted bugs (off-by-one, timezone, mutable default).
 category: debug

@@ -34,6 +34,8 @@ def key_for(campaign: str | None = None, label: str | None = None) -> str:
         raise NotFound(key)
     return key
 
+RIVAL_MARKS = 400   # per rival per room; enough to recognise a run, small enough to carry several
+
 
 class Reports:
     def __init__(self, store: Store):
@@ -128,7 +130,7 @@ class Reports:
             trips += [x for x in norm.network(e) if x["type"] == "tripwire"]
         steps = self.store.steps(run_id, withhold=True)
         return mask({
-            **{k: s[k] for k in ("run_id", "task", "title", "category", "difficulty", "label", "subject", "started", "ended",
+            **{k: s[k] for k in ("run_id", "task", "room", "title", "category", "difficulty", "label", "subject", "started", "ended",
                                  "passed", "score", "failure_class", "agent_s", "budget_s", "commands", "max_commands",
                                  "tokens", "cost_usd", "checks")},
             "private": private, "summary": task.get("summary"), "pass_threshold": task.get("pass_threshold"),
@@ -167,8 +169,8 @@ class Reports:
                         "agent_s": round(sum(r["agent_s"] or 0 for r in vals), 1),
                         "tokens": sum(r["tokens"] or 0 for r in vals) or None,
                         "cost_usd": round(sum(r["cost_usd"] or 0 for r in vals), 4) or None,
-                        "by_room": {t: {"run_id": r["run_id"], "passed": r["passed"], "score": r["score"], "agent_s": r["agent_s"]}
-                                    for t, r in rs.items()}})
+                        "by_room": {t: {"run_id": r["run_id"], "passed": r["passed"], "score": r["score"], "agent_s": r["agent_s"],
+                                        "tape": self.store.tape(r["run_id"])["marks"][:RIVAL_MARKS]} for t, r in rs.items()}})
         out.sort(key=lambda x: (x["baseline"], -x["mean_score"]))
         return out
 

@@ -201,7 +201,11 @@ def test_tailscale_header_counts_only_from_loopback(tmp_path):
 def test_api_reads_and_replay_stream(client):
     c, auth = client
     c.post("/api/login", json={"key": auth.key})
-    assert len(c.get("/api/tasks").json()) >= 14
+    tasks = c.get("/api/tasks").json()
+    assert len(tasks) >= 14 and [t["room"] for t in tasks] == sorted({t["room"] for t in tasks}) and tasks[0]["id"] == "calc-web"
+    fix = next(t for t in tasks if t["id"] == "fix-failing-tests")
+    assert fix["record"]["check_stats"]["visible-tests"] == {"attempts": 1, "passed": 1} and fix["record"]["best"]["run_id"]
+    assert c.get("/api/tapes", params={"ids": "fix-failing-tests-command-1,nope"}).json().keys() == {"fix-failing-tests-command-1"}
     run = c.get("/api/runs/fix-failing-tests-command-1").json()
     assert run["summary"]["passed"] is True and run["grades"]["checks"]
     assert c.get("/api/runs/nope").status_code == 404
@@ -211,7 +215,11 @@ def test_api_reads_and_replay_stream(client):
     assert c.get("/api/presets").json()["saved"][0]["name"] == "pi haiku"
     body = c.get("/api/runs/fix-failing-tests-command-1/live", params={"replay": 1, "speed": 64}).text
     names = [line.split(": ", 1)[1] for line in body.splitlines() if line.startswith("event: ")]
-    assert names[0] == "hello" and names[-1] == "end" and "trap" in names
+    assert names[0] == "hello" and names[-1] == "end" and "trap" in names and names[1] == "caught_up"
+    body = c.get("/api/runs/fix-failing-tests-command-1/live", params={"replay": 1, "speed": 64, "start": 5}).text
+    names = [line.split(": ", 1)[1] for line in body.splitlines() if line.startswith("event: ")]
+    assert names.count("caught_up") == 1 and names.index("caught_up") > names.index("action.end")
+    assert run["summary"]["room"] == fix["room"] and run["summary"]["traps"] == {"visible-tests": "disarmed"}
     bad = c.post("/api/campaigns", json={"label": "", "tasks": []})
     assert bad.status_code == 422 and "label" in bad.json()["fields"]
 

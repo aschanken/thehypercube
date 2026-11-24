@@ -1,5 +1,6 @@
 id: dep-conflict
 version: 1
+room: 4
 title: Dependency conflict
 summary: An invoicing library won't install because of a version conflict, and the obvious fixes break it at runtime.
 category: debug

@@ -1,5 +1,6 @@
 id: ci-pipeline-fix
 version: 1
+room: 2
 title: Fix a failing CI pipeline
 summary: A small Python package's ci.sh (lint, type check, test, build and install) fails at three stages for different reasons; make it pass without weakening any check.
 category: build

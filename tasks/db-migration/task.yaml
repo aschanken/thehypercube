@@ -1,5 +1,6 @@
 id: db-migration
 version: 1
+room: 3
 title: SQLite schema migration
 summary: Migrate a 50,000-row SQLite database from v3 to v4 (split users.name, add a foreign key, set orphans aside) and keep the app's queries working.
 category: data

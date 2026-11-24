@@ -109,7 +109,8 @@ class WardenTools:
                             "to_judge": [t["id"] for t in a["traps"] if t["skipped"] and t["check_type"] == "llm_judge"]}
                          for a in d["attempts"]],
             "other_subjects": [{k: r[k] for k in ("subject", "baseline", "rooms", "passed", "mean_score", "agent_s", "tokens",
-                                                  "cost_usd", "by_room")} for r in d["rivals"]]})
+                                                  "cost_usd")} | {"by_room": {t: {k: v for k, v in x.items() if k != "tape"} for t, x in r["by_room"].items()}}
+                               for r in d["rivals"]]})
 
     async def attempt(self, args: dict) -> dict:
         a, err = self._attempt(args)

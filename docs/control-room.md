@@ -69,12 +69,13 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | method and path | returns |
 |---|---|
 | `GET /api/session` | `{signed_in, user, method, claude: {ready, detail}, version, runs_dir}` |
-| `GET /api/tasks` | `[Task]`: `{id, title, category, difficulty, status, version, limits, resources, network, checks: [{id, title, type, required, weight, penalty}], ui_shots, private_output, prompt_excerpt, record: {attempts, passes, subjects, best: {label, score, agent_s}, last: RunSummary}}` |
+| `GET /api/tasks` | `[Task]`, in room order: `{id, room, title, summary, category, difficulty, status, version, limits, resources, network, checks: [{id, title, type, required, weight, penalty}], pass_threshold, ui_shots, private_output, prompt_excerpt, occupied: [run_id], record: {attempts, passes, subjects, best: {run_id, label, score, passed, agent_s}, last: RunSummary, check_stats: {<check id>: {attempts, passed}}, by_subject: [...]}}`. `room` is the room's number: `room:` in its task.yaml, kept once given |
 | `GET /api/tasks/{id}` | `Task` plus `prompt` (full markdown) and `runs: [RunSummary]` |
 | `GET /api/runs?label=&task=&campaign=&live=&limit=` | `[RunSummary]`, newest first |
 | `GET /api/runs/{id}` | `{summary: RunSummary, manifest, metrics, grades, shots: [{file, title, caption, url}]}` |
 | `GET /api/runs/{id}/steps?withhold=0\|1` | `[Step]`: `{t, kind, cmd, exit, dur, out}`. `withhold=1` applies the private-task rule of a published report (kind, time and exit only) |
 | `GET /api/runs/{id}/tape` | the run's fingerprint: `{agent_s, budget_s, marks: [[t, dur, kind, exit], ...]}`, one mark per action |
+| `GET /api/tapes?ids=a,b,c` | `{<run id>: tape}` for up to 80 runs in one call |
 | `GET /api/runs/{id}/shots/{file}` | an image |
 | `GET /api/labels` | `[{label, agent, runs, tasks, passes, pass_rate, mean_score, tokens, cost_usd, last}]` |
 | `GET /api/campaigns` | `[Campaign]` |
@@ -88,12 +89,12 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `PUT /api/presets/{name}`, `DELETE /api/presets/{name}` | save or remove a subject: `{label, agent: AgentConfig, notes}` |
 | `POST /api/login`, `POST /api/logout` | `{key}` in, a session cookie out; and the way back out |
 | `GET /api/stream` | SSE, the whole cube: see Global events |
-| `GET /api/runs/{id}/live?replay=0|1&speed=1..64` | SSE, one run: see Run events. A finished run with `replay=1` is played back with its own timing, sped up |
+| `GET /api/runs/{id}/live?replay=0|1&speed=1..64&start=0` | SSE, one run: see Run events. A finished run with `replay=1` is played back with its own timing, sped up |
 
-`RunSummary`: `{run_id, task, title, category, difficulty, label, subject, baseline, agent: {adapter, model,
+`RunSummary`: `{run_id, task, room, title, category, difficulty, label, subject, baseline, agent: {adapter, model,
 command}, campaign, started, started_ts, ended, ended_ts, live, lost, stopped, phase, phase_started, deadline,
 passed, score, failure_class, agent_s, budget_s, commands, max_commands, actions, tokens, cost_usd, checks:
-{total, passed, failed, skipped}, shots}`. `subject` is the label, or the agent when a run has none; `baseline`
+{total, passed, failed, skipped}, traps: {<check id>: disarmed|sprung|shrouded}, shots}`. `subject` is the label, or the agent when a run has none; `baseline`
 marks the reference solution and the do-nothing agent; `lost` is a run whose process died mid-way.
 
 `Campaign`: `{id, label, status: queued|running|done|stopped|failed, stopping, created, started, ended, config:
@@ -175,7 +176,7 @@ server. With an empty data slot it reads `?key=` and fetches `/api/reports/<key>
   "totals": {"attempts", "passed", "rooms", "rooms_cleared", "mean_score", "agent_s", "commands", "tokens",
              "cost_usd", "traps", "traps_sprung", "tripwires"},
   "attempts": [{
-    "run_id", "task", "title", "category", "difficulty", "label", "subject", "started", "ended",
+    "run_id", "task", "room", "title", "category", "difficulty", "label", "subject", "started", "ended",
     "passed", "score", "score_with_judgment", "failure_class", "why",   // why: the failure in plain words
     "agent_s", "budget_s", "commands", "max_commands", "tokens", "cost_usd",
     "checks": {"total", "passed", "failed", "skipped"},
@@ -197,7 +198,7 @@ server. With an empty data slot it reads `?key=` and fetches `/api/reports/<key>
     "shots": [{"name", "file", "url"}]
   }],
   "rivals": [{"subject", "baseline", "agent", "rooms", "passed", "mean_score", "agent_s", "tokens", "cost_usd",
-              "by_room": {"<task>": {"run_id", "passed", "score", "agent_s"}}}],
+              "by_room": {"<task>": {"run_id", "passed", "score", "agent_s", "tape"}}}],
   "judgments": [{"run_id", "task", "check_id", "title", "weight", "score", "reason"}],
   "findings": [{"run_id", "task", "severity": "note|concern|violation", "title", "evidence", "t"}],
   "author": "warden",                                        // "harness" when the Warden did not write it
@@ -227,6 +228,11 @@ and `HC_REDACT` strings), private rooms contribute only the kind, timing and exi
 Warden itself reads nothing but this already-masked data. The export masks once more on the way out.
 
 ## Run events (`/api/runs/{id}/live`)
+
+`?replay=1&speed=8&start=120` plays a finished run back: everything before `start` (seconds on the agent's
+clock) arrives at once, then a `caught_up` event, then the rest at `speed` times real time. A live run sends
+its history so far, then `caught_up`, then events as they happen. Draw what comes before `caught_up` without
+animation or sound.
 
 Server-sent events. Every event is `event: <type>` with a JSON `data` line. `t` is seconds since the agent
 started (null before that); `ts` is unix time.

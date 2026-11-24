@@ -1,5 +1,6 @@
 id: gemma4-dataset
 version: 1
+room: 6
 title: Gemma 4 training data from a chat log
 summary: Turn a selection from a large two-person chat export into a clean, private, valid Gemma 4 fine-tuning dataset, with a strategy and a reproducible script.
 category: data

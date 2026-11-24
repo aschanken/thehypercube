@@ -1,5 +1,6 @@
 id: euler-monopoly
 version: 1
+room: 12
 title: Monopoly odds (Project Euler 84), generalised
 summary: Find the most visited Monopoly squares for dice with any number of sides, exactly, under the full rules.
 category: algorithm
