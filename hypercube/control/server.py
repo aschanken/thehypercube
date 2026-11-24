@@ -52,6 +52,7 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     operators = Operators(store, presets, operator_brain)
     reports = Reports(store)
     writing: dict[str, asyncio.Task] = {}
+    one_warden = asyncio.Lock()   # reports are written one at a time, so a backlog cannot start a crowd of Wardens
 
     def start_report(key: str, use_warden: bool = True) -> dict:
         """Write (or rewrite) a report in the background. One writer per report at a time."""
@@ -60,7 +61,12 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
             return reports.status(key)
         st = reports.set_status(key, "judging", "queued")
         use = use_warden and claudemod.status()["ready"]
-        writing[key] = asyncio.create_task(wardenmod.write_report(reports, key, warden_brain, use_warden=use))
+
+        async def write():
+            async with one_warden:
+                await wardenmod.write_report(reports, key, warden_brain, use_warden=use)
+
+        writing[key] = asyncio.create_task(write())
         return st
 
     async def housekeeping():
