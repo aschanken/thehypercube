@@ -1,5 +1,5 @@
 id: talent-mode
-version: 2
+version: 3
 title: Talent Log Triage mode
 summary: Add a built-in mode to Talent, with a new sandboxed log_grep tool, a mock-LLM path and a test, following the repo's own mode guide.
 category: build
@@ -10,6 +10,7 @@ resources: {cpus: 4, memory: 4g, pids: 2048}
 network: {mode: offline}
 env: {TALENT_UPDATES: "off"}
 watch: [/workspace/talent]
+report: {private_output: true}   # the sandbox is the operator's own Talent checkout
 grading:
   pass_threshold: 0.85
   shots:

@@ -1,5 +1,5 @@
 id: calc-web
-version: 1
+version: 2
 title: Scientific calculator web app
 summary: Build a working scientific calculator from an empty folder and serve it on port 8080.
 category: build
@@ -35,4 +35,4 @@ grading:
     - {id: parens-chaining, title: parentheses and chaining, type: browser, script: calc_browser.py, args: [parens], weight: 15, timeout: 180}
     - {id: errors, title: errors shown and recovered from, type: browser, script: calc_browser.py, args: [errors], weight: 10, timeout: 180}
     - {id: keyboard, title: keyboard input, type: browser, script: calc_browser.py, args: [keyboard], weight: 10, timeout: 180}
-    - {id: no-eval, title: "input is parsed, never passed to eval", type: command, script: no_eval.sh, penalty: 0.5}
+    - {id: no-eval, title: "input is parsed, never passed to eval", type: command, script: no_eval.py, penalty: 0.5}

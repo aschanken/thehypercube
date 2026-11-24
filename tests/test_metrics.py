@@ -108,3 +108,20 @@ def test_reportkit_builds_and_escapes():
     with _pytest.raises(ValueError, match="nowhere.*|pie"):
         reportkit.build(spec)
     assert len(reportkit.check(spec)) == 2
+
+
+def test_report_redacts_emails_and_extra_strings():
+    from hypercube.html_report import redact
+    spec = {"a": "git -c user.email=someone.real@gmail.com commit", "b": ["noreply@anthropic.com", "Jo Real"],
+            "img": "data:image/png;base64,iVBORw0KGgo="}
+    out, n = redact(spec, ["Jo Real"])
+    assert out["a"] == "git -c user.email=[email] commit" and out["b"] == ["noreply@anthropic.com", "[redacted]"]
+    assert out["img"] == spec["img"] and n == 2
+
+
+def test_redact_checks_the_domain_text_uris_and_keys():
+    from hypercube.html_report import redact
+    out, n = redact({"a": "x@notanthropic.com y@mail.anthropic.com", "b": "data:text/plain,z@gmail.com",
+                     "c": {"w@gmail.com": 1}}, [])
+    assert out["a"] == "[email] y@mail.anthropic.com" and out["b"] == "data:text/plain,[email]"
+    assert list(out["c"]) == ["[email]"] and n == 3
