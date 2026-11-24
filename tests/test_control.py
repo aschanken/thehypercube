@@ -17,6 +17,12 @@ from hypercube.control.live import Normalizer, RunFeed  # noqa: E402
 from hypercube.control.server import create_app  # noqa: E402
 from hypercube.control.store import Store, tape_marks  # noqa: E402
 
+@pytest.fixture(autouse=True)
+def fresh_claude_status():
+    from hypercube.control import claude
+    claude._last.update(ok=None, detail="", at=None)
+
+
 TASKS = ["calc-web", "nginx-proxy", "fix-failing-tests"]
 T0 = 1_800_000_000.0
 
@@ -402,6 +408,10 @@ def test_report_survives_a_warden_that_cannot_run(tmp_path):
     rep = asyncio.run(warden.write_report(reports, cid, Broken))
     assert rep["author"] == "harness" and rep["narrative"]["verdict"]["headline"]
     assert "signed in" in rep["warden"]["problem"] and reports.status(cid)["state"] == "failed"
+    from hypercube.control import claude
+    assert claude.status()["ready"] is False and "signed in" in claude.status()["detail"]
+    claude.note(True)
+    assert claude.status() == {"ready": True, "sdk": True, "login": "working", "detail": "Claude answered"}
     plain = asyncio.run(warden.write_report(reports, "s-pi-test", Broken, use_warden=False))
     assert plain["kind"] == "subject" and plain["totals"]["attempts"] == 2 and reports.status("s-pi-test")["state"] == "done"
 

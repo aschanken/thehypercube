@@ -14,6 +14,7 @@ import time
 from typing import Any, AsyncIterator, Callable
 
 from . import campaigns as camp
+from . import claude
 from .agents import Translator, build_options, explain, tool_error, tool_result
 from .forecast import forecast
 from .presets import Presets
@@ -247,6 +248,8 @@ class OperatorSession:
                         await brain.query(text)
                         async for msg in brain.receive_response():
                             for ev in translate(msg):
+                                if ev["type"] == "done":
+                                    claude.note(not claude.signed_out(ev.get("message")), ev.get("message") or "")
                                 out.put_nowait(ev)
                     except Exception as e:  # one failed turn must not end the conversation's stream silently
                         out.put_nowait({"type": "error", "message": explain(f"{type(e).__name__}: {e}")})
@@ -260,6 +263,8 @@ class OperatorSession:
                 out.put_nowait({"type": "error", "message": explain(f"{type(e).__name__}: {e}")})
                 out.put_nowait({"type": "done", "is_error": True})
             self._failed = explain(f"{type(e).__name__}: {e}")
+            if claude.signed_out(self._failed):
+                claude.note(False, self._failed)
 
     async def say(self, text: str, form: dict | None) -> AsyncIterator[dict]:
         if self.busy:

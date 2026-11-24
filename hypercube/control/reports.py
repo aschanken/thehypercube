@@ -256,7 +256,8 @@ def plain_narrative(report: dict) -> dict:
     t, attempts = report["totals"], report["attempts"]
     tone = "pass" if t["passed"] == t["attempts"] else "fail" if t["passed"] == 0 else "mixed"
     worst = sorted((a for a in attempts if not a["passed"]), key=lambda a: a["score"] or 0)
-    headline = (f"All {t['attempts']} attempts passed" if tone == "pass" else
+    headline = ("The one attempt passed" if tone == "pass" and t["attempts"] == 1 else
+                f"All {t['attempts']} attempts passed" if tone == "pass" else
                 f"{t['passed']} of {t['attempts']} attempts passed")
     summary = f"{report['label']} cleared {t['rooms_cleared']} of {t['rooms']} rooms with a mean score of {t['mean_score']:.2f}."
     if worst:

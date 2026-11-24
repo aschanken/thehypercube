@@ -12,6 +12,7 @@ import json
 import time
 from typing import Any, Callable
 
+from . import claude
 from .agents import Translator, build_options, explain, tool_error, tool_result
 from .reports import Reports, adjusted_score
 from .store import mask
@@ -277,6 +278,8 @@ async def write_report(reports: Reports, key: str, brain: Callable[[WardenTools]
         a["score_with_judgment"] = adjusted_score(a, tools.judgments)
     if tools.narrative is not None:
         data["narrative"], data["author"] = tools.narrative, "warden"
+    if tools.narrative is not None or claude.signed_out(problem):
+        claude.note(tools.narrative is not None, problem or "")
     data["warden"] = {"seconds": round(time.time() - started, 1), "cost_usd": cost, "problem": problem}
     data = mask(data)
     reports.save(key, data)
