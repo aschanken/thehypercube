@@ -60,3 +60,21 @@ def test_compute_on_a_minimal_run(tmp_path):
     assert m["actions"]["longest_repeat_run"] == 6 and m["outcome"]["failure_class"] == "loop"
     assert m["outcome"]["flaky_checks"] == {"suite": ["a"]}
     assert m["time"]["first_action_s"] == 1.0 and (tmp_path / "metrics.json").exists()
+
+
+def test_test_outcome_uses_the_runner_summary():
+    from hypercube.metrics import test_passed
+    assert test_passed("....\n13 passed in 0.4s", 1)                       # summary beats a stray exit code
+    assert not test_passed("3 failed, 57 passed in 0.1s", 0)                # a pipe hid the failure
+    assert test_passed("# tests 13\n# pass 13\n# fail 0\n", 0)              # node --test TAP
+    assert not test_passed("not ok 2 - x\n# fail 1\n", 0)
+    assert test_passed("Tests:       4 passed, 4 total", 0)
+    assert test_passed("", 0) and not test_passed("", 1)                     # no summary: the exit code
+
+
+def test_edits_inside_mixed_commands():
+    from hypercube.metrics import has_edit
+    assert has_edit("sed -i 's/a/b/' f.py && python3 -m pytest -q")
+    assert has_edit("cd x && cat > a.py <<'EOF'")
+    assert not has_edit("cd x && python3 -m pytest -q 2>&1 | tail -3")
+    assert not has_edit("grep -n foo bar.py")

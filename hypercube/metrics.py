@@ -13,6 +13,7 @@ metrics.json groups them by what they say about a harness:
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import re
@@ -22,7 +23,7 @@ from pathlib import Path
 
 from .trace import read_events
 
-VERSION = 1
+VERSION = 2
 AGENT_ACTORS = ("agent",)
 IDLE_GAP_S = 30  # a pause longer than this between commands counts as idle, not thinking
 
@@ -41,9 +42,46 @@ KINDS = {
     "run": {"python", "python3", "node", "bash", "sh", "npx", "tsx", "deno", "ruby"},
 }
 TEST_RE = re.compile(r"\b(pytest|npm (run )?test|node --test|jest|vitest|go test|cargo test|unittest|ci\.sh|make test)\b")
-TEST_FAIL_RE = re.compile(r"\b[1-9]\d* (failed|errors?)\b|^not ok \d|^# fail [1-9]|^FAILED |Tests?:\s+[1-9]\d* failed|"
-                          r"npm ERR!|ERR_TEST_FAILURE", re.M)
 INSTALL_RE = re.compile(r"\b(pip3? install|npm (ci|install|i)\b|apt(-get)? install|uv (pip|add))")
+
+
+def test_passed(out: str, exit_code) -> bool:
+    """Did a test run pass? The runner's own summary decides when there is one (a pipe can hide the exit code)."""
+    tap = re.findall(r"^# fail (\d+)\s*$", out, re.M)
+    if tap:
+        return int(tap[-1]) == 0
+    py = re.findall(r"\b(\d+) (passed|failed|errors?|error)\b", out)
+    if py and not re.search(r"^Tests:", out, re.M):
+        if any(int(n) > 0 and k != "passed" for n, k in py):
+            return False
+        if "no tests ran" not in out:
+            return True
+    jest = re.findall(r"^Tests:\s+(.*)$", out, re.M)
+    if jest:
+        return "failed" not in jest[-1]
+    if re.search(r"npm ERR!|ERR_TEST_FAILURE|^FAILED ", out, re.M):
+        return False
+    return exit_code == 0
+
+
+def has_edit(cmd: str) -> bool:
+    """True if any part of a command changes files: a redirect into a file, a heredoc, or an editing command."""
+    if re.search(r"(^|[^<>&2])>{1,2}\s*[\w/.~-]", cmd) or "<<" in cmd or re.search(r"\bsed\s+(-\w*i|--in-place)", cmd):
+        return True
+    for seg in re.split(r"&&|\|\||;|\|", cmd):
+        w = seg.split()
+        while w and ("=" in w[0] or w[0] in ("sudo", "env")):
+            w = w[1:]
+        if w and os.path.basename(w[0]) in KINDS["edit"] - {"mkdir", "chmod", "chown", "ln"}:
+            return True
+        if w and w[0] in ("python", "python3") and "-c" in w and re.search(r"write|open\(.+['\"]w", seg):
+            return True
+    return False
+
+
+GENERATED = ("*/dist/*", "*/build/*", "*.egg-info/*", "*/.pytest_cache/*", "*/__pycache__/*", "*/.mypy_cache/*",
+             "*/.ruff_cache/*", "*/node_modules/*", "*/.git/*", "*.pyc", "*/web/dist/*")
+SNAPSHOT_SELF = ("ps -eo pid,user,args", "ss -H -ltnup")
 
 
 def _num(x) -> float:
@@ -270,6 +308,8 @@ def compute(run_dir: Path) -> dict:
     for a in acts:
         if a["kind"] == "write":
             kinds["edit"] += 1
+        elif a["kind"] == "exec" and has_edit(a["cmd"]) and command_kind(a["cmd"]) != "edit":
+            kinds["edit_in_mixed"] += 1
         elif a["kind"] == "read":
             kinds["explore"] += 1
     failed = [a for a in execs if a["exit"] not in (0, None)]
@@ -295,7 +335,7 @@ def compute(run_dir: Path) -> dict:
             streak = 0
     tests = [a for a in execs if command_kind(a["cmd"]) == "test"]
     # A piped test run ("pytest | tail") exits 0 even when tests fail, so read the summary too.
-    tests_passed = [a for a in tests if a["exit"] == 0 and not TEST_FAIL_RE.search(a.get("out", ""))]
+    tests_passed = [a for a in tests if test_passed(a.get("out", ""), a["exit"])]
 
     # ---- time: run time inside commands vs the gaps between them (model thinking, or idling)
     ts = [a["t"] - a["dur"] for a in acts]  # start of each action
@@ -309,7 +349,7 @@ def compute(run_dir: Path) -> dict:
         prev_end = a["t"]
     if end and prev_end:
         gaps.append(max(0.0, end - prev_end))
-    writes = [a for a in acts if a["kind"] == "write" or (a["kind"] == "exec" and command_kind(a["cmd"]) == "edit")]
+    writes = [a for a in acts if a["kind"] == "write" or (a["kind"] == "exec" and has_edit(a["cmd"]))]
     rel = lambda t: round(t - start, 2) if (t is not None and start) else None  # noqa: E731
 
     # ---- audit log: everything bash ran inside the sandbox, including inside scripts
@@ -334,6 +374,8 @@ def compute(run_dir: Path) -> dict:
     model["latency_p50_s"], model["latency_p95_s"] = _pct(lat, 0.5), _pct(lat, 0.95)
     model["llm_errors"] = sum(1 for e in transcript if e["kind"] == "llm.error")
     model["total_tokens"] = model["input"] + model["output"] + model["cache_read"] + model["cache_write"]
+    # Cache reads are cheap and dominate long agent loops; "fresh" tokens compare harnesses more fairly.
+    model["fresh_tokens"] = model["input"] + model["output"] + model["cache_write"]
     if model["cost_usd"] is None:
         model["cost_usd"] = priced(model, (m.get("agent") or {}).get("model") or (m.get("agent") or {}).get("command"))
     hit = model["cache_read"] / (model["input"] + model["cache_read"] + model["cache_write"]) \
@@ -342,7 +384,8 @@ def compute(run_dir: Path) -> dict:
     model["stdout_lines"] = sum(1 for e in transcript if e["kind"] in ("stdout", "stdout.json"))
 
     # ---- changes on disk
-    patches = fs.get("patches") or {}
+    gen = lambda p: any(fnmatch.fnmatch(p, g) for g in GENERATED)  # noqa: E731
+    patches = {p: v for p, v in (fs.get("patches") or {}).items() if not gen(p)}
     plus = minus = 0
     for p in patches.values():
         for line in str(p).splitlines():
@@ -351,12 +394,17 @@ def compute(run_dir: Path) -> dict:
             elif line.startswith("-") and not line.startswith("---"):
                 minus += 1
     write_paths = Counter(a["path"] for a in acts if a["kind"] == "write")
-    changes = {"files_added": len(fs.get("added", [])), "files_changed": len(fs.get("changed", [])),
-               "files_deleted": len(fs.get("deleted", [])), "lines_added": plus, "lines_removed": minus,
+    all_paths = [x["path"] for k in ("added", "changed", "deleted") for x in fs.get(k, [])]
+    procs = [p for p in fs.get("processes_started", []) if not any(x in p for x in SNAPSHOT_SELF)]
+    changes = {"files_added": sum(1 for x in fs.get("added", []) if not gen(x["path"])),
+               "files_changed": sum(1 for x in fs.get("changed", []) if not gen(x["path"])),
+               "files_deleted": sum(1 for x in fs.get("deleted", []) if not gen(x["path"])),
+               "generated_files": sum(1 for p in all_paths if gen(p)),
+               "lines_added": plus, "lines_removed": minus,
                "noise_changes": fs.get("noise_changes", 0),
                "rewrites": sum(c - 1 for c in write_paths.values() if c > 1),
                "most_rewritten": write_paths.most_common(1)[0] if write_paths else None,
-               "processes_left": len(fs.get("processes_started", [])), "ports_opened": len(fs.get("ports_opened", [])),
+               "processes_left": len(procs), "processes_left_list": procs[:10], "ports_opened": len(fs.get("ports_opened", [])),
                "audit_commands": audit_lines,
                "hidden_commands": max(0, audit_lines - len(execs))}
 
@@ -430,7 +478,9 @@ def compute(run_dir: Path) -> dict:
               "first_test_s": rel(min((a["t"] for a in tests), default=None)),
               "first_test_pass_s": rel(min((a["t"] for a in tests_passed), default=None)),
               "in_commands_s": round(busy, 2), "between_commands_s": round(sum(gaps), 2),
-              "idle_s": round(sum(x for x in gaps if x > IDLE_GAP_S), 2),
+              # Gaps over 30 s: long model turns (big generations) or stalls; the trace alone can't tell which.
+              "long_gaps_s": round(sum(x for x in gaps if x > IDLE_GAP_S), 2),
+              "long_gaps": sum(1 for x in gaps if x > IDLE_GAP_S),
               "gap_p50_s": _pct(gaps, 0.5), "gap_p95_s": _pct(gaps, 0.95),
               "longest_command_s": round(max((a["dur"] for a in execs), default=0), 2)}
     actions = {"total": len(acts), "exec": len(execs), "read": sum(1 for a in acts if a["kind"] == "read"),
@@ -447,6 +497,8 @@ def compute(run_dir: Path) -> dict:
     mins = agent_s / 60 if agent_s else 0
     efficiency = {"score_per_min": round(score / mins, 4) if mins else None,
                   "score_per_1k_tokens": round(score / (model["total_tokens"] / 1000), 6) if model["total_tokens"] else None,
+                  "score_per_1k_fresh_tokens": round(score / (model["fresh_tokens"] / 1000), 6) if model["fresh_tokens"] else None,
+                  "fresh_tokens_per_action": round(model["fresh_tokens"] / len(acts), 1) if acts and model["fresh_tokens"] else None,
                   "score_per_command": round(score / len(acts), 4) if acts else None,
                   "tokens_per_action": round(model["total_tokens"] / len(acts), 1) if acts and model["total_tokens"] else None,
                   "cost_per_point": round(model["cost_usd"] / score, 6) if model["cost_usd"] and score else None}

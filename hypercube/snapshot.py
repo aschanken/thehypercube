@@ -16,7 +16,7 @@ from pathlib import Path
 from .sandbox import Sandbox
 
 # Hashed but never stored or diffed: big, generated or noisy.
-NOISE = ["*/node_modules/*", "*/.venv/*", "*/venv/*", "*/__pycache__/*", "*/.pytest_cache/*", "*/.mypy_cache/*", "*/.ruff_cache/*", "*/.git/objects/*",
+NOISE = ["*/node_modules/*", "*/.venv/*", "*/venv/*", "*/__pycache__/*", "*/.pytest_cache/*", "*/.mypy_cache/*", "*/.ruff_cache/*", "*/.git/*",
          "*/.cache/*", "*/.npm/*", "*.pyc", "*/site-packages/*"]
 CONTENT_LIMIT = 1_000_000  # bytes per file kept for diffs
 

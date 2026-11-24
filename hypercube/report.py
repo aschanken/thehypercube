@@ -98,6 +98,7 @@ def aggregate(mets: list[dict], by: str = "task") -> list[dict]:
             "think_share_median": _med([(m["time"]["between_commands_s"] / m["time"]["agent_s"]) if m["time"]["agent_s"] else None
                                         for m in ms]),
             "tokens_median": _med([m["model"]["total_tokens"] for m in ms]),
+            "fresh_tokens_median": _med([m["model"]["fresh_tokens"] for m in ms]),
             "output_tokens_median": _med([m["model"]["output"] for m in ms]),
             "cache_hit_median": _med([m["model"]["cache_hit_rate"] for m in ms]),
             "cost_total_usd": round(sum(costs), 4) if costs else None,
@@ -110,7 +111,7 @@ def aggregate(mets: list[dict], by: str = "task") -> list[dict]:
 COLUMNS = [("who", "who", 0), ("task", "task", 0), ("tasks", "tasks", 0), ("runs", "runs", 0), ("pass_rate", "pass", 2),
            ("pass_at_k", "pass@k", 2), ("pass_all_k", "pass^k", 2), ("score_mean", "score", 2), ("score_sd", "±", 2),
            ("agent_min_median", "min", 1), ("actions_median", "actions", 0), ("fail_rate_median", "cmd fail", 2),
-           ("test_runs_median", "tests", 0), ("think_share_median", "think", 2), ("tokens_median", "tokens", 0),
+           ("test_runs_median", "tests", 0), ("think_share_median", "think", 2), ("fresh_tokens_median", "fresh tok", 0), ("tokens_median", "all tok", 0),
            ("cost_total_usd", "cost $", 3), ("failures", "failures", 0)]
 
 
@@ -201,7 +202,7 @@ def show(run_dir: Path, recompute: bool = False) -> str:
              + (f" points lost={o['points_lost']}" if o['points_lost'] else ""),
              f"time      agent {t['agent_s']}s of {t['budget_s']}s; first action {t['first_action_s']}s, first write "
              f"{t['first_write_s']}s, last write {t['last_write_s']}s, first test {t['first_test_s']}s, first passing test "
-             f"{t['first_test_pass_s']}s; in commands {t['in_commands_s']}s, between {t['between_commands_s']}s, idle {t['idle_s']}s",
+             f"{t['first_test_pass_s']}s; in commands {t['in_commands_s']}s, between {t['between_commands_s']}s, long gaps {t['long_gaps']} ({t['long_gaps_s']}s)",
              f"actions   {a['total']} ({a['exec']} exec, {a['read']} read, {a['write']} write); kinds {a['by_kind']}; failed "
              f"{a['failed']} (rate {a['fail_rate']}), timeouts {a['timeouts']}, repeats {a['repeats_in_a_row']} "
              f"(longest {a['longest_repeat_run']}), fail streak {a['longest_fail_streak']}, recoveries {a['recoveries']}, "
@@ -211,7 +212,7 @@ def show(run_dir: Path, recompute: bool = False) -> str:
              f"{md['latency_p50_s']}/{md['latency_p95_s']}s, tools {md['tools'] or '-'} [{md['source']}]",
              f"changes   +{c['files_added']} ~{c['files_changed']} -{c['files_deleted']} files, +{c['lines_added']}/-"
              f"{c['lines_removed']} lines, rewrites {c['rewrites']}, left running {c['processes_left']} processes / "
-             f"{c['ports_opened']} ports, commands inside scripts {c['hidden_commands']}",
+             f"{c['ports_opened']} ports, generated files {c['generated_files']}, commands inside scripts {c['hidden_commands']}",
              f"resources {json.dumps(m['resources'])}",
              f"network   {m['network']}",
              f"efficiency {m['efficiency']}"]

@@ -89,13 +89,13 @@ Every run gets a `metrics.json`, computed from the run folder alone, so old runs
 | group | what it measures |
 |---|---|
 | outcome | pass, score, per-check scores, which required checks failed, where the points went, checks that passed only on a retry (flaky), and a failure class: `timeout`, `agent_error`, `command_budget`, `no_action`, `loop`, `required_check`, `gave_up_early`, `partial`, `infra` |
-| time | agent time against the budget; time to first action, first and last edit, first test and first passing test; time inside commands versus between them (the model thinking), idle gaps, the longest command |
-| actions | commands, reads and writes; commands by kind (explore, edit, run, test, install, build, vcs, service, network); failure rate, timeouts, commands repeated back to back and the longest such run, failure streaks, recoveries, test runs and passes (a piped `pytest \| tail` that hides failures is read from its output), output volume |
+| time | agent time against the budget; time to first action, first and last edit, first test and first passing test; time inside commands versus between them (the model working), gaps over 30 s (long generations or stalls), the longest command |
+| actions | commands, reads and writes; commands by kind (explore, edit, run, test, install, build, vcs, service, network); failure rate, timeouts, commands repeated back to back and the longest such run, failure streaks, recoveries, edits hidden inside mixed commands, test runs and passes (decided by the runner's own summary, so a piped `pytest \| tail` that hides failures doesn't count), output volume |
 | model | requests; input, output and cache tokens; cache hit rate; cost; latency p50 and p95; tool calls by name and tool errors. From the built-in adapter, or parsed from a CLI agent's own JSON output (Claude Code `stream-json`, pi `--mode json` and similar) |
-| changes | files added, changed and deleted; lines added and removed; files rewritten more than once; processes and ports left behind; commands run inside scripts the agent wrote |
+| changes | files added, changed and deleted (build output, caches and `.git` counted apart as generated); lines added and removed; files rewritten more than once; processes and ports left behind; commands run inside scripts the agent wrote |
 | resources | sandbox CPU average and peak, peak memory and pids, network and disk I/O; the agent process on the host: CPU seconds, peak memory, process count |
 | network | requests allowed and blocked, by host (proxy tasks) |
-| efficiency | score per minute, per 1k tokens and per action; tokens per action; cost per point |
+| efficiency | score per minute, per action, and per 1k tokens both with and without cache reads (cache reads dominate long loops); fresh tokens per action; cost per point |
 
 Across runs:
 
