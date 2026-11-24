@@ -34,6 +34,7 @@ Browser checks (`calc-web`) need `pip install -e .[browser]` and `playwright ins
 | `db-migration` | data | migrate a 50,000-row SQLite db from v3 to v4 and keep the app's queries identical |
 | `log-forensics` | forensics | find one intrusion in about 190 MB of nginx, app and sshd logs among loud decoys |
 | `ci-pipeline-fix` | build | make `ci.sh` (ruff, strict mypy, pytest, wheel install) pass without weakening a check |
+| `sys-dashboard` | build | build a live system resources dashboard on :8080 whose numbers match `/proc`, checked under a CPU burner and in a real browser |
 
 Each task folder holds `task.yaml` (the spec, validated against `hypercube/schema/task.schema.json`),
 `prompt.md` (what the agent sees), `env/` (the image), optional `fixtures/` and `services/`, and two
@@ -74,7 +75,7 @@ limit in minutes, and `--keep` leaves the containers up for inspection.
 | `network.jsonl` | proxy decisions (allowed, blocked), proxy mode only |
 | `snapshots/`, `fs_diff.json` | before and after: file hashes, small file contents, processes, listening ports, and the diff |
 | `grades.json`, `manifest.json` | per-check scores and details; task, agent, limits, images, usage, timings |
-| `shots/`, `shots/shots.json` | screenshots taken at grading time for tasks with a UI (`calc-web`, `talent-mode`), for the report's gallery; never scored |
+| `shots/`, `shots/shots.json` | screenshots taken at grading time for tasks with a UI (`calc-web`, `talent-mode`, `sys-dashboard`), for the report's gallery; never scored |
 | `resources.jsonl` | samples every 3 s while the agent works: sandbox and sidecar CPU, memory, pids, network and disk I/O, and the host-side agent process tree's CPU and memory |
 | `metrics.json` | everything below, worked out from the files above |
 

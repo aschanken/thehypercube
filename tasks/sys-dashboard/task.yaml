@@ -1,0 +1,37 @@
+id: sys-dashboard
+version: 1
+title: Live system resources dashboard
+summary: Build a feature-rich, live system dashboard from an empty folder, serve it on :8080, and report the machine's real numbers.
+category: build
+difficulty: medium
+tags: [web, linux, proc, javascript, realtime]
+limits: {timeout_minutes: 40, max_commands: 350}
+resources: {cpus: 2, memory: 2g}
+network: {mode: offline}
+watch: [/workspace]
+grading:
+  restart: true          # the dashboard must come back from start.sh alone
+  pass_threshold: 0.85
+  shots:
+    - file: dashboard.png
+      title: The dashboard at rest
+      caption: The agent's dashboard, served from the sandbox about half a minute after it started
+      url: "http://{ip}:8080/"
+      viewport: {width: 1440, height: 900}
+      settle: 2500
+    - file: dashboard-load.png
+      title: The dashboard under load
+      caption: "The same page while two processes named hc-burn spin a core each"
+      prepare: bash /hc/grader/burn.sh 25
+      url: "http://{ip}:8080/"
+      viewport: {width: 1440, height: 900}
+      full_page: true
+      settle: 7000
+  checks:
+    - {id: serves, title: start.sh serves the page on :8080, type: command, script: start_app.sh, required: true, timeout: 60}
+    - {id: api-shape, title: /api/metrics and /api/history follow the contract, type: command, script: dash_check.py, args: [shape], required: true, timeout: 60}
+    - {id: accuracy, title: "the numbers match /proc and the disk", type: command, script: dash_check.py, args: [accuracy], weight: 30, timeout: 90}
+    - {id: live-cpu, title: CPU load and the busiest processes follow a real burner, type: command, script: dash_check.py, args: [live], weight: 20, timeout: 120}
+    - {id: history, title: history is sampled about every second and grows, type: command, script: dash_check.py, args: [history], weight: 15, timeout: 60}
+    - {id: page, title: "the page shows every metric, draws charts and updates live", type: browser, script: dash_browser.py, args: [page], weight: 25, timeout: 120}
+    - {id: offline, title: the page loads nothing from outside the sandbox, type: browser, script: dash_browser.py, args: [offline], weight: 10, timeout: 90}
