@@ -9,7 +9,7 @@ import { onPulse } from '../lib/store.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function Structure({ rooms, order, docked = [], lamp, hot, onHot, href, pips }) {
+export function Structure({ rooms, order, docked = [], lamp, hot, onHot, href, pips, roomOfRun }) {
   const scene = useRef(), els = useRef(new Map()), st = useRef({ cells: null, docks: new Map(), token: 0, drag: null, rx: -27, ry: -38 });
   const dockSlots = () => new Set([...st.current.docks.values()].map((d) => d.from));
 
@@ -71,7 +71,7 @@ export function Structure({ rooms, order, docked = [], lamp, hot, onHot, href, p
 
   // a pulse for every action a live run finishes: the docked room flashes
   useEffect(() => onPulse((p) => {
-    const run = [...st.current.docks.keys()][0], el = els.current.get(p.task || run);
+    const el = els.current.get(roomOfRun?.(p.run_id) || [...st.current.docks.keys()][0]);
     if (!el) return;
     el.classList.remove('is-pulse', 'is-pulse-fail'); void el.offsetWidth; el.classList.add(p.exit_code ? 'is-pulse-fail' : 'is-pulse');
   }), []);

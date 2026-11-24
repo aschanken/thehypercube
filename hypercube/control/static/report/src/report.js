@@ -14,7 +14,6 @@
   const when = (v) => (v == null ? '–' : new Date(typeof v === 'number' ? v * 1000 : v).toISOString().slice(0, 16).replace('T', ' '));
   const paras = (s) => String(s || '').split(/\n\s*\n/).filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join('');
   const CLASS = (c) => (c.penalty ? 'penalty' : c.required ? 'lethal' : 'scoring');
-  const inApp = () => { try { return window.parent !== window && !document.getElementById('report-data').textContent.trim(); } catch (e) { return false; } };
 
   function trapRow(c, i, judged) {
     const cl = CLASS(c), tag = cl === 'lethal' ? 'lethal' : cl === 'penalty' ? `×${1 - c.penalty}` : String(c.weight);

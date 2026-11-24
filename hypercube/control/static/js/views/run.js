@@ -73,7 +73,7 @@ function Verdict({ store }) {
     <span class="verdict-word">${r.passed ? 'Room cleared' : 'Room sealed'}</span>
     <span class="verdict-score">${score(r.score)}</span>
     <span class="verdict-why">${r.passed ? `${r.checks.passed} of ${r.checks.total} traps disarmed in ${dur(store.anchor.t)}` : lethal.length ? `Lethal trap sprang: ${lethal[0].title}` : `${FAILURE[r.failure_class] || r.failure_class}: needs ${score(store.task.pass_threshold)}`}</span>
-    <span class="verdict-links">${camp && html`<${Btn} href=${`#/campaign/${camp}`} icon="arrow">The campaign<//>`}${!store.replay && html`<${Btn} href=${`#/run/${store.run.run_id}?replay=1`} icon="replay">Replay<//>`}</span></div>`;
+    <span class="verdict-links">${camp && html`<${Btn} href=${`#/campaign/${camp}`} icon="arrow">The campaign<//>`}</span></div>`;
 }
 
 function Transport({ ctl, store, speed, setSpeed }) {

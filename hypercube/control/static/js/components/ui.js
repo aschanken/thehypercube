@@ -57,7 +57,7 @@ export const Btn = ({ children, icon, kind = 'plain', href, ...rest }) => href
 // --- outcome: lamp plus the number, never colour alone --------------------------------------------------
 export const Outcome = ({ run, long }) => {
   const o = outcome(run);
-  const word = o === 'live' ? (run.phase || 'live') : o === 'pass' ? 'cleared' : o === 'fail' ? 'sealed' : '–';
+  const word = o === 'live' ? (!run.phase || run.phase === 'agent' ? 'inside' : run.phase) : o === 'pass' ? 'cleared' : o === 'fail' ? 'sealed' : '–';
   return html`<span class=${cx('outcome', `outcome--${o}`)} title=${o === 'fail' ? FAILURE[run.failure_class] || '' : ''}>
     <${Lamp} state=${o === 'none' ? 'off' : o} pulse=${o === 'live'} /><span class="outcome-word">${word}</span>
     ${o !== 'live' && html`<span class="outcome-score">${fscore(run.score)}</span>`}${long && o === 'fail' && html`<span class="outcome-why">${FAILURE[run.failure_class] || run.failure_class}</span>`}</span>`;

@@ -238,6 +238,7 @@ def gen_actions(rng, room, n, agent_s, good, story=None):
 
 def build_run(task, label, seed, when, target=None, sprung=None, campaign=None, story=None, agent_s=None, n=None, live_cut=None, wires=(), lose_map=None):
     rng = random.Random(f"{task}/{label}/{seed}")
+    n0, agent_s0 = n, agent_s
     room, subj = ROOMS[task], SUBJECTS[label]
     budget_s = room["limits"]["timeout_minutes"] * 60
     kind = subj["adapter"]
@@ -405,7 +406,7 @@ def build_run(task, label, seed, when, target=None, sprung=None, campaign=None, 
     extra = {"future": tail if live else None, "t0": t0, "cut": cut}
     if live:  # the comp keeps playing past "now": keep what would come next in a separate list
         rest = []
-        full = build_run(task, label, seed, when, target, sprung, campaign, story, agent_s, n, None, wires, lose_map)
+        full = build_run(task, label, seed, when, target, sprung, campaign, story, agent_s0, n0, None, wires, lose_map)
         rest = [e for e in full["events"] if e[0] > cut]
         extra["future"] = rest
     return {"summary": summary, "detail": detail, "events": ev, "tape": tape, "steps": steps, "extra": extra, "checks": checks, "metrics": metrics}

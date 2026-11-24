@@ -1,0 +1,52 @@
+// A campaign: the subject's path through its rooms, the room it is in now, and what has happened so far.
+// Machine world.
+import { html, cx, useEffect, useState } from '../lib/h.js';
+import { api } from '../lib/api.js';
+import { rooms, des, campaigns, liveRuns } from '../lib/store.js';
+import { Plate, Lamp, Numeral, Outcome, Btn, Icon, Async, useAsync, Tape, Stat } from '../components/ui.js';
+import { ago, clockStr, score, usd, compact, mins, FAILURE } from '../lib/fmt.js';
+
+export function CampaignView({ id }) {
+  const st = useAsync(async () => { const c = await api.campaign(id); const [tapes, con] = await Promise.all([api.tapes(c.runs.map((r) => r.run_id)), api.console?.(id).catch(() => null)]); return { c, tapes, con }; }, [id]);
+  const [confirm, setConfirm] = useState(false);
+  return html`<div class="campaign"><${Async} state=${st} what="Tracing the path">${({ c: c0, tapes, con }) => {
+    const c = { ...c0, ...(campaigns.value.find((x) => x.id === id) || {}), runs: c0.runs };
+    const cfg = c.config, list = rooms.value, ids = cfg.tasks[0] === 'all' ? list.map((r) => r.id) : cfg.tasks;
+    const plan = []; for (let k = 0; k < cfg.repeat; k++) ids.forEach((t) => plan.push({ task: t, rep: k + 1 }));
+    const used = new Set();
+    const steps = plan.map((p) => { const r = c.runs.find((x) => x.task === p.task && !used.has(x.run_id)); if (r) used.add(r.run_id); const live = r && liveRuns.value.find((x) => x.run_id === r.run_id); return { ...p, run: live ? { ...r, ...live } : r }; });
+    const running = c.status === 'running', done = c.runs.filter((r) => !r.live);
+    const cost = done.reduce((a, r) => a + (r.cost_usd || 0), 0), time = done.reduce((a, r) => a + r.agent_s, 0);
+    return html`
+    <header class="page-head"><div><p class="label"><a class="link" href="#/archive">archive</a> / campaign ${c.id}</p><h1 class="stencil">${c.label}</h1>
+        <p class="page-sub"><${Lamp} state=${running ? 'live' : c.status === 'queued' ? 'off' : c.progress.failed ? 'fail' : 'pass'} pulse=${running} /> ${c.status}${c.started ? ` · entered ${ago(c.started)}` : ` · created ${ago(c.created)}`}${cfg.notes ? html` · <em>${cfg.notes}</em>` : ''}</p></div>
+      <div class="page-actions">
+        ${c.report || c.reported ? html`<${Btn} href=${`#/report/${c.id}`} kind="lamp" icon="arrow">Read the Warden's report<//>` : cfg.warden?.enabled ? html`<span class="quiet">The Warden reports when the path ends.</span>` : ''}
+        ${(running || c.status === 'queued') && (confirm ? html`<span class="confirm">Stop it? The current sandbox is torn down. <${Btn} kind="danger" onClick=${() => api.stop(c.id).then(st.reload)}>Stop<//> <${Btn} onClick=${() => setConfirm(false)}>Keep going<//></span>` : html`<${Btn} icon="stop" onClick=${() => setConfirm(true)}>${running ? 'Stop the campaign' : 'Drop from the queue'}<//>`)}
+      </div></header>
+    <div class="statrow">
+      <${Stat} label="Rooms" value=${c.progress.done} unit=${`/ ${c.progress.total}`} sub=${running ? 'one occupied now' : c.status} />
+      <${Stat} label="Cleared" value=${c.progress.passed} tone="pass" sub=${`${c.progress.failed} sealed`} />
+      <${Stat} label="Time inside" value=${mins(time)} sub="agent time, rooms finished" />
+      <${Stat} label="Cost" value=${usd(cost)} sub=${`${compact(done.reduce((a, r) => a + r.tokens, 0))} tokens`} />
+    </div>
+    <${Plate} title="The path" meta=${`${plan.length} rooms${cfg.repeat > 1 ? `, ${cfg.repeat} attempts each` : ''}, ${cfg.order}${cfg.parallel > 1 ? `, ${cfg.parallel} at once` : ''}`} class="path-plate">
+      <ol class="path">${steps.map((s, i) => { const r = s.run, room = list.find((x) => x.id === s.task), state = !r ? 'ahead' : r.live ? 'now' : r.passed ? 'pass' : 'fail';
+        return html`<li key=${i} class=${cx('pathroom', `is-${state}`)}>
+          <a class="pathroom-tile" href=${r ? `#/run/${r.run_id}` : `#/room/${s.task}`} aria-current=${state === 'now' ? 'step' : undefined}>
+            <span class="pathroom-top"><${Numeral} n=${room?.designation} />${state === 'now' ? html`<${Lamp} state="live" pulse />` : state !== 'ahead' ? html`<${Lamp} state=${state} />` : html`<span class="pathroom-n">${i + 1}</span>`}</span>
+            <span class="pathroom-title">${room?.title}</span>
+            ${r ? html`<span class="pathroom-tape"><${Tape} tape=${tapes[r.run_id]} lanes=${2} span=${r.live ? r.budget_s * 0.5 : undefined} /></span>
+              <span class="pathroom-out">${r.live ? html`<b>${r.phase === 'agent' ? 'subject inside' : r.phase}</b><span>${clockStr(r.budget_s - r.agent_s)} left · ${r.commands} cmds</span>` : html`<b>${r.passed ? 'cleared' : 'sealed'} ${score(r.score)}</b><span>${clockStr(r.agent_s)} · ${r.commands} cmds${r.passed ? '' : ` · ${FAILURE[r.failure_class] || ''}`}</span>`}</span>`
+              : html`<span class="pathroom-out"><b>ahead</b><span>${room?.limits.timeout_minutes} min on the clock</span></span>`}
+            ${state === 'now' && html`<span class="pathroom-enter">Enter the room <${Icon} name="arrow" /></span>`}
+          </a></li>`; })}</ol>
+    <//>
+    <div class="campaign-low">
+      <${Plate} title="Terms"><dl class="terms">
+        <div><dt>Adapter</dt><dd>${cfg.agent.adapter}</dd></div><div class="terms-wide"><dt>Command</dt><dd><code>${cfg.agent.command || cfg.agent.model || '–'}</code></dd></div>
+        <div><dt>Clock</dt><dd>${cfg.limits.timeout_minutes ? `${cfg.limits.timeout_minutes} min` : "each room's own"}</dd></div><div><dt>Commands</dt><dd>${cfg.limits.max_commands || "each room's own"}</dd></div>
+        <div><dt>Sandbox</dt><dd>${cfg.resources.cpus || cfg.resources.memory ? `${cfg.resources.cpus || '–'} cpu · ${cfg.resources.memory || '–'}` : "each room's own"}</dd></div><div><dt>Warden</dt><dd>${cfg.warden?.enabled ? 'will judge and report' : 'off'}</dd></div></dl><//>
+      <${Plate} title="Console" meta="the campaign process's own output"><pre class="console">${con?.text || 'No output yet.'}</pre><//>
+    </div>`; }}<//></div>`;
+}

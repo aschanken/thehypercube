@@ -27,13 +27,17 @@ function Timelines({ runs, tapes, budget }) {
 }
 
 export function RoomView({ id }) {
-  const st = useAsync(async () => { const t = await api.task(id); const tapes = await api.tapes(t.runs.map((r) => r.run_id)); return { t, tapes }; }, [id]);
+  const st = useAsync(async () => {
+    const t = await api.task(id), tapes = await api.tapes(t.runs.map((r) => r.run_id));
+    const shown = t.ui_shots.length ? t.runs.filter((r) => r.passed && r.agent.adapter === 'command').slice(0, 3) : [];
+    const shots = (await Promise.all(shown.map((r) => api.run(r.run_id).then((d) => (d.shots.length ? { ...d.shots[d.shots.length - 1], run: r } : null)).catch(() => null)))).filter(Boolean);
+    return { t, tapes, shots };
+  }, [id]);
   const [whole, setWhole] = useState(false);
-  return html`<div class="chamber roomview"><${Async} state=${st} what="Opening the dossier">${({ t, tapes }) => {
+  return html`<div class="chamber roomview"><${Async} state=${st} what="Opening the dossier">${({ t, tapes, shots }) => {
     const subj = t.runs.filter((r) => r.agent.adapter === 'command' && !r.live), live = liveRuns.value.find((r) => r.task === id);
     const ref = t.runs.find((r) => r.agent.adapter === 'reference'), noop = t.runs.find((r) => r.agent.adapter === 'noop');
     const best = subj.filter((r) => r.passed).sort((a, b) => a.agent_s - b.agent_s).slice(0, 3);
-    const shotRuns = t.ui_shots.length ? subj.filter((r) => r.passed).slice(0, 3) : [];
     const lethal = t.checks.filter((c) => c.required).length, pts = t.checks.reduce((a, c) => a + (c.weight || 0), 0);
     return html`
     <header class="dossier-head">
@@ -67,7 +71,7 @@ export function RoomView({ id }) {
         ${best.length ? html`<ol class="podium">${best.map((r, i) => html`<li><span class="podium-n">${i + 1}</span><a href=${`#/run/${r.run_id}`}><b>${r.label}</b></a><span class="podium-t">${clockStr(r.agent_s)}</span><span class="dim">${r.commands} commands · ${usd(r.cost_usd)}</span></li>`)}</ol>` : html`<p class="quiet">No subject has cleared this room yet.</p>`}
       </section>
       <section class="panel" aria-label="What subjects built"><header class="panel-head"><h2 class="label">What they built</h2><span class="quiet">${t.ui_shots.length ? 'photographed at grading, never scored' : 'this room has nothing to photograph'}</span></header>
-        ${shotRuns.length ? html`<div class="shots">${shotRuns.map((r) => html`<figure><a href=${`#/run/${r.run_id}`}><img loading="lazy" src=${`design/fixtures/shots/${t.ui_shots[t.ui_shots.length - 1].file.replace('.png', '')}-${r.label}.svg`} data-run=${r.run_id} alt=${`${t.ui_shots[t.ui_shots.length - 1].title}, by ${r.label}`} /></a><figcaption><b>${r.label}</b> ${t.ui_shots[t.ui_shots.length - 1].title}</figcaption></figure>`)}</div>` : html`<p class="quiet">${t.ui_shots.length ? 'No cleared attempt to show yet.' : 'Rooms with a page to look at (01, 03, 11) keep screenshots here.'}</p>`}
+        ${shots.length ? html`<div class="shots">${shots.map((x) => html`<figure><a href=${`#/run/${x.run.run_id}`}><img loading="lazy" src=${api.resolve ? api.resolve(x.url) : x.url} alt=${`${x.title}, by ${x.run.label}`} /></a><figcaption><b>${x.run.label}</b> ${x.title}</figcaption></figure>`)}</div>` : html`<p class="quiet">${t.ui_shots.length ? 'No cleared attempt to show yet.' : 'Rooms with a page to look at (01 and 11) keep screenshots here.'}</p>`}
       </section>
     </div>`; }}<//></div>`;
 }
