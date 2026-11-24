@@ -2,28 +2,16 @@
 
 from __future__ import annotations
 
+import csv
+import re
+import io
 import json
-from collections import defaultdict
+import statistics
+from collections import Counter, defaultdict
 from pathlib import Path
 
+from . import metrics as metricsmod
 from .trace import read_events
-
-
-def load_runs(runs_dir: Path) -> list[dict]:
-    runs = []
-    for d in sorted(runs_dir.glob("*/manifest.json")):
-        try:
-            m = json.loads(d.read_text())
-            g = json.loads((d.parent / "grades.json").read_text()) if (d.parent / "grades.json").exists() else {}
-        except json.JSONDecodeError:
-            continue
-        net = read_events(d.parent / "network.jsonl")
-        m["_grades"] = g
-        m["_net_blocked"] = sum(1 for e in net if e.get("kind") == "net.blocked")
-        m["_net_allowed"] = sum(1 for e in net if e.get("kind") == "net.allowed")
-        m["_dir"] = str(d.parent)
-        runs.append(m)
-    return runs
 
 
 def agent_key(m: dict) -> str:
@@ -31,33 +19,204 @@ def agent_key(m: dict) -> str:
     return a.get("model") or a.get("command") or a.get("adapter", "?")
 
 
-def table(runs_dir: Path, fmt: str = "text") -> str:
-    runs = load_runs(runs_dir)
+def short_agent(met: dict) -> str:
+    a = met.get("agent") or {}
+    if a.get("model"):
+        return a["model"]
+    cmd = a.get("command")
+    if cmd:
+        words = [w for w in re.split(r"\s+|&&", cmd) if w and w != "cd" and "{" not in w]
+        model = re.search(r"--model[ =](\S+)", cmd)
+        return (words[0] if words else "command") + (f" {model.group(1)}" if model else "")
+    return a.get("adapter", "?")
+
+
+def who(met: dict) -> str:
+    """What a run is grouped under: its label if it has one, else the agent. Baselines keep their adapter."""
+    adapter = (met.get("agent") or {}).get("adapter")
+    if adapter in ("noop", "reference"):
+        return f"{met['label']}/{adapter}" if met.get("label") else adapter
+    return met.get("label") or short_agent(met)
+
+
+def all_metrics(runs_dir: Path, recompute: bool = False, label: str | None = None,
+                include_baselines: bool = False) -> list[dict]:
+    out = []
+    for mf in sorted(runs_dir.glob("*/manifest.json")):
+        met = metricsmod.load(mf.parent, recompute)
+        if not met:
+            continue
+        if label and met.get("label") != label:
+            continue
+        if not include_baselines and (met.get("agent") or {}).get("adapter") in ("noop", "reference") and not label:
+            continue
+        met["_dir"] = str(mf.parent)
+        out.append(met)
+    return out
+
+
+def _med(xs):
+    xs = [x for x in xs if isinstance(x, (int, float))]
+    return statistics.median(xs) if xs else None
+
+
+def _fmt(x, nd=0):
+    if x is None:
+        return "-"
+    if isinstance(x, float):
+        return f"{x:.{nd}f}"
+    return str(x)
+
+
+def aggregate(mets: list[dict], by: str = "task") -> list[dict]:
+    """One row per (who, task) or per who. pass@k: any of k runs passed; pass^k: all of them did."""
     groups: dict[tuple, list[dict]] = defaultdict(list)
-    for m in runs:
-        groups[(m["task"]["id"], agent_key(m))].append(m)
+    for m in mets:
+        key = (who(m), m["task"]) if by == "task" else (who(m),)
+        groups[key].append(m)
     rows = []
-    for (task, agent), ms in sorted(groups.items()):
+    for key, ms in sorted(groups.items()):
         n = len(ms)
-        passed = sum(1 for m in ms if (m.get("result") or {}).get("passed"))
-        score = sum((m.get("result") or {}).get("score") or 0 for m in ms) / n
-        secs = sum((m.get("phases") or {}).get("agent", 0) for m in ms) / n
-        cmds = sum(m.get("commands", 0) or 0 for m in ms) / n
-        toks = sum(((m.get("usage") or {}).get("prompt_tokens", 0) + (m.get("usage") or {}).get("completion_tokens", 0))
-                   for m in ms) / n
-        blocked = sum(m["_net_blocked"] for m in ms)
-        rows.append([task, agent[:40], str(n), f"{passed}/{n}", f"{score:.2f}", f"{secs:.0f}", f"{cmds:.0f}",
-                     f"{toks:.0f}", str(blocked)])
-    head = ["task", "agent", "runs", "passed", "avg score", "agent s", "cmds", "tokens", "net blocked"]
+        scores = [m["outcome"]["score"] or 0 for m in ms]
+        passes = [m["outcome"]["passed"] for m in ms]
+        costs = [m["model"]["cost_usd"] for m in ms if m["model"]["cost_usd"] is not None]
+        fcls = Counter(m["outcome"]["failure_class"] for m in ms if not m["outcome"]["passed"])
+        tasks = {m["task"] for m in ms}
+        rows.append({
+            "who": key[0], **({"task": key[1]} if by == "task" else {"tasks": len(tasks)}),
+            "runs": n, "pass_rate": round(sum(passes) / n, 3),
+            "pass_at_k": (any(passes) if by == "task" else round(
+                sum(any(m["outcome"]["passed"] for m in ms if m["task"] == t) for t in tasks) / len(tasks), 3)),
+            "pass_all_k": (all(passes) if by == "task" else round(
+                sum(all(m["outcome"]["passed"] for m in ms if m["task"] == t) for t in tasks) / len(tasks), 3)),
+            "score_mean": round(statistics.fmean(scores), 3),
+            "score_sd": round(statistics.stdev(scores), 3) if n > 1 else 0.0,
+            "agent_min_median": round((_med([m["time"]["agent_s"] for m in ms]) or 0) / 60, 2),
+            "actions_median": _med([m["actions"]["total"] for m in ms]),
+            "fail_rate_median": _med([m["actions"]["fail_rate"] for m in ms]),
+            "test_runs_median": _med([m["actions"]["test_runs"] for m in ms]),
+            "think_share_median": _med([(m["time"]["between_commands_s"] / m["time"]["agent_s"]) if m["time"]["agent_s"] else None
+                                        for m in ms]),
+            "tokens_median": _med([m["model"]["total_tokens"] for m in ms]),
+            "fresh_tokens_median": _med([m["model"]["fresh_tokens"] for m in ms]),
+            "output_tokens_median": _med([m["model"]["output"] for m in ms]),
+            "cache_hit_median": _med([m["model"]["cache_hit_rate"] for m in ms]),
+            "cost_total_usd": round(sum(costs), 4) if costs else None,
+            "loops": sum(1 for m in ms if m["actions"]["longest_repeat_run"] >= 5),
+            "failures": dict(fcls.most_common()),
+        })
+    return rows
+
+
+COLUMNS = [("who", "who", 0), ("task", "task", 0), ("tasks", "tasks", 0), ("runs", "runs", 0), ("pass_rate", "pass", 2),
+           ("pass_at_k", "pass@k", 2), ("pass_all_k", "pass^k", 2), ("score_mean", "score", 2), ("score_sd", "±", 2),
+           ("agent_min_median", "min", 1), ("actions_median", "actions", 0), ("fail_rate_median", "cmd fail", 2),
+           ("test_runs_median", "tests", 0), ("think_share_median", "think", 2), ("fresh_tokens_median", "fresh tok", 0), ("tokens_median", "all tok", 0),
+           ("cost_total_usd", "cost $", 3), ("failures", "failures", 0)]
+
+
+def render(rows: list[dict], fmt: str = "text") -> str:
     if fmt == "json":
-        return json.dumps([dict(zip(head, r)) for r in rows], indent=1)
+        return json.dumps(rows, indent=1, default=str)
+    cols = [c for c in COLUMNS if rows and c[0] in rows[0]]
+    head = [c[1] for c in cols]
+    body = []
+    for r in rows:
+        line = []
+        for k, _, nd in cols:
+            v = r.get(k)
+            if isinstance(v, bool):
+                v = "yes" if v else "no"
+            elif isinstance(v, dict):
+                v = ", ".join(f"{a} {b}" for a, b in v.items()) or "-"
+            line.append(_fmt(v, nd))
+        body.append(line)
+    if fmt == "csv":
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow([c[0] for c in cols])
+        w.writerows([[r.get(k) if not isinstance(r.get(k), dict) else json.dumps(r.get(k)) for k, _, _ in cols] for r in rows])
+        return buf.getvalue()
     if fmt == "md":
         out = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
-        out += ["| " + " | ".join(r) + " |" for r in rows]
+        out += ["| " + " | ".join(r) + " |" for r in body]
         return "\n".join(out)
-    widths = [max(len(x) for x in col) for col in zip(head, *rows)] if rows else [len(h) for h in head]
+    widths = [max(len(x) for x in col) for col in zip(head, *body)] if body else [len(h) for h in head]
     line = lambda r: "  ".join(c.ljust(w) for c, w in zip(r, widths))  # noqa: E731
-    return "\n".join([line(head), line(["-" * w for w in widths]), *map(line, rows)])
+    return "\n".join([line(head), line(["-" * w for w in widths]), *map(line, body)])
+
+
+def table(runs_dir: Path, fmt: str = "text", by: str = "task", label: str | None = None,
+          recompute: bool = False, baselines: bool = False) -> str:
+    return render(aggregate(all_metrics(runs_dir, recompute, label, baselines), by), fmt)
+
+
+def compare(runs_dir: Path, a: str, b: str, fmt: str = "text") -> str:
+    """Per task, side by side: two labels (or agents)."""
+    mets = all_metrics(runs_dir, include_baselines=True)
+    rows = {(r["who"], r["task"]): r for r in aggregate([m for m in mets if who(m) in (a, b)], "task")}
+    tasks = sorted({t for _, t in rows})
+    out = []
+    for t in tasks:
+        ra, rb = rows.get((a, t)), rows.get((b, t))
+        g = lambda r, k: (r or {}).get(k)  # noqa: E731
+        d = lambda k: (round(g(rb, k) - g(ra, k), 3) if isinstance(g(ra, k), (int, float)) and isinstance(g(rb, k), (int, float)) else None)  # noqa: E731
+        out.append({"task": t, "pass_a": g(ra, "pass_rate"), "pass_b": g(rb, "pass_rate"), "score_a": g(ra, "score_mean"),
+                    "score_b": g(rb, "score_mean"), "score_delta": d("score_mean"), "min_a": g(ra, "agent_min_median"),
+                    "min_b": g(rb, "agent_min_median"), "tokens_a": g(ra, "tokens_median"), "tokens_b": g(rb, "tokens_median"),
+                    "actions_a": g(ra, "actions_median"), "actions_b": g(rb, "actions_median")})
+    if fmt == "json":
+        return json.dumps(out, indent=1)
+    head = list(out[0]) if out else ["task"]
+    body = [[_fmt(r[k], 2) if isinstance(r[k], float) else _fmt(r[k]) for k in head] for r in out]
+    widths = [max(len(x) for x in col) for col in zip(head, *body)] if body else [len(h) for h in head]
+    line = lambda r: "  ".join(c.ljust(w) for c, w in zip(r, widths))  # noqa: E731
+    return f"A = {a}\nB = {b}\n" + "\n".join([line(head), line(["-" * w for w in widths]), *map(line, body)])
+
+
+def export(runs_dir: Path, path: Path, recompute: bool = False) -> int:
+    """Every run, every metric, one row each (CSV or JSONL by extension) for pandas, DuckDB or a spreadsheet."""
+    mets = all_metrics(runs_dir, recompute, include_baselines=True)
+    rows = [metricsmod.flat({k: v for k, v in m.items() if k != "_dir"}) for m in mets]
+    if str(path).endswith(".jsonl"):
+        path.write_text("".join(json.dumps(r, default=str) + "\n" for r in rows))
+    else:
+        keys = sorted({k for r in rows for k in r})
+        with open(path, "w", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=keys)
+            w.writeheader()
+            w.writerows(rows)
+    return len(rows)
+
+
+def show(run_dir: Path, recompute: bool = False) -> str:
+    """One run's metrics, readable."""
+    m = metricsmod.load(run_dir, recompute)
+    if not m:
+        return f"no metrics for {run_dir}"
+    m = json.loads(json.dumps(m).replace("null", '"-"'))
+    o, t, a, md, c = m["outcome"], m["time"], m["actions"], m["model"], m["changes"]
+    lines = [f"{m['run_id']}  task={m['task']}  who={who(m)}",
+             f"outcome   {'PASS' if o['passed'] else 'FAIL'} score={o['score']} class={o['failure_class']}"
+             + (f" required failed={o['required_failed']}" if o['required_failed'] else "")
+             + (f" points lost={o['points_lost']}" if o['points_lost'] else ""),
+             f"time      agent {t['agent_s']}s of {t['budget_s']}s; first action {t['first_action_s']}s, first write "
+             f"{t['first_write_s']}s, last write {t['last_write_s']}s, first test {t['first_test_s']}s, first passing test "
+             f"{t['first_test_pass_s']}s; in commands {t['in_commands_s']}s, between {t['between_commands_s']}s, long gaps {t['long_gaps']} ({t['long_gaps_s']}s)",
+             f"actions   {a['total']} ({a['exec']} exec, {a['read']} read, {a['write']} write); kinds {a['by_kind']}; failed "
+             f"{a['failed']} (rate {a['fail_rate']}), timeouts {a['timeouts']}, repeats {a['repeats_in_a_row']} "
+             f"(longest {a['longest_repeat_run']}), fail streak {a['longest_fail_streak']}, recoveries {a['recoveries']}, "
+             f"tests {a['test_passes']}/{a['test_runs']} passed",
+             f"model     {md['requests']} requests, in {md['input']} out {md['output']} cache r/w {md['cache_read']}/"
+             f"{md['cache_write']} (hit {md['cache_hit_rate']}), cost {md['cost_usd']}, latency p50/p95 "
+             f"{md['latency_p50_s']}/{md['latency_p95_s']}s, tools {md['tools'] or '-'} [{md['source']}]",
+             f"changes   +{c['files_added']} ~{c['files_changed']} -{c['files_deleted']} files, +{c['lines_added']}/-"
+             f"{c['lines_removed']} lines, rewrites {c['rewrites']}, left running {c['processes_left']} processes / "
+             f"{c['ports_opened']} ports, generated files {c['generated_files']}, commands inside scripts {c['hidden_commands']}",
+             f"resources {json.dumps(m['resources'])}",
+             f"network   {m['network']}",
+             f"efficiency {m['efficiency']}"]
+    return "\n".join(lines)
 
 
 def replay(run_dir: Path, show_output: bool = True, max_chars: int = 1200) -> str:

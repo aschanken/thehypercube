@@ -44,7 +44,9 @@ class AgentContext:
     transcript: EventLog
     deadline: float
     max_commands: int
-    usage: dict = field(default_factory=lambda: {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0})
+    usage: dict = field(default_factory=lambda: {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0,
+                                                 "cache_read_tokens": 0, "cache_write_tokens": 0})
+    sampler: object = None  # a Sampler; the command adapter hands it the agent's session id
 
 
 class Adapter:
@@ -110,7 +112,8 @@ class CommandAdapter(Adapter):
         ctx.transcript.emit("adapter", "agent.start", cmd=cmd)
         proc = subprocess.Popen(cmd, shell=True, cwd=workdir, env=env, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, start_new_session=True)
-
+        if ctx.sampler is not None:
+            ctx.sampler.session = proc.pid  # start_new_session makes the pid the session id
         def pump():
             for raw in iter(proc.stdout.readline, b""):
                 line = raw.decode("utf-8", "replace").rstrip("\n")
@@ -202,6 +205,11 @@ class OpenAIToolsAdapter(Adapter):
             ctx.usage["requests"] += 1
             ctx.usage["prompt_tokens"] += usage.get("prompt_tokens", 0)
             ctx.usage["completion_tokens"] += usage.get("completion_tokens", 0)
+            details = usage.get("prompt_tokens_details") or {}
+            ctx.usage["cache_read_tokens"] += details.get("cached_tokens", 0) or usage.get("cache_read_input_tokens", 0) or 0
+            ctx.usage["cache_write_tokens"] += usage.get("cache_creation_input_tokens", 0) or 0
+            if isinstance(usage.get("cost"), (int, float)):  # OpenRouter and some proxies report it
+                ctx.usage["cost_usd"] = ctx.usage.get("cost_usd", 0) + usage["cost"]
             msg = resp["choices"][0]["message"]
             ctx.transcript.emit("agent", "message", role="assistant", content=msg.get("content"),
                                 tool_calls=msg.get("tool_calls"), latency=round(time.time() - t0, 3), usage=usage)
