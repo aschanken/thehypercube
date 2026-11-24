@@ -14,6 +14,7 @@ from pathlib import Path
 from . import __version__
 from . import docker as dk
 from . import metrics as metricsmod
+from . import shots as shotsmod
 from . import snapshot
 from .adapters import Adapter, AgentContext
 from .config import PACKAGE_DIR, settings
@@ -172,6 +173,11 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         checks = Grader(task, sb, run_dir, before, after).run_all()
         result = summarize(task, checks)
         phases["grade"] = time.time() - t
+        if task.grading.get("shots"):  # pictures for the report; never part of the score
+            t = time.time()
+            say("screenshots")
+            manifest["shots"] = shotsmod.take(task, sb, run_dir, GRADER_MOUNT)
+            phases["shots"] = time.time() - t
         manifest["fs_summary"] = {"added": len(fs["added"]), "changed": len(fs["changed"]),
                                   "deleted": len(fs["deleted"]), "ports_opened": fs["ports_opened"]}
         sb.collect_logs(run_dir / "container-logs" / "after-grading")
