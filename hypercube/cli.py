@@ -80,7 +80,9 @@ def cmd_report(a):
         if a.versus is not None:
             keep = {a.label, *[v for v in a.versus.split(",") if v]}
             mets = [m for m in mets if report.who(m) in keep or (a.baselines and (m.get("agent") or {}).get("adapter") in ("noop", "reference"))]
-        spec = html_report.write(mets, Path(a.html), subject=a.label, title=a.title)
+        spec = html_report.write(mets, Path(a.html), subject=a.label, title=a.title, redacted=not a.no_redact)
+        if spec.get("_redactions"):
+            print(f"masked {spec['_redactions']} email address(es) or HC_REDACT strings")
         print(f"{a.html}: {spec['verdict']['headline']} ({len(spec['details'])} runs with drill-downs)")
         return
     print(report.table(Path(a.runs or settings.runs_dir), a.format, by=a.by, label=a.label,
@@ -159,6 +161,7 @@ def main(argv=None):
     rp.add_argument("--html", metavar="FILE", help="write an interactive HTML report about --label (default: the label with the "
                     "most tasks), next to every other label; see docs/report-template.md")
     rp.add_argument("--versus", metavar="LABELS", help="with --html: compare only against these comma-separated labels ('' for none)")
+    rp.add_argument("--no-redact", action="store_true", help="with --html: keep email addresses and HC_REDACT strings unmasked")
     rp.add_argument("--title", help="with --html: the report's title")
     rp.set_defaults(fn=cmd_report)
     mt = sub.add_parser("metrics", help="every metric for one or more runs")

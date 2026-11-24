@@ -9,6 +9,8 @@ docs/report-template.md), which other kinds of report can use too.
 from __future__ import annotations
 
 import json
+import os
+import re
 import statistics
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -62,7 +64,20 @@ def _is_baseline(m: dict) -> bool:
     return _g(m, "agent", "adapter") in BASELINES
 
 
-def _steps(run_dir: Path, actor: str) -> list[dict]:
+WITHHELD = "(output withheld: this task's sandbox holds private source; see the run folder)"
+
+
+def _private(task_id: str) -> bool:
+    """A task can mark its command output as private (`report: {private_output: true}` in task.yaml), for
+    sandboxes that hold someone's own code. The report then keeps the commands and drops what they printed."""
+    try:
+        from .task import load
+        return bool((load(task_id).spec.get("report") or {}).get("private_output"))
+    except Exception:
+        return False
+
+
+def _steps(run_dir: Path, actor: str, private: bool = False) -> list[dict]:
     """The agent's actions in order, from the trace: what ran, when, how it ended."""
     events = read_events(run_dir / "trace.jsonl")
     start = next((e["ts"] for e in events if e["kind"] == "agent.start"), None)
@@ -76,7 +91,7 @@ def _steps(run_dir: Path, actor: str) -> list[dict]:
             text = "\n".join(x.rstrip() for x in (d.get("stdout"), d.get("stderr")) if x and x.strip())
             out.append({"t": max(0, round(t - (d.get("duration") or 0), 2)) if t is not None else None,
                         "kind": metricsmod.command_kind(cmd), "cmd": _clip(cmd, 1400), "exit": d.get("exit_code"),
-                        "dur": d.get("duration"), "out": _clip(text, 1600)})
+                        "dur": d.get("duration"), "out": WITHHELD if private and text else _clip(text, 1600)})
         elif e["kind"] == "file.write":
             out.append({"t": t, "kind": "edit", "cmd": f"write {d.get('path')}", "exit": 0, "dur": None,
                         "out": f"{d.get('bytes', 0):,} bytes written"})
@@ -116,7 +131,7 @@ def _run_detail(m: dict, group: str) -> dict:
     if (run_dir / "grades.json").exists():
         grades = json.loads((run_dir / "grades.json").read_text())
     actor = "reference" if _g(m, "agent", "adapter") == "reference" else "agent"
-    steps = _steps(run_dir, actor)
+    steps = _steps(run_dir, actor, _private(m["task"]))
     flaky = o.get("flaky_checks") or {}
     total_w = sum(ch.get("weight") or 0 for ch in grades.get("checks") or [])
     checks = []
@@ -334,7 +349,7 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
     for t in tasks:
         m = latest[(subject, t)]
         tm = m["time"]
-        steps = _steps(Path(m.get("_dir") or "."), "agent")
+        steps = _steps(Path(m.get("_dir") or "."), "agent", _private(m["task"]))
         lanes.append({"label": t, "key": t, "detail": dkey(subject, t), "end": tm.get("agent_s"),
                       "ticks": [{"t": s["t"], "dur": s["dur"], "kind": s["kind"], "label": s["cmd"][:140]} for s in steps if s["t"] is not None],
                       "flags": [{"t": tm.get("first_write_s"), "kind": "first edit"}, {"t": tm.get("first_test_pass_s"), "kind": "first passing test"}]})
@@ -414,7 +429,50 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
             "generated": "generated " + datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
 
 
-def write(mets: list[dict], out: Path, subject: str | None = None, title: str | None = None, summary: str | None = None) -> dict:
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}")
+SAFE_DOMAINS = ("anthropic.com", "hypercube.local", "example.com", "example.org", "example.net", "users.noreply.github.com")
+
+
+def redact(spec: dict, extra: list[str] | None = None) -> tuple[dict, int]:
+    """Mask email addresses (an agent may commit with its operator's real address) and any extra strings
+    (HC_REDACT, comma-separated) everywhere in the spec. Returns the new spec and how many masks were made."""
+    extra = [x for x in (extra or []) if x]
+    count = 0
+
+    def mask(text: str) -> str:
+        nonlocal count
+        def one(mt):
+            nonlocal count
+            if mt.group(0).lower().endswith(SAFE_DOMAINS):
+                return mt.group(0)
+            count += 1
+            return "[email]"
+        text = EMAIL.sub(one, text)
+        for x in extra:
+            n = text.count(x)
+            if n:
+                count += n
+                text = text.replace(x, "[redacted]")
+        return text
+
+    def walk(v):
+        if isinstance(v, str):
+            return v if v.startswith("data:") else mask(v)
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if isinstance(v, dict):
+            return {k: walk(x) for k, x in v.items()}
+        return v
+
+    return walk(spec), count
+
+
+def write(mets: list[dict], out: Path, subject: str | None = None, title: str | None = None, summary: str | None = None,
+          redacted: bool = True) -> dict:
     spec = eval_spec(mets, subject, title, summary)
+    if redacted:
+        spec, n = redact(spec, os.environ.get("HC_REDACT", "").split(","))
     Path(out).write_text(reportkit.build(spec), encoding="utf-8")
+    if redacted:
+        spec["_redactions"] = n
     return spec

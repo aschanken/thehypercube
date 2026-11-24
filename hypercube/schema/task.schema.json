@@ -48,6 +48,10 @@
     },
     "env": {"type": "object", "additionalProperties": {"type": "string"}},
     "watch": {"type": "array", "items": {"type": "string"}},
+    "report": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"private_output": {"type": "boolean"}}
+    },
     "ready": {
       "type": "object", "additionalProperties": false,
       "properties": {

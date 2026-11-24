@@ -115,6 +115,11 @@ hypercube export runs.csv                   # every metric of every run, one row
 page: per-task results, agents side by side, and a drill-down for every run with its grader checks and a
 replay of its commands. The page is a general report template; see [docs/report-template.md](docs/report-template.md).
 
+`hypercube report --html` masks email addresses (an agent may commit with its operator's real address) and any
+strings listed in `HC_REDACT` (comma-separated); `--no-redact` turns that off. A task whose sandbox holds someone's
+own code sets `report: {private_output: true}` (talent-mode does), and the report then keeps its commands but not
+what they printed.
+
 Use `--label` on `hypercube run` to name a configuration (harness plus model plus settings); reports group
 by it. Costs come from the agent when it reports them, otherwise from `HC_PRICES`, a JSON object (or a
 path to one) mapping a model-name substring to `[input, output, cache read, cache write]` dollars per
