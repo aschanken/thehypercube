@@ -90,6 +90,9 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `GET /api/runs/{id}/tape` | the run's fingerprint: `{agent_s, budget_s, marks: [[t, dur, kind, exit], ...]}`, one mark per action. A test run's mark has a fifth element, 1 or 0: whether the run held by the runner's own summary, since a pipe can hide its exit code |
 | `GET /api/tapes?ids=a,b,c` | `{<run id>: tape}` for up to 80 runs in one call |
 | `GET /api/runs/{id}/shots/{file}` | an image |
+| `GET /api/runs/{id}/console` | what the run's console is: `{available, mode: "recorded"\|"reenacted", cols, rows, live, duration, lead, markers, capped, bytes, url}`, or `{available: false, reason}`. `recorded` is the agent's own terminal from a console-mode run. `reenacted` is a screen rebuilt from the command log of a run that had no terminal; it is built once, the first time it is asked for, and is always labelled as a reconstruction. `lead` is the seconds between the tape's zero and the recording's |
+| `GET /api/runs/{id}/console.cast` | the recording, asciicast v3, with secrets masked |
+| `GET /api/runs/{id}/console/stream` | SSE for a console run in progress: a header `{cols, rows, time, init}` with the screen so far, then `[time, "o", data]` as it is written, then `event: done` |
 | `GET /api/runs/{id}/output?withhold=0\|1` | what the run left: `{files: [{path, state: "added"\|"changed", size, kind, kept, named, plus, minus}], counts: {added, changed, deleted}, deleted: [path], ports, shots: [Shot], shots_note, private}`. Files the room names in `report.outputs` come first (`named`). `kind` is how the file can be looked at: `page`, `image`, `table`, `markdown`, `json`, `text` or `binary`. `kept` says whether the file itself was kept (large files and dependency folders are not). A private room, when withheld, gives counts only |
 | `GET /api/runs/{id}/output/files/{path}?diff=0\|1` | one file the subject added or changed, or its diff. Text is masked like everything else. Served boxed in: `Content-Security-Policy: sandbox allow-scripts` with nothing loadable from outside the run's own files, so a page a subject wrote can be opened and used without being able to reach the control room |
 | `GET /api/labels` | `[{label, agent, runs, tasks, passes, pass_rate, mean_score, tokens, cost_usd, last}]` |
@@ -175,10 +178,14 @@ A report covers one campaign (`key` is the campaign id, `c-...`) or everything o
 | `GET /api/reports` | every report: `{key, label, kind, generated, author, totals, verdict, status}`, newest first |
 | `POST /api/reports` | `{campaign}` or `{label}`, and optionally `{"warden": false}`: write or rewrite it. Answers `{key, status}` at once; the writing happens in the background |
 | `GET /api/reports/{key}` | `{key, status, report}`. `report` is null while the first version is being written; poll `status` (`state`, `note` and the `log` of what the Warden has done so far) |
-| `GET /api/reports/{key}/export` | the report as one self-contained HTML file: `static/report/index.html` with the report written into its `<script id="report-data" type="application/json">` slot and screenshots embedded |
+| `GET /api/reports/{key}/export` | the report as one self-contained HTML file: `static/report/index.html` with the report written into its `<script id="report-data" type="application/json">` slot and screenshots embedded. Consoles ride along while they are small (400 KB each, 2.5 MB in all), together with the terminal that plays them; a longer one is named as left out |
 
 The report page must therefore work from a single file: styles and scripts inline, nothing fetched from this
 server. With an empty data slot it reads `?key=` and fetches `/api/reports/<key>` instead.
+
+Each attempt carries `console`: `{mode, cols, rows, duration, lead, markers, capped, bytes}` (as `/api/runs/{id}/console`),
+`{private: true}` for a private room, whose console is never shown in a report, or null. The served page fetches
+the recording and the terminal on first play; an exported file has them inside (`console.cast`).
 
 `report`:
 

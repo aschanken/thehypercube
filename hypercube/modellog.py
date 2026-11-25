@@ -128,7 +128,9 @@ class Assembler:
 
 
 class ModelRecorder:
-    def __init__(self, upstream: str, run_dir: Path, trace):
+    def __init__(self, upstream: str, run_dir: Path, trace, bind: str = "127.0.0.1", advertise: str | None = None):
+        """`bind` is the address to listen on; `advertise` the host name the agent is told to call, when that is
+        not the bind address (console mode: the room reaches the recorder through a relay, as model-host)."""
         u = upstream.rstrip("/")
         if u.endswith("/v1"):
             u = u[:-3]
@@ -153,14 +155,15 @@ class ModelRecorder:
 
             do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_HEAD = _any
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.advertise = advertise or bind
+        self.server = ThreadingHTTPServer((bind, 0), Handler)
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 
     def start(self) -> dict[str, str]:
         self.thread.start()
-        base = f"http://127.0.0.1:{self.port}"
+        base = f"http://{self.advertise}:{self.port}"
         return {"HC_MODEL_URL": base + "/v1", "HC_MODEL_BASE": base}
 
     def stop(self) -> None:

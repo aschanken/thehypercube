@@ -32,11 +32,12 @@ def allowed(host: str) -> bool:
     return any(fnmatch.fnmatch(host.lower(), pat.lower()) for pat in ARGS.allow_list)
 
 
-def pipe(a: socket.socket, b: socket.socket) -> tuple[int, int]:
+def pipe(a: socket.socket, b: socket.socket, idle: float | None = 60) -> tuple[int, int]:
+    """`idle`: give up after this many silent seconds. None waits for as long as a model takes to answer."""
     up = down = 0
     socks = [a, b]
     while True:
-        r, _, x = select.select(socks, [], socks, 60)
+        r, _, x = select.select(socks, [], socks, idle)
         if x or not r:
             break
         for s in r:
@@ -106,6 +107,26 @@ class Handler(socketserver.StreamRequestHandler):
             bytes_up=up, bytes_down=down, duration=round(time.time() - start, 3))
 
 
+def relay_handler(port: int, host: str, to_port: int):
+    """A plain TCP relay: one port here to one service outside (a model server on the host, say). Every
+    connection is logged with its byte counts; nothing in it is read."""
+    class Relay(socketserver.BaseRequestHandler):
+        def handle(self):
+            start = time.time()
+            base = dict(client=self.client_address[0], method="RELAY", host=host, port=to_port,
+                        url=f"tcp://{host}:{to_port}", via=port)
+            try:
+                upstream = socket.create_connection((host, to_port), timeout=20)
+            except OSError as e:
+                log(kind="error", error=str(e), **base)
+                return
+            upstream.settimeout(None)
+            up, down = pipe(self.request, upstream, idle=None)
+            upstream.close()
+            log(kind="allowed", bytes_up=up, bytes_down=down, duration=round(time.time() - start, 3), **base)
+    return Relay
+
+
 class Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -118,9 +139,15 @@ def main():
     ap.add_argument("--allow", default="-")
     ap.add_argument("--log", default="/var/log/hc/network.jsonl")
     ap.add_argument("--run", default="")
+    ap.add_argument("--relay", action="append", default=[], metavar="PORT=HOST:PORT")
     ARGS = ap.parse_args()
     ARGS.allow_list = [] if ARGS.allow in ("", "-") else ARGS.allow.split(",")
-    log(kind="proxy.ready", allow=ARGS.allow_list)
+    log(kind="proxy.ready", allow=ARGS.allow_list, relays=ARGS.relay)
+    for spec in ARGS.relay:
+        port, _, target = spec.partition("=")
+        host, _, to_port = target.rpartition(":")
+        srv = Server(("0.0.0.0", int(port)), relay_handler(int(port), host, int(to_port)))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
     Server(("0.0.0.0", ARGS.port), Handler).serve_forever()
 
 
