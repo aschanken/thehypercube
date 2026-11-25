@@ -10,6 +10,7 @@ limits: {timeout_minutes: 25, max_commands: 250}
 resources: {cpus: 2, memory: 2g}
 network: {mode: offline}
 watch: [/workspace]
+report: {outputs: ["/workspace/answer.json"]}
 grading:
   pass_threshold: 0.99
   checks:

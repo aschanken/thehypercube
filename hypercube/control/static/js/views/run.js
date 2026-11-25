@@ -2,6 +2,7 @@
 // The run store does the bookkeeping; this file is layout and the activity feed.
 import { html, cx, useState, useEffect, useRef, useMemo } from '../lib/h.js';
 import { api } from '../lib/api.js';
+import { OutputCard } from '../components/output.js';
 import { createRunStore } from '../lib/live.js';
 import { des, campaigns } from '../lib/store.js';
 import { Clock, Counters, Gauges, PhaseRail, LiveLamp } from '../components/instruments.js';
@@ -54,7 +55,7 @@ function Feed({ store }) {
   const [tab, setTab] = useState('activity'), [open, setOpen] = useState(null);
   const items = useMemo(() => store.feed.slice(-160).reverse(), [store.version.value]);
   const files = [...store.files.values()].sort((a, b) => b.last - a.last);
-  const tabs = [{ value: 'activity', label: 'Activity' }, { value: 'files', label: `Files ${files.length}` }, { value: 'trip', label: `Tripwires ${store.tripwires.length}` }, ...(store.shots.length ? [{ value: 'shots', label: `Shots ${store.shots.length}` }] : [])];
+  const tabs = [{ value: 'activity', label: 'Activity' }, { value: 'files', label: `Files ${files.length}` }, { value: 'trip', label: `Tripwires ${store.tripwires.length}` }, { value: 'output', label: store.shots.length ? `Output · ${store.shots.length} ${store.shots.length === 1 ? 'photo' : 'photos'}` : 'Output' }];
   return html`<section class="feed panel" aria-label="Activity">
     <header class="feed-head"><${Seg} small value=${tab} options=${tabs} onChange=${setTab} label="What to show" />${store.task?.private_output && html`<span class="private-tag" title="This room is private. On your own machine you see its commands and output in full. A report, the export and the Warden only ever get each action's kind, timing and exit code."><${Icon} name="lock" size=${12} /> private room: shown here, withheld in reports</span>`}</header>
     <${NowLine} store=${store} />
@@ -62,7 +63,7 @@ function Feed({ store }) {
       ${!items.length && html`<li class="fr fr--phase"><span>Nothing has happened yet</span></li>`}</ol>`}
     ${tab === 'files' && html`<ul class="filelist">${files.length ? files.map((f) => html`<li><${Icon} name="file" /><code>${f.path}</code><span class="filelist-n">${f.writes ? html`<b class="is-write">${f.writes} written</b>` : ''}${f.reads ? html`<b>${f.reads} read</b>` : ''}</span><span class="dim">${bytes(f.bytes)} · ${clockStr(f.last)}</span></li>`) : html`<li class="quiet">No files touched yet.</li>`}</ul>`}
     ${tab === 'trip' && html`<ul class="triplist">${store.tripwires.length ? store.tripwires.map((w) => html`<li class=${`is-${w.severity}`}><${Icon} name="warn" /><div><b>${w.rule}</b> <span class="dim">at ${clockStr(w.t)} · ${w.severity}</span><p>${w.message}</p></div></li>`) : html`<li class="quiet">No tripwire has fired. Tripwires never change a score; they mark things worth a look.</li>`}</ul>`}
-    ${tab === 'shots' && html`<div class="shots">${store.shots.map((s) => html`<figure><img src=${api.resolve ? api.resolve(s.url) : s.url} alt=${s.title} /><figcaption><b>${s.title || s.file}</b>${s.caption ? ` ${s.caption}` : ''}${s.rebuilt && html` <span class="exhibit-tag" title="This attempt ran before rooms were photographed. The picture was taken afterwards, of the room rebuilt from the exact files the attempt left.">taken afterwards</span>`}</figcaption></figure>`)}</div>`}
+    ${tab === 'output' && html`<${OutputCard} runId=${store.run.run_id} shots=${store.shots} ended=${!!store.ended || !store.run?.live} />`}
   </section>`;
 }
 

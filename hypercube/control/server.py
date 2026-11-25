@@ -15,10 +15,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 
 from .. import __version__
 from ..config import settings
+from . import access as accessmod
 from . import claude as claudemod
 from .auth import COOKIE, SESSION_DAYS, Auth
 from .campaigns import Campaigns, ConfigError
@@ -163,8 +164,23 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     async def session(request: Request):
         me = who(request)
         return {"signed_in": bool(me), "user": me and me["user"], "name": me and me["name"], "method": me and me["method"],
-                "claude": claudemod.status() if me else None, "version": __version__,
+                "claude": claudemod.status() if me else None, "version": __version__, "base": base,
                 "runs_dir": str(store.runs_dir) if me else None}
+
+    @app.get("/api/claude")
+    async def claude_get():
+        return claudemod.status()
+
+    @app.put("/api/claude")
+    async def claude_put(request: Request):
+        """{mode?: login|key|auto, api_key?, forget_key?}. The key is write-only: nothing ever returns it."""
+        body = await request.json()
+        try:
+            await bg(accessmod.update, body.get("mode"), body.get("api_key"), bool(body.get("forget_key")))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        claudemod.reset()
+        return claudemod.status()
 
     def _signed_in(response, user: str = "key"):
         response.set_cookie(COOKIE, auth.issue(user), max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax", path="/")
@@ -250,6 +266,23 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
                     yield ": still here\n\n"
                 part = nxt
         return stream(gen())
+
+    @app.get("/api/runs/{run_id}/output")
+    async def run_output(run_id: str):
+        return await bg(store.output, run_id)
+
+    @app.get("/api/runs/{run_id}/output/files/{path:path}")
+    async def run_output_file(run_id: str, path: str, request: Request, diff: bool = False):
+        """One file the run left. A page is served so that it can run, but boxed in: no access to this server's
+        own pages or data, and nothing loadable from outside the run's own files."""
+        data, ctype = await bg(store.output_file, run_id, path, diff)
+        host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+        scheme = request.headers.get("x-forwarded-proto") or request.url.scheme
+        own = f"{scheme}://{host}{base}/api/runs/{run_id}/output/files/"
+        return Response(data, media_type=ctype, headers={
+            "Content-Security-Policy": f"sandbox allow-scripts; default-src 'unsafe-inline' 'unsafe-eval' data: blob: {own}; "
+                                       "form-action 'none'; base-uri 'none'",
+            "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600", "Referrer-Policy": "no-referrer"})
 
     @app.get("/api/runs/{run_id}/shots/{name}")
     async def shot(run_id: str, name: str):

@@ -200,3 +200,94 @@ def test_spread_and_compare_flag_noise(tmp_path):
     assert rows["t"]["checks"]["x"] == {"n": 4, "passed": 2, "rate": 0.5}
     assert rows["t"]["spread"]["minutes"] == {"median": 2.5, "min": 1.0, "max": 4.0, "sd": 1.291, "n": 4}
     assert "x " in report.spread_report(tmp_path, label="A")
+
+
+def _types(blocks):
+    return [b["type"] for b in blocks] + [t for b in blocks for t in _types(b.get("blocks") or [])]
+
+
+def test_html_report_shows_diagnostics_only_where_recorded(tmp_path):
+    from hypercube import html_report, report, reportkit
+    start = {"ts": 1000, "seq": 1, "source": "harness", "kind": "agent.start", "data": {}}
+    end = {"ts": 1010, "seq": 9, "source": "harness", "kind": "agent.end", "data": {}}
+    failure = {"expected": "parents [a, b]", "actual": "parents [a]", "rule": "Don't rebase, squash, reset or recreate the history.",
+               "last_touch": {"seq": 4, "how": "checkpoints", "cmd": "git reset --hard HEAD~1", "phase": "chunk 2: tidy"}}
+    check = {"id": "history", "title": "HEAD is a merge commit", "required": True, "passed": False, "score": 0, "skipped": False,
+             "detail": "parents [a]"}
+    (tmp_path / "rich").mkdir()
+    rich = _run(tmp_path / "rich", [start, _ex(2, ": sync; git status", 1, "chunk 1: survey"), _ex(3, ": sync; git status", 2, "chunk 1: survey"),
+                                    _ex(4, "git reset --hard HEAD~1", 3, "chunk 2: tidy"), _ex(5, "ls", 4, "chunk 2: tidy"),
+                                    {"ts": 1005, "seq": 6, "source": "harness", "kind": "budget.exhausted", "data": {"seq": 5, "limit": 4}}, end],
+                {"passed": False, "score": 0, "checks": [{**check, "failure": failure}]},
+                {"run_id": "rich", "label": "lad", "budget_exhausted": {"refused": 2}})
+    (rich / "timeline.json").write_text(json.dumps({
+        "graded": 2, "checkpoints": 2, "every": 1, "refined": True,
+        "points": [{"n": 1, "seq": 3, "phase": "chunk 1: survey", "score": 1.0, "passed": True, "checks": {"history": "pass"}},
+                   {"n": 2, "seq": 4, "phase": "chunk 2: tidy", "score": 0.0, "passed": False, "checks": {"history": "fail"}}],
+        "checks": {"history": {"final": "fail", "first_pass": None, "last_change": None, "series": [[1, "pass"], [2, "fail"]],
+                               "broke": [{"seq": 4, "cmd": "git reset --hard HEAD~1", "phase": "chunk 2: tidy", "n": 2, "exact": True}]}}}))
+    (tmp_path / "plain").mkdir()
+    _run(tmp_path / "plain", [start, _ex(2, "git status", 1), _ex(3, "ls", 2), end],
+                 {"passed": False, "score": 0, "checks": [check]}, {"run_id": "plain", "label": "old"})
+    spec = html_report.eval_spec(report.all_metrics(tmp_path, recompute=True), subject="lad")
+    reportkit.build(spec)   # every block type is one the page knows
+
+    d = spec["details"]["rich"]["blocks"]
+    assert {"ledger", "strip"} <= set(_types(d))
+    ledger = next(b for b in d if b["type"] == "ledger")
+    assert (ledger["used"], ledger["limit"], ledger["refused"]) == (4, 4, 2) and ledger["cells"] == ["sync", "sync", "agent", "agent"]
+    assert [(p["name"], p["hatch"], p["value"]) for p in ledger["parts"]] == [("sync", True, 2), ("agent", False, 2)]
+    assert ledger["stamps"][0]["label"] == "Budget spent"
+    item = next(b for b in d if b["type"] == "checks")["items"][0]
+    assert item["rule"].startswith("Don't rebase") and (item["expected"], item["actual"]) == ("parents [a, b]", "parents [a]")
+    assert item["touch"]["seq"] == 4 and item["touch"]["phase"] == "chunk 2: tidy"
+    strip = next(b for b in d if b["type"] == "strip")
+    assert strip["rows"][0]["cells"] == ["pass", "fail"] and strip["rows"][0]["broke"] == [1]
+    assert "seq 4" in strip["events"][0]["text"] and "chunk 2: tidy" in strip["events"][0]["text"]
+    tape = next(b for b in d if b["type"] == "tape")
+    assert [x["label"] for x in tape["lanes"][0]["bands"]] == ["chunk 1: survey", "chunk 2: tidy"]
+    log = next(b for b in d if b["type"] == "log")["steps"]
+    assert log[0]["tag"] == "sync" and log[0]["phase"] == "chunk 1: survey" and "tag" not in log[2]
+    # in_model_s was never recorded: the page says so and shows no figure for it
+    model = next(b for b in d if b.get("title") == "Model time against command time")
+    assert model["items"][0]["value"] is None and model["items"][0]["note"] == "not measured" and "not measured" in model["note"]
+    assert not any(b.get("title") == "Model calls by tag" for b in d)
+
+    old = spec["details"]["plain"]["blocks"]
+    assert _types(old) == ["callout", "kv", "checks", "tape", "log", "kv", "code"]
+    assert set(next(b for b in old if b["type"] == "checks")["items"][0]) == {"label", "state", "required", "right", "text"}
+    assert all(set(st) == {"t", "kind", "cmd", "exit", "dur", "out"} for st in next(b for b in old if b["type"] == "log")["steps"])
+    assert len(next(b for b in old if b["type"] == "tape")["lanes"]) == 1
+    assert "spread" not in [s["id"] for s in spec["sections"]]   # nothing was run twice
+
+
+def test_html_report_spread_and_noise(tmp_path):
+    from hypercube import html_report, report, reportkit
+    for i, ok in enumerate([True, False, True, False]):
+        _fake(tmp_path, f"a{i}", "A", "t", ok, {"x": 1.0 if ok else 0.0, "y": 1.0}, minutes=1 + i)
+    for i, ok in enumerate([True, True, True, False]):
+        _fake(tmp_path, f"b{i}", "B", "t", ok, {"x": 1.0 if ok else 0.0, "y": 0.0})
+    for name in list(p.name for p in tmp_path.iterdir()):
+        (tmp_path / name / "trace.jsonl").write_text("")
+    mets = report.all_metrics(tmp_path)
+    for m in mets:   # the fields the page reads from every run, which _fake leaves out
+        m["actions"].update(failed=0), m["time"].update(in_commands_s=1), m.setdefault("changes", {})
+    spec = html_report.eval_spec(mets, subject="B")
+    reportkit.build(spec)
+    sure = next(s for s in spec["sections"] if s["id"] == "spread")["blocks"]
+    rows = {r["who"]: r for r in sure[0]["rows"]}
+    assert (rows["A"]["runs"], rows["A"]["pass"], rows["B"]["pass"]) == (4, 0.5, 0.75)
+    matrix = next(b for b in sure if b["type"] == "matrix")
+    assert [c["label"] for c in matrix["cols"]] == ["B", "A"]
+    assert {r["label"]: [c["label"] for c in r["cells"]] for r in matrix["rows"]} == {"x": ["3/4", "2/4"], "y": ["0/4", "4/4"]}
+    minutes = next(b for b in _blocks(sure) if b.get("title") == "Minutes per run")
+    a = next(it for it in minutes["items"] if it["series"] == "A")
+    assert (a["min"], a["max"], a["median"], a["sd"], a["n"]) == (1.0, 4.0, 2.5, 1.291, 4) and a["values"] == [1.0, 2.0, 3.0, 4.0]
+    noise = next(b for s in spec["sections"] if s["id"] == "agents" for b in s["blocks"] if b.get("title", "").startswith("Signal or noise"))
+    by = {r["what"]: r for r in noise["rows"]}
+    assert by["t"]["verdict"]["label"].startswith("noise") and by["t"]["verdict"]["tone"] == "muted" and by["t"]["delta"] == "+25 pts"
+    assert by["y"]["verdict"]["label"].startswith("beyond spread") and by["y"]["verdict"]["tone"] == "bad"
+
+
+def _blocks(blocks):
+    return [x for b in blocks for x in [b, *_blocks(b.get("blocks") or [])]]

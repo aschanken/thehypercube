@@ -44,7 +44,7 @@ button.chip:hover { border-color: var(--ink-2); color: var(--ink); } .chip.is-on
 .seg { display: inline-flex; border: 1px solid var(--seam-2); background: var(--panel); max-width: 100%; overflow-x: auto; }
 .seg-opt { height: 32px; padding: 0 12px; font: 500 var(--t-12)/1 var(--f-ui); color: var(--ink-2); border-right: 1px solid var(--seam); white-space: nowrap; }
 .seg-opt:last-child { border-right: 0; } .seg-opt:hover { color: var(--ink); }
-.seg-opt.is-on { background: var(--ink); color: var(--bg); }
+.seg-opt.is-on { background: var(--ink); color: var(--bg); } .seg-opt:disabled { color: var(--ink-3); opacity: .55; cursor: not-allowed; }
 .seg--small .seg-opt { height: 26px; padding: 0 9px; font-size: var(--t-11); }
 .switch { display: inline-flex; align-items: center; gap: 8px; height: 32px; }
 .switch-bolt { width: 40px; height: 18px; border: 1px solid var(--seam-2); background: var(--panel); position: relative; }

@@ -233,6 +233,14 @@ per task and per check, with each side's run count, and flags any difference no 
 spread (the larger sample sd of the two sides) as "within noise"; with one run on a side it says it can't tell.
 Runs marked not comparable are left out unless `--include-not-comparable`.
 
+**In the HTML report** (`hypercube report --html`): a run that recorded any of this gets, in its drill-down,
+the command budget as a ledger (the agent's own commands solid, the harness's tagged bookkeeping hatched, refused
+commands past a wall), the most repeated commands, phase bands on the clock and dividers in the replay, model calls
+by tag and model time against command time, each failed check's rule, expected and actual and last touch, and,
+with timeline.json, a trap record of every check across the checkpoints. Repeated runs add a "How sure is it"
+section (pass rates, per-check pass rates, spread of minutes, model calls and commands), and the comparison
+gains a per-check signal-or-noise table. Runs without these records render as before.
+
 **Trying it without a model**: `tests/stubs/stub_engine.py` is a scripted OpenAI-compatible server and
 `tests/stubs/stub_agent.py` a minimal agent that tags its calls and prints status lines. With every flag on:
 
@@ -262,6 +270,14 @@ A web interface over the same `runs/` folder: browse past runs, launch campaigns
 queued one at a time, up to four rooms in parallel), stop them, and watch any run live, including ones started
 from a terminal. Finished runs can be replayed at up to 64x. See [docs/control-room.md](docs/control-room.md)
 for the API and the event streams.
+
+A series meant to be compared with another is started as a campaign, from the launch form or from a terminal:
+`hypercube campaign start all --label my-agent --agent-cmd './agent.sh' --repeat 3` (then `campaign list`,
+`campaign status <id>`). The control room's Guide page says how to make series comparable.
+
+Each run page and report has an Output section: the files the subject left, opened in place, and pictures of
+any page it built. The Operator and the Warden use the machine's Claude Code sign-in; an Anthropic API key can be
+stored beside it on the sign-in page and switched to, by hand or automatically when the sign-in runs out.
 
 ## Environment variables
 

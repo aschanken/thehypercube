@@ -6,9 +6,13 @@ built from, so a few hundred runs cost one directory listing per request.
 
 from __future__ import annotations
 
+import fnmatch
+import gzip
+import io
 import json
 import os
 import re
+import tarfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,7 +38,23 @@ def mask(text):
     """Email addresses and HC_REDACT strings never leave the server, in any view."""
     if not isinstance(text, (str, list, dict)):
         return text
-    return html_report.redact(text, os.environ.get("HC_REDACT", "").split(","))[0]
+    from . import access   # the API key, should anything ever echo it
+    out = html_report.redact(text, os.environ.get("HC_REDACT", "").split(",") + access.redactions())[0]
+    return access.KEY.sub("[api key]", out) if isinstance(out, str) else out
+
+
+MIME = {".html": "text/html", ".htm": "text/html", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript",
+        ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+        ".gif": "image/gif", ".webp": "image/webp", ".ico": "image/x-icon", ".woff2": "font/woff2", ".woff": "font/woff",
+        ".md": "text/plain", ".txt": "text/plain", ".csv": "text/plain", ".wasm": "application/wasm"}
+KINDS = {"page": (".html", ".htm"), "image": (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico"), "markdown": (".md", ".markdown"),
+         "data": (".json", ".jsonl", ".csv", ".tsv", ".yaml", ".yml", ".toml", ".xml"), "font": (".woff", ".woff2", ".ttf", ".otf"),
+         "binary": (".zip", ".gz", ".tar", ".pdf", ".db", ".sqlite", ".sqlite3", ".so", ".o", ".bin", ".wasm", ".whl", ".pyc")}
+
+
+def file_kind(path: str) -> str:
+    ext = Path(path).suffix.lower()
+    return next((k for k, exts in KINDS.items() if ext in exts), "text")
 
 
 def _read(path: Path):
@@ -301,9 +321,78 @@ class Store:
                  if p.suffix.lower() in IMAGE_TYPES and p.name not in listed]
         return [{"file": x["file"], "title": x.get("title"), "caption": x.get("caption"), "width": x.get("width"),
                  "height": x.get("height"), "url": f"/api/runs/{run_id}/shots/{x['file']}",
-                 **({"rebuilt": x["rebuilt"]} if x.get("rebuilt") else {})}
+                 **({"rebuilt": x["rebuilt"]} if x.get("rebuilt") else {}), **({"auto": True} if x.get("auto") else {})}
                 for x in meta if isinstance(x, dict) and (d / str(x.get("file"))).is_file()
                 and Path(str(x.get("file"))).suffix.lower() in IMAGE_TYPES]
+
+    # ---------------- what a run produced ----------------
+    def output(self, run_id: str, withhold: bool = False) -> dict:
+        """The files the subject added or changed, the task's named outputs first, with its pictures. `kept`
+        files can be read back (`output_file`); the rest were too large to keep or sit in a dependency folder.
+        With `withhold`, a private room gives counts only."""
+        d = self.run_dir(run_id)
+        fs = _read(d / "fs_diff.json") or {}
+        after = (_read(d / "snapshots" / "after.json") or {}).get("files") or {}
+        kept = self._kept(d)
+        t = self._task_or_none(self.summary(run_id)["task"])
+        named = ((t.spec.get("report") or {}).get("outputs") or []) if t else []
+        patches = fs.get("patches") or {}
+        files = []
+        for state in ("added", "changed"):
+            for f in fs.get(state) or []:
+                path = f["path"]
+                diff = patches.get(path) or ""
+                files.append({"path": path, "state": state, "size": (after.get(path) or {}).get("size", f.get("size")),
+                              "kind": file_kind(path), "kept": path in kept,
+                              "named": any(fnmatch.fnmatch(path, g) for g in named),
+                              "plus": sum(1 for l in diff.splitlines() if l.startswith("+") and not l.startswith("+++")),
+                              "minus": sum(1 for l in diff.splitlines() if l.startswith("-") and not l.startswith("---"))})
+        files.sort(key=lambda f: (not f["named"], f["state"] != "added", f["path"]))
+        private = withhold and self.private(run_id)
+        out = {"run_id": run_id, "private": private, "recorded": bool(fs),
+               "counts": {"added": len(fs.get("added") or []), "changed": len(fs.get("changed") or []),
+                          "deleted": len(fs.get("deleted") or []), "other": fs.get("noise_changes") or 0},
+               "files": [] if private else files[:400], "more": max(0, len(files) - 400),
+               "deleted": [] if private else [f["path"] for f in fs.get("deleted") or []][:100],
+               "ports": [] if private else [m.group(1) for line in fs.get("ports_opened") or []
+                                           for m in [re.search(r"LISTEN\s+\S+\s+\S+\s+(\S+)", line)] if m],
+               "shots": self.shots(run_id), "shots_note": self.shots_note(run_id)}
+        return mask(out)
+
+    def _kept(self, d: Path) -> set[str]:
+        try:
+            with gzip.open(d / "snapshots" / "after.tar.gz", "rb") as fh:
+                raw = fh.read()
+            if not raw:
+                return set()
+            with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
+                return {"/" + m.name.lstrip("./") for m in tar if m.isfile()}
+        except (OSError, tarfile.TarError, EOFError):
+            return set()
+
+    def output_file(self, run_id: str, path: str, diff: bool = False) -> tuple[bytes, str]:
+        """(bytes, content type) of one file as the subject left it, or its diff against the start state.
+        Only files the run added or changed can be read. Text is masked like everything else."""
+        d = self.run_dir(run_id)
+        path = "/" + path.lstrip("/")
+        fs = _read(d / "fs_diff.json") or {}
+        if path not in {f["path"] for k in ("added", "changed") for f in fs.get(k) or []}:
+            raise NotFound(path)
+        if diff:
+            return mask((fs.get("patches") or {}).get(path) or "").encode(), "text/plain; charset=utf-8"
+        try:
+            with gzip.open(d / "snapshots" / "after.tar.gz", "rb") as fh, tarfile.open(fileobj=io.BytesIO(fh.read())) as tar:
+                for m in tar:
+                    if m.isfile() and "/" + m.name.lstrip("./") == path:
+                        data = tar.extractfile(m).read()
+                        kind = file_kind(path)
+                        if kind in ("image", "binary", "font"):
+                            return data, MIME.get(Path(path).suffix.lower(), "application/octet-stream")
+                        text = mask(data.decode("utf-8", "replace"))
+                        return text.encode(), MIME.get(Path(path).suffix.lower(), "text/plain") + "; charset=utf-8"
+        except (OSError, tarfile.TarError, EOFError):
+            pass
+        raise NotFound(path)
 
     def shots_note(self, run_id: str) -> str | None:
         """Why a run of a room with pictures has none, in a sentence, when that is on record."""
@@ -432,7 +521,7 @@ class Store:
         runs = self.runs()
         mine = [r for r in runs if r["task"] == t.id]
         out = {**self._task_summary(t, runs), "prompt": t.prompt, "runs": mine}
-        if t.grading.get("shots"):  # what each attempt built, and where there is no picture, why
+        if t.grading.get("shots") or any(r["shots"] for r in mine):  # what each attempt built; where no picture, why
             out["shots"] = {r["run_id"]: self.shots(r["run_id"]) for r in mine if r["shots"]}
             out["shots_notes"] = {r["run_id"]: n for r in mine if not r["shots"] and not r["live"]
                                   for n in [self.shots_note(r["run_id"])] if n}

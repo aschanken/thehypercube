@@ -15,6 +15,7 @@ from typing import Any, AsyncIterator, Callable
 
 from . import campaigns as camp
 from . import claude
+from . import access
 from .agents import Translator, build_options, explain, tool_error, tool_result
 from .forecast import forecast
 from .presets import Presets
@@ -219,6 +220,9 @@ def sdk_brain(tools: OperatorTools):
     return ClaudeSDKClient(build_options("operator", SYSTEM, tools.sdk_tools(), max_turns=16))
 
 
+SWITCHED = "The Claude sign-in could not answer, so the control room has switched to the API key. Send that again."
+
+
 class OperatorSession:
     """One conversation. `say` queues a message and yields interface events until the Operator has answered."""
 
@@ -249,6 +253,12 @@ class OperatorSession:
                         async for msg in brain.receive_response():
                             for ev in translate(msg):
                                 if ev["type"] == "done":
+                                    switched = ev.get("is_error") and access.failed(ev.get("message"), claude.signed_out(ev.get("message")))
+                                    if switched:   # this conversation's process is bound to the sign-in: end it
+                                        claude.reset()
+                                        out.put_nowait({"type": "error", "message": SWITCHED})
+                                        out.put_nowait({"type": "done", "is_error": True})
+                                        return
                                     claude.note(not claude.signed_out(ev.get("message")), ev.get("message") or "")
                                 out.put_nowait(ev)
                     except Exception as e:  # one failed turn must not end the conversation's stream silently
@@ -263,7 +273,10 @@ class OperatorSession:
                 out.put_nowait({"type": "error", "message": explain(f"{type(e).__name__}: {e}")})
                 out.put_nowait({"type": "done", "is_error": True})
             self._failed = explain(f"{type(e).__name__}: {e}")
-            if claude.signed_out(self._failed):
+            if access.failed(self._failed, claude.signed_out(self._failed)):
+                self._failed = SWITCHED
+                claude.reset()
+            elif claude.signed_out(self._failed):
                 claude.note(False, self._failed)
 
     async def say(self, text: str, form: dict | None) -> AsyncIterator[dict]:

@@ -3,7 +3,7 @@ const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>'
 const TICK = String.fromCharCode(96);
 const CODE = new RegExp(TICK + '([^' + TICK + ']+)' + TICK, 'g');
 const FENCE = new RegExp('^' + TICK + TICK + TICK);
-const inline = (s) => esc(s).replace(CODE, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
+const inline = (s) => esc(s).replace(CODE, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>').replace(/\[([^\]]+)\]\((#\/[^)\s]*|https?:\/\/[^)\s]+)\)/g, '<a class="link" href="$2">$1</a>');
 export function md(src) {
   const lines = src.replace(/\r/g, '').split('\n'), out = [];
   let i = 0, list = null;
