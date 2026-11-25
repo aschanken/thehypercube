@@ -284,6 +284,12 @@ Each run page and report has an Output section: the files the subject left, open
 any page it built. The Operator and the Warden use the machine's Claude Code sign-in; an Anthropic API key can be
 stored beside it on the sign-in page and switched to, by hand or automatically when the sign-in runs out.
 
+## Using it from another project
+
+`skills/hypercube/SKILL.md` is a Claude skill for sessions in other projects (a harness under test, say): where
+the suite runs, how to start and name a campaign, hatch against console mode, the diagnostics and how to read the
+results, with every command and flag. `tests/test_skill.py` keeps its command reference in step with the CLI.
+
 ## Environment variables
 
 | variable | purpose |
