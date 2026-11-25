@@ -162,3 +162,41 @@ def test_peek_renders_a_failed_check(tmp_path):
     text = peek.render(_run(tmp_path, trace, grades))
     for want in ("sync", "2×", "✗ history", "parents [a]", "Don't rebase", "seq 4"):
         assert want in text, want
+
+
+def _fake(tmp_path, name, who, task, passed, checks, minutes=1.0, comparable=True):
+    d = tmp_path / name
+    d.mkdir()
+    (d / "manifest.json").write_text(json.dumps({"run_id": name, "label": who}))
+    (d / "metrics.json").write_text(json.dumps({
+        "metrics_version": metrics.VERSION, "run_id": name, "label": who, "task": task, "agent": {"adapter": "command"},
+        "outcome": {"passed": passed, "score": 1.0 if passed else 0.0, "failure_class": "pass" if passed else "partial",
+                    "checks": checks, "comparable": comparable},
+        "time": {"agent_s": minutes * 60, "between_commands_s": 1}, "model": {"requests": 3, "calls": 3, "total_tokens": 10,
+                                                                             "fresh_tokens": 10, "output": 1, "cost_usd": None,
+                                                                             "cache_hit_rate": None},
+        "actions": {"total": 10, "fail_rate": 0, "test_runs": 0, "longest_repeat_run": 1}}))
+
+
+def test_spread_and_compare_flag_noise(tmp_path):
+    from hypercube import report
+    for i, ok in enumerate([True, False, True, False]):  # A: 50%, noisy
+        _fake(tmp_path, f"a{i}", "A", "t", ok, {"x": 1.0 if ok else 0.0, "y": 1.0}, minutes=1 + i)
+    for i, ok in enumerate([True, True, True, False]):  # B: 75%: within A's spread
+        _fake(tmp_path, f"b{i}", "B", "t", ok, {"x": 1.0 if ok else 0.0, "y": 0.0})
+    _fake(tmp_path, "c0", "A", "u", True, {"x": 1.0})
+    _fake(tmp_path, "c1", "B", "u", False, {"x": 0.0})
+    _fake(tmp_path, "z", "B", "t", True, {"x": 1.0, "y": 1.0}, comparable=False)
+    data = report.compare_data(tmp_path, "A", "B")
+    t, u = data["tasks"]
+    assert (t["n_a"], t["n_b"], t["pass_a"], t["pass_b"]) == (4, 4, 0.5, 0.75)
+    assert t["pass_flag"].startswith("within noise") and u["pass_flag"] == "one run: can't tell"
+    y = next(c for c in t["checks"] if c["check"] == "y")
+    assert y["delta"] == -1.0 and y["flag"].startswith("beyond")  # 100% vs 0%, no spread on either side
+    assert data["left_out_not_comparable"] == ["z"]
+    text = report.compare(tmp_path, "A", "B")
+    assert "within noise" in text and "left out 1 runs" in text
+    rows = {r["task"]: r for r in report.aggregate(report.all_metrics(tmp_path, label="A"))}
+    assert rows["t"]["checks"]["x"] == {"n": 4, "passed": 2, "rate": 0.5}
+    assert rows["t"]["spread"]["minutes"] == {"median": 2.5, "min": 1.0, "max": 4.0, "sd": 1.291, "n": 4}
+    assert "x " in report.spread_report(tmp_path, label="A")
