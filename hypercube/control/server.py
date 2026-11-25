@@ -14,12 +14,13 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 
 from .. import __version__
 from ..config import settings
 from . import access as accessmod
+from . import field as fieldmod
 from . import claude as claudemod
 from .auth import COOKIE, SESSION_DAYS, Auth
 from .campaigns import Campaigns, ConfigError
@@ -223,6 +224,29 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     @app.get("/api/runs/{run_id}")
     async def run(run_id: str):
         return await bg(store.run, run_id)
+
+    @app.get("/api/runs/{run_id}/field")
+    async def run_field(run_id: str, against: str | None = None):
+        """This attempt against the other graded attempts of its class (local or commercial) in the same room."""
+        return await bg(fieldmod.field, store, run_id, against)
+
+    @app.get("/api/classes")
+    async def classes():
+        """Every subject with the class its runs were given, and why."""
+        seen = {}
+        for s in await bg(store.runs, baselines=False):
+            seen.setdefault(s["who"]["key"], {**s["provider"], "key": s["who"]["key"], "name": s["who"]["name"], "runs": 0})["runs"] += 1
+        return sorted(seen.values(), key=lambda x: x["key"])
+
+    @app.put("/api/classes/{key:path}")
+    async def set_class(key: str, body: dict = Body(...)):
+        """Correct a subject's class by hand: {"class": "local" | "commercial" | null}; null returns it to what the
+        runs themselves say. The key is the subject's (harness/model/setup)."""
+        try:
+            await bg(store.classes.put, key, body.get("class"))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        return {"key": key, "class": body.get("class")}
 
     @app.get("/api/runs/{run_id}/steps")
     async def steps(run_id: str, withhold: bool = False):
