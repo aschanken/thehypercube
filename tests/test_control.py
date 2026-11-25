@@ -497,6 +497,7 @@ def test_mask_covers_gits_local_identity():
     from hypercube.control.store import mask
     out = mask({"evidence": "fatal: unable to auto-detect email address (got 'ais@d3sktop.(none)') then -c user.email=a.b@private-mail.io"})
     assert out == {"evidence": "fatal: unable to auto-detect email address (got '[email]') then -c user.email=[email]"}
-    assert mask("git said (got 'root@4f2a9c.') and stopped") == "git said (got '[email]') and stopped"
+    for cut in ("root@4f2a9c.", "root@4f2a9c...", "root@4f2a9c…", "root@4f2a9c.(none)", "ais@d3sktop.lan..."):
+        assert mask(f"git said (got '{cut}') and stopped") == "git said (got '[email]') and stopped", cut
     for keep in ("npm install react@18.3.1 left-pad@latest", "pip install x@git+https://example.com/x.git", "see foo@bar"):
         assert mask(keep) == keep
