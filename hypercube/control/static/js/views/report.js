@@ -11,7 +11,7 @@ export function ReportView({ id, query }) {
     <header class="reportbar"><a class="run-back" href=${id.startsWith('c-') ? `#/campaign/${id}` : '#/archive'} aria-label="Back"><${Icon} name="back" /></a>
       <span class="label">Report</span><b>${id}</b>
       <span class="reportbar-right"><${Seg} small label="Theme" value=${theme} onChange=${setTheme} options=${[{ value: 'light', label: 'inside the room' }, { value: 'dark', label: 'the machine' }]} />
-      ${!FIXTURES && html`<${Btn} href=${`/api/reports/${encodeURIComponent(id)}/export`} icon="open">Export one file<//>`}</span></header>
+      ${!FIXTURES && html`<${Btn} href=${api.exportUrl(id)} icon="open">Export one file<//>`}</span></header>
     <iframe class="reportframe" title="The report" src=${src}></iframe>
   </div>`;
 }

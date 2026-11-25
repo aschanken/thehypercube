@@ -177,11 +177,12 @@
     let src = q.get('src'); const key = q.get('key');
     if (src) { try { const u = new URL(src, location.href); if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(src) || u.origin !== location.origin) src = null; } catch (e) { src = null; } }
     const base = src ? new URL('..', new URL(src, location.href)).href : '';
-    const o = { resolve: (u) => (/^(data:|https?:|\/)/.test(u) || !base ? u : base + u), runHref: !embedded && (key || src) ? (id) => `../index.html${src ? `?fixtures=${encodeURIComponent(base)}` : ''}#/run/${id}?replay=1` : null };
+    // this page lives in report/, one level below the control room, so server addresses (/api/...) go up one
+    const o = { resolve: (u) => (/^\/api\//.test(u) ? `..${u}` : /^(data:|https?:|\/)/.test(u) || !base ? u : base + u), runHref: !embedded && (key || src) ? (id) => `../index.html${src ? `?fixtures=${encodeURIComponent(base)}` : ''}#/run/${id}?replay=1` : null };
     const show = (R) => { document.title = `${R.label} · report`; render(R, root, o); if (location.hash) { const el = document.getElementById(location.hash.slice(1)); if (el) el.scrollIntoView(); } };
     if (embedded) { try { const d = JSON.parse(embedded); show(d.report || d); } catch (e) { fault(root, 'The report data in this file could not be read.'); } return; }
     if (!src && !key) { fault(root, q.get('src') ? 'That source is not allowed: ?src= takes a relative address on this same server.' : 'Open this page with ?key=<campaign id or s-label>, or export a report from the control room.'); return; }
-    const url = src || `/api/reports/${encodeURIComponent(key)}`;
+    const url = src || `../api/reports/${encodeURIComponent(key)}`;
     let waited = false;
     const poll = () => fetch(url, { credentials: 'same-origin' }).then((r) => { if (!r.ok) throw new Error(r.status === 404 ? 'No report has been written under that key yet.' : `The control room answered ${r.status}.`); return r.json(); })
       .then((d) => { if (d.report) show(d.report); else if (d.status && d.status.state === 'failed') fault(root, `The report could not be written. ${d.status.note || ''}`); else { waited = true; waiting(root, d.key || key, d.status); setTimeout(poll, 2000); } })
