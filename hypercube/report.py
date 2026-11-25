@@ -73,6 +73,32 @@ def _fmt(x, nd=0):
     return str(x)
 
 
+def spread(xs) -> dict | None:
+    """median, min, max and sample sd of the numbers in xs (None when there are none)."""
+    xs = [x for x in xs if isinstance(x, (int, float)) and not isinstance(x, bool)]
+    if not xs:
+        return None
+    return {"median": round(statistics.median(xs), 3), "min": round(min(xs), 3), "max": round(max(xs), 3),
+            "sd": round(statistics.stdev(xs), 3) if len(xs) > 1 else None, "n": len(xs)}
+
+
+def model_calls(m: dict):
+    md = m.get("model") or {}
+    return md.get("calls") if md.get("calls") is not None else (md.get("requests") or None)
+
+
+def check_rates(ms: list[dict]) -> dict:
+    """Per check: runs where it was graded, and the share of them where it passed."""
+    out: dict[str, dict] = {}
+    for m in ms:
+        for cid, score in (m["outcome"].get("checks") or {}).items():
+            row = out.setdefault(cid, {"n": 0, "passed": 0})
+            if score is not None:
+                row["n"] += 1
+                row["passed"] += 1 if score >= 0.999 else 0
+    return {k: {**v, "rate": round(v["passed"] / v["n"], 3) if v["n"] else None} for k, v in out.items()}
+
+
 def aggregate(mets: list[dict], by: str = "task") -> list[dict]:
     """One row per (who, task) or per who. pass@k: any of k runs passed; pass^k: all of them did."""
     groups: dict[tuple, list[dict]] = defaultdict(list)
@@ -109,6 +135,11 @@ def aggregate(mets: list[dict], by: str = "task") -> list[dict]:
             "cost_total_usd": round(sum(costs), 4) if costs else None,
             "loops": sum(1 for m in ms if m["actions"]["longest_repeat_run"] >= 5),
             "failures": dict(fcls.most_common()),
+            "not_comparable": sum(1 for m in ms if not m["outcome"].get("comparable", True)),
+            "checks": check_rates(ms) if by == "task" else None,
+            "spread": {"minutes": spread([(m["time"]["agent_s"] or 0) / 60 for m in ms]),
+                       "model_calls": spread([model_calls(m) for m in ms]),
+                       "commands": spread([m["actions"]["total"] for m in ms])},
         })
     return rows
 
@@ -156,27 +187,114 @@ def table(runs_dir: Path, fmt: str = "text", by: str = "task", label: str | None
     return render(aggregate(all_metrics(runs_dir, recompute, label, baselines), by), fmt)
 
 
-def compare(runs_dir: Path, a: str, b: str, fmt: str = "text") -> str:
-    """Per task, side by side: two labels (or agents)."""
+def _noise(pa, pb, na: int, nb: int, values_a: list, values_b: list) -> tuple[float | None, str]:
+    """Is the difference between A and B smaller than the run-to-run spread? Spread is the larger of the two sides'
+    sample standard deviations over their runs; with one run on a side there is no spread to compare against."""
+    if pa is None or pb is None:
+        return None, "missing"
+    delta = round(pb - pa, 3)
+    if na < 2 or nb < 2:
+        return delta, "one run: can't tell"
+    sd = max(statistics.stdev(values_a), statistics.stdev(values_b))
+    if abs(delta) <= sd + 1e-9:
+        return delta, f"within noise (spread {sd:.2f})"
+    return delta, f"beyond spread ({sd:.2f})"
+
+
+def compare_data(runs_dir: Path, a: str, b: str, include_not_comparable: bool = False) -> dict:
+    """Per task and per check, A against B, with run counts and a noise flag on every difference."""
     mets = all_metrics(runs_dir, include_baselines=True)
-    rows = {(r["who"], r["task"]): r for r in aggregate([m for m in mets if who(m) in (a, b)], "task")}
-    tasks = sorted({t for _, t in rows})
-    out = []
+    skipped = [m["run_id"] for m in mets if who(m) in (a, b) and not m["outcome"].get("comparable", True)]
+    if not include_not_comparable:
+        mets = [m for m in mets if m["outcome"].get("comparable", True)]
+    groups: dict[tuple, list[dict]] = defaultdict(list)
+    for m in mets:
+        if who(m) in (a, b):
+            groups[(who(m), m["task"])].append(m)
+    tasks = sorted({t for _, t in groups})
+    rows = []
     for t in tasks:
-        ra, rb = rows.get((a, t)), rows.get((b, t))
-        g = lambda r, k: (r or {}).get(k)  # noqa: E731
-        d = lambda k: (round(g(rb, k) - g(ra, k), 3) if isinstance(g(ra, k), (int, float)) and isinstance(g(rb, k), (int, float)) else None)  # noqa: E731
-        out.append({"task": t, "pass_a": g(ra, "pass_rate"), "pass_b": g(rb, "pass_rate"), "score_a": g(ra, "score_mean"),
-                    "score_b": g(rb, "score_mean"), "score_delta": d("score_mean"), "min_a": g(ra, "agent_min_median"),
-                    "min_b": g(rb, "agent_min_median"), "tokens_a": g(ra, "tokens_median"), "tokens_b": g(rb, "tokens_median"),
-                    "actions_a": g(ra, "actions_median"), "actions_b": g(rb, "actions_median")})
+        ma, mb = groups.get((a, t), []), groups.get((b, t), [])
+        pa = [1.0 if m["outcome"]["passed"] else 0.0 for m in ma]
+        pb = [1.0 if m["outcome"]["passed"] else 0.0 for m in mb]
+        rate = lambda xs: round(sum(xs) / len(xs), 3) if xs else None  # noqa: E731
+        d, flag = _noise(rate(pa), rate(pb), len(ma), len(mb), pa, pb)
+        sa = [m["outcome"]["score"] or 0 for m in ma]
+        sb = [m["outcome"]["score"] or 0 for m in mb]
+        sd, sflag = _noise(round(statistics.fmean(sa), 3) if sa else None, round(statistics.fmean(sb), 3) if sb else None,
+                           len(ma), len(mb), sa, sb)
+        checks = []
+        for cid in sorted({c for m in ma + mb for c in (m["outcome"].get("checks") or {})}):
+            va = [1.0 if (m["outcome"]["checks"].get(cid) or 0) >= 0.999 else 0.0 for m in ma
+                  if m["outcome"]["checks"].get(cid) is not None]
+            vb = [1.0 if (m["outcome"]["checks"].get(cid) or 0) >= 0.999 else 0.0 for m in mb
+                  if m["outcome"]["checks"].get(cid) is not None]
+            cd, cflag = _noise(rate(va), rate(vb), len(va), len(vb), va, vb)
+            checks.append({"check": cid, "n_a": len(va), "n_b": len(vb), "pass_a": rate(va), "pass_b": rate(vb),
+                           "delta": cd, "flag": cflag})
+        med = lambda ms, f: _med([f(m) for m in ms])  # noqa: E731
+        rows.append({"task": t, "n_a": len(ma), "n_b": len(mb), "pass_a": rate(pa), "pass_b": rate(pb),
+                     "pass_delta": d, "pass_flag": flag,
+                     "score_a": round(statistics.fmean(sa), 3) if sa else None,
+                     "score_b": round(statistics.fmean(sb), 3) if sb else None, "score_delta": sd, "score_flag": sflag,
+                     "min_a": med(ma, lambda m: round((m["time"]["agent_s"] or 0) / 60, 2)),
+                     "min_b": med(mb, lambda m: round((m["time"]["agent_s"] or 0) / 60, 2)),
+                     "tokens_a": med(ma, lambda m: m["model"]["total_tokens"]),
+                     "tokens_b": med(mb, lambda m: m["model"]["total_tokens"]),
+                     "actions_a": med(ma, lambda m: m["actions"]["total"]),
+                     "actions_b": med(mb, lambda m: m["actions"]["total"]),
+                     "checks": checks})
+    return {"a": a, "b": b, "tasks": rows, "left_out_not_comparable": [] if include_not_comparable else skipped}
+
+
+def compare(runs_dir: Path, a: str, b: str, fmt: str = "text", include_not_comparable: bool = False) -> str:
+    """Per task and per check, side by side: two labels (or agents), with run counts and noise flags."""
+    data = compare_data(runs_dir, a, b, include_not_comparable)
     if fmt == "json":
-        return json.dumps(out, indent=1)
-    head = list(out[0]) if out else ["task"]
-    body = [[_fmt(r[k], 2) if isinstance(r[k], float) else _fmt(r[k]) for k in head] for r in out]
-    widths = [max(len(x) for x in col) for col in zip(head, *body)] if body else [len(h) for h in head]
-    line = lambda r: "  ".join(c.ljust(w) for c, w in zip(r, widths))  # noqa: E731
-    return f"A = {a}\nB = {b}\n" + "\n".join([line(head), line(["-" * w for w in widths]), *map(line, body)])
+        return json.dumps(data["tasks"], indent=1)
+    def f(x):
+        if x is None:
+            return "-"
+        if isinstance(x, float) and x > 1 and x.is_integer():
+            return str(int(x))  # a median count
+        return f"{x:.2f}" if isinstance(x, float) else str(x)
+    sign = lambda x: "-" if x is None else f"{x:+.2f}"  # noqa: E731
+    out = [f"A = {a}\nB = {b}", "pass rates are A → B (runs); a difference no bigger than the run-to-run spread is "
+                                 "flagged \"within noise\""]
+    for r in data["tasks"]:
+        out.append(f"\n{r['task']}  pass {f(r['pass_a'])} → {f(r['pass_b'])} ({r['n_a']} vs {r['n_b']} runs) "
+                   f"{sign(r['pass_delta'])}  {r['pass_flag']}")
+        out.append(f"  score {f(r['score_a'])} → {f(r['score_b'])} {sign(r['score_delta'])}  {r['score_flag']} · "
+                   f"minutes {f(r['min_a'])} → {f(r['min_b'])} · commands {f(r['actions_a'])} → {f(r['actions_b'])}")
+        for c in r["checks"]:
+            if c["pass_a"] == c["pass_b"] and c["flag"] != "missing":
+                continue  # the same on both sides: nothing to say
+            out.append(f"    {c['check']:<20} {f(c['pass_a'])} → {f(c['pass_b'])} ({c['n_a']} vs {c['n_b']}) "
+                       f"{sign(c['delta'])}  {c['flag']}")
+    if data["left_out_not_comparable"]:
+        out.append(f"\nleft out {len(data['left_out_not_comparable'])} runs marked not comparable "
+                   "(--budget-exempt-tag); --include-not-comparable keeps them")
+    return "\n".join(out)
+
+
+def spread_report(runs_dir: Path, label: str | None = None, fmt: str = "text", baselines: bool = False) -> str:
+    """Per task: how sure a result is. Pass rate, per-check pass rate, and the spread of minutes, model calls and
+    commands over repeated runs (`hypercube run --repeat N`)."""
+    rows = aggregate(all_metrics(runs_dir, label=label, include_baselines=baselines), "task")
+    if fmt == "json":
+        return json.dumps(rows, indent=1, default=str)
+    sp = lambda d: "-" if not d else (f"{d['median']:g} [{d['min']:g}–{d['max']:g}]"  # noqa: E731
+                                      + (f" sd {d['sd']:g}" if d.get("sd") is not None else ""))
+    out = []
+    for r in rows:
+        out.append(f"{r['who']}  {r['task']}  {r['runs']} run(s)  pass {r['pass_rate']:.2f}"
+                   + (f"  ({r['not_comparable']} not comparable)" if r.get("not_comparable") else ""))
+        out.append(f"  minutes {sp(r['spread']['minutes'])} · model calls {sp(r['spread']['model_calls'])} · "
+                   f"commands {sp(r['spread']['commands'])}")
+        for cid, c in (r.get("checks") or {}).items():
+            rate = "-" if c["rate"] is None else f"{c['rate']:.2f}"
+            out.append(f"    {cid:<20} {rate}  ({c['passed']}/{c['n']})")
+    return "\n".join(out) if out else "no runs"
 
 
 def export(runs_dir: Path, path: Path, recompute: bool = False) -> int:

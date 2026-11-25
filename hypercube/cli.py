@@ -147,6 +147,10 @@ def cmd_report(a):
             print(f"masked {spec['_redactions']} email address(es) or HC_REDACT strings")
         print(f"{a.html}: {spec['verdict']['headline']} ({len(spec['details'])} runs with drill-downs)")
         return
+    if a.spread:
+        print(report.spread_report(Path(a.runs or settings.runs_dir), a.label, "json" if a.format == "json" else "text",
+                                   a.baselines))
+        return
     print(report.table(Path(a.runs or settings.runs_dir), a.format, by=a.by, label=a.label,
                        recompute=a.recompute, baselines=a.baselines))
 
@@ -158,7 +162,7 @@ def cmd_metrics(a):
 
 
 def cmd_compare(a):
-    print(report.compare(Path(a.runs or settings.runs_dir), a.a, a.b, a.format))
+    print(report.compare(Path(a.runs or settings.runs_dir), a.a, a.b, a.format, a.include_not_comparable))
 
 
 def cmd_export(a):
@@ -240,7 +244,7 @@ def main(argv=None):
             r.add_argument("--api-key")
             r.add_argument("--max-steps", type=int)
             r.add_argument("--timeout", type=float, help="override the task's time limit, minutes")
-            r.add_argument("--repeat", type=int, default=1)
+            r.add_argument("--repeat", type=int, default=1, metavar="N", help="run each task N times, each in a fresh sandbox")
             r.add_argument("--label")
             r.add_argument("--max-commands", type=int, help="override the task's command budget")
             r.add_argument("--cpus", type=float, help="override the sandbox's CPU limit")
@@ -280,6 +284,9 @@ def main(argv=None):
     rp.add_argument("--label", help="only runs with this label")
     rp.add_argument("--baselines", action="store_true", help="include noop and reference runs")
     rp.add_argument("--recompute", action="store_true", help="recompute metrics.json for every run")
+    rp.add_argument("--spread", action="store_true",
+                    help="per task: pass rate, per-check pass rate, and the spread of minutes, model calls and commands "
+                         "over repeated runs (run --repeat N)")
     rp.add_argument("--html", metavar="FILE", help="write an interactive HTML report about --label (default: the label with the "
                     "most tasks), next to every other label; see docs/report-template.md")
     rp.add_argument("--versus", metavar="LABELS", help="with --html: compare only against these comma-separated labels ('' for none)")
@@ -290,11 +297,14 @@ def main(argv=None):
     mt.add_argument("run_dirs", nargs="+")
     mt.add_argument("--recompute", action="store_true")
     mt.set_defaults(fn=cmd_metrics)
-    cp = sub.add_parser("compare", help="two labels or agents side by side, per task")
+    cp = sub.add_parser("compare", help="two labels or agents side by side, per task and per check, with run counts; "
+                                       "differences within the run-to-run spread are flagged")
     cp.add_argument("a")
     cp.add_argument("b")
     cp.add_argument("--runs")
     cp.add_argument("--format", choices=["text", "json"], default="text")
+    cp.add_argument("--include-not-comparable", action="store_true",
+                    help="keep runs that used --budget-exempt-tag (left out by default)")
     cp.set_defaults(fn=cmd_compare)
     ex = sub.add_parser("export", help="all runs' metrics as one CSV or JSONL file")
     ex.add_argument("out", help="path ending in .csv or .jsonl")
