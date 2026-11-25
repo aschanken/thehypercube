@@ -273,6 +273,14 @@ def cmd_campaign(a):
         if not a.agent_cmd:
             sys.exit("--agent-cmd is required with --agent command")
         agent.update(command=a.agent_cmd, raw_prompt=a.raw_prompt)
+    elif a.agent == "console":
+        if not a.agent_cmd:
+            sys.exit("--agent-cmd is required with --agent console")
+        if any("=" in e for e in a.agent_env or []):
+            sys.exit("--agent-env takes a NAME here, not NAME=VALUE: a campaign's settings are saved, so the value stays in "
+                     "the control room's environment (~/.config/hypercube/control.env)")
+        agent.update(command=a.agent_cmd, kit=a.agent_kit, size=a.console_size, env=a.agent_env or [], relay=a.agent_relay or [],
+                     allow=[h for part in a.agent_allow or [] for h in part.split(",") if h.strip()])
     elif a.agent == "openai-tools":
         agent.update(endpoint=a.endpoint, model=a.model, **({"max_steps": a.max_steps} if a.max_steps else {}))
     if not a.label and not (a.harness and a.model):
@@ -280,6 +288,8 @@ def cmd_campaign(a):
     cfg = {"label": a.label or "", "subject": {"harness": a.harness, "model": a.model, "setup": a.setup or []}, "tasks": a.tasks or ["all"], "repeat": a.repeat, "parallel": a.parallel,
            "order": "shuffled" if a.shuffle else "listed", "agent": agent, "notes": a.notes or "",
            "limits": {"timeout_minutes": a.timeout, "max_commands": a.max_commands},
+           "diagnostics": {"checkpoints": a.checkpoints or a.diagnose, "phases": a.phases or a.diagnose,
+                           "grader_detail": a.grader_detail or a.diagnose, "model_log": a.model_log},
            "warden": {"enabled": not a.no_report}}
     c = _control("/api/campaigns", cfg, url=a.url)
     import os
@@ -407,8 +417,18 @@ def main(argv=None):
     st.add_argument("--label", help="a nickname for the subject; optional when --harness and --model are given")
     st.add_argument("--harness", help="the program that drives the model (pi, claude, ...); read from the command when left out")
     st.add_argument("--setup", action="append", metavar="NOTE", help="what else is different this time, e.g. 'low effort'; repeatable")
-    st.add_argument("--agent", default="command", choices=["noop", "reference", "command", "openai-tools"])
-    st.add_argument("--agent-cmd", help="command template for --agent command")
+    st.add_argument("--agent", default="command", choices=["noop", "reference", "command", "console", "openai-tools"])
+    st.add_argument("--agent-cmd", help="command template for --agent command or console")
+    st.add_argument("--agent-kit", metavar="NAME", help="console: the agent's kit, built with `hypercube kit`")
+    st.add_argument("--agent-allow", action="append", metavar="HOSTS", help="console: hosts the agent's model calls may reach, comma-separated")
+    st.add_argument("--agent-relay", action="append", metavar="PORT", help="console: forward model-host:PORT in the room to that port on this machine")
+    st.add_argument("--agent-env", action="append", metavar="NAME", help="console: a variable from the control room's environment for the agent process only")
+    st.add_argument("--console-size", metavar="COLSxROWS", help="console: the recorded terminal's size (default 120x36)")
+    st.add_argument("--diagnose", action="store_true", help="turn on --checkpoints, --phases and --grader-detail for every run")
+    st.add_argument("--checkpoints", action="store_true", help="keep the graded paths after each command (for regrade and timeline)")
+    st.add_argument("--phases", action="store_true", help="label events with the agent's latest status line")
+    st.add_argument("--grader-detail", action="store_true", help="keep each failed check's expected, actual and output")
+    st.add_argument("--model-log", metavar="UPSTREAM_URL", help="record every model call through a pass-through proxy to this server")
     st.add_argument("--raw-prompt", action="store_true")
     st.add_argument("--endpoint")
     st.add_argument("--model", help="the model being tested; with --harness it names the subject")

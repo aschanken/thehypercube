@@ -905,3 +905,22 @@ def test_the_field_ranks_an_attempt_among_its_own_class_and_a_correction_moves_i
     assert {x["key"]: x["class"] for x in c.get("/api/classes").json()}[key] == "local"
     assert c.put(f"/api/classes/{key}", json={"class": None}).status_code == 200
     assert c.get("/api/runs/c1/field").json()["provider"]["class"] == "commercial"
+
+
+def test_a_campaign_can_put_the_agent_in_the_room_and_turn_diagnostics_on(monkeypatch):
+    monkeypatch.setenv("MY_KEY", "sk-secret")
+    cfg = camp.validate({"tasks": ["calc-web"], "subject": {"harness": "locallad", "model": "bonsai-2.5", "setup": ["in the room"]},
+                         "agent": {"adapter": "console", "command": "lad --prompt-file {prompt_file}", "kit": "locallad",
+                                   "relay": ["8091"], "allow": "api.anthropic.com, *.example.net", "env": ["MY_KEY"], "size": "120x36"},
+                         "diagnostics": {"checkpoints": True, "model_log": "http://127.0.0.1:8091"}}, TASKS)
+    args = camp.argv(cfg, "c-20270101-000000-abcd")
+    line = " ".join(args)
+    assert "--agent console" in line and "--agent-kit locallad" in line and "--agent-relay 8091" in line and "--console-size 120x36" in line
+    assert "--agent-allow api.anthropic.com --agent-allow *.example.net" in line and "--agent-env MY_KEY" in line and "sk-secret" not in line
+    assert "--checkpoints" in args and "--phases" not in args and args[args.index("--model-log") + 1] == "http://127.0.0.1:8091"
+    with pytest.raises(camp.ConfigError) as e:
+        camp.validate({"label": "x", "tasks": ["calc-web"], "diagnostics": {"model_log": "8091"},
+                       "agent": {"adapter": "console", "command": "lad", "relay": ["host:1"], "env": ["MY_KEY=sk-secret"], "size": "big"}}, TASKS)
+    assert set(e.value.errors) == {"agent.command", "agent.relay", "agent.env", "agent.size", "diagnostics.model_log"}
+    plain = camp.argv(camp.validate({"label": "pi-haiku", "tasks": ["calc-web"], "agent": {"adapter": "noop"}}, TASKS), "c-1")
+    assert not any(a in plain for a in ("--checkpoints", "--phases", "--grader-detail", "--model-log"))

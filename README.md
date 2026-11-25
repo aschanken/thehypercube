@@ -171,6 +171,10 @@ hypercube run calc-web --agent console --agent-kit my-agent --agent-relay 8091 \
   stopped (the hatch can refuse a command; the walls can only end the run), and the recording gets a marker.
 - If the agent prints JSON events, token usage is still read from them (lines are tapped into `transcript.jsonl`).
 
+A series runs the same way through a campaign: `hypercube campaign start all --agent console --agent-kit ...` takes
+`--agent-cmd`, `--agent-allow`, `--agent-relay`, `--console-size` and `--agent-env NAME` (a name only: the value is
+read from the control room's environment, so it is never saved with the campaign).
+
 What to know before comparing: a console run and a hatch run measure different things, so the manifest carries
 `"mode": "console"` and reports should not mix the two under one label. Commands are seen only when they go
 through bash (`bash -c`, `bash -lc`, a script, or a long-lived bash); an agent that starts programs some other way
