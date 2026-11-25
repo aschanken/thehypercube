@@ -460,7 +460,8 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}")
 # git's "unable to auto-detect email address (got 'user@host.(none)')": not a real address, but it names a
 # local account and machine, so it is masked like one.
-LOCAL_ID = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.\(none\)")
+# The same thing is often quoted cut short, as 'user@host.' with nothing after the dot.
+LOCAL_ID = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.(\(none\)|(?=['\"`)\]\s]|$))")
 SAFE_DOMAINS = ("anthropic.com", "hypercube.local", "example.com", "example.org", "example.net", "users.noreply.github.com")
 
 
