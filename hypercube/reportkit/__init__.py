@@ -30,7 +30,7 @@ def image_uri(path: str | Path) -> str:
     path = Path(path)
     return f"data:{IMAGE_TYPES[path.suffix.lower()]};base64," + base64.b64encode(path.read_bytes()).decode()
 BLOCK_TYPES = {"text", "callout", "code", "grid", "stats", "kv", "checks", "log", "table", "matrix", "bars", "stack",
-               "compare", "tape", "scatter", "line", "gallery"}
+               "compare", "tape", "scatter", "line", "gallery", "ledger", "strip", "range"}
 
 
 def check(spec: dict) -> list[str]:

@@ -268,6 +268,86 @@ button.mx-c:hover, .mx-c.is-hot { box-shadow: inset 0 0 0 1.5px var(--tone); tra
 .step .x.bad { color: var(--bad); font-weight: 600; }
 .step pre { margin: 0 0 8px 64px; padding: 8px 10px; background: var(--surface-2); border-radius: 6px; font: 11.5px/1.5 var(--mono); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; }
 
+.step .k.hatch, .sw.hatch, .room.hatch { background: repeating-linear-gradient(135deg, var(--c) 0 2.5px, color-mix(in oklab, var(--c) 28%, var(--surface)) 2.5px 5px); }
+.step .cmd .tag { margin-right: 6px; font-size: 10.5px; }
+.phase-div { display: flex; align-items: center; gap: 8px; padding: 9px 2px 5px; font: 500 10.5px/1.3 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--accent); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.phase-div::before { content: ""; flex: none; width: 7px; height: 7px; border: 1.5px solid var(--accent); transform: rotate(45deg); }
+.t td.cmdcell { font: 12px/1.5 var(--mono); overflow-wrap: anywhere; min-width: 16ch; }
+.tape.bands { background: transparent; }
+.tape .band { position: absolute; top: 0; bottom: 0; padding: 0 5px; border-left: 2px solid var(--accent); background: color-mix(in oklab, var(--accent) 9%, var(--surface)); font: 500 10.5px/22px var(--mono); color: var(--ink-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tape .band:nth-child(even) { background: color-mix(in oklab, var(--accent) 18%, var(--surface)); }
+
+/* a failed check, opened up: the rule it enforces, what the grader wanted and saw, and who touched its files */
+.forensic { grid-column: 2 / -1; display: flex; flex-direction: column; gap: 10px; margin-top: 8px; min-width: 0; }
+.forensic .eyebrow { font-size: 10.5px; display: block; margin-bottom: 3px; }
+.forensic .rule { margin: 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--tone); font-size: 13.5px; color: var(--ink); }
+.forensic .xa { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+.forensic pre { margin: 0; padding: 8px 10px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--line); font: 11.5px/1.5 var(--mono); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto; }
+.forensic .saw pre { background: var(--tone-wash); border-color: color-mix(in oklab, var(--tone) 28%, transparent); color: var(--ink); }
+.forensic .touch-h { display: flex; flex-wrap: wrap; gap: 5px 6px; align-items: center; margin-bottom: 5px; font-size: 12px; color: var(--muted); }
+.forensic .tag.ph { border-color: var(--accent); color: var(--accent); white-space: normal; overflow-wrap: anywhere; }
+.forensic ul { margin: 0; padding-left: 1.1em; font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+
+/* ledger: a budget drawn as a block of rooms, one per unit allowed, filled in the order they were spent */
+.ldg { display: flex; flex-direction: column; gap: 14px; }
+.ldg-head { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: baseline; }
+.ldg-n { font: 600 28px/1 var(--display); letter-spacing: -.02em; }
+.ldg-n small { font: 500 12.5px var(--mono); color: var(--muted); letter-spacing: 0; margin-left: 6px; }
+.ldg-stamps { display: flex; flex-direction: column; gap: 6px; }
+.stamp { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: baseline; font-size: 12.5px; color: var(--ink-2); }
+.stamp b { font: 700 10.5px/1.5 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--tone); border: 1.5px solid var(--tone); border-radius: 3px; padding: 1px 6px; background: var(--tone-wash); white-space: nowrap; }
+.rooms { display: flex; flex-wrap: wrap; gap: 3px; --sz: 18px; }
+.room { width: var(--sz); height: var(--sz); border-radius: 3px; background: var(--c); flex: none; transition: opacity .15s; }
+.room.empty { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-2); }
+.room.refused { background: transparent; box-shadow: inset 0 0 0 1.5px var(--bad-fill); position: relative; }
+.room.refused::before, .room.refused::after { content: ""; position: absolute; left: 50%; top: 18%; bottom: 18%; border-left: 1.5px solid var(--bad-fill); transform: rotate(45deg); }
+.room.refused::after { transform: rotate(-45deg); }
+.rooms .wall { width: 3px; height: var(--sz); border-radius: 2px; background: var(--bad-fill); flex: none; margin: 0 2px; }
+.ldg-bar { display: flex; height: 18px; border-radius: 4px; overflow: hidden; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-2); }
+.ldg-bar i { display: block; height: 100%; background: var(--c); min-width: 2px; }
+.ldg-bar i.hatch { background: repeating-linear-gradient(135deg, var(--c) 0 2.5px, color-mix(in oklab, var(--c) 28%, var(--surface)) 2.5px 5px); }
+.ldg-rows { display: flex; flex-direction: column; }
+.ldg-row { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--line); }
+.ldg-row .nm { display: flex; gap: 8px; align-items: baseline; font-weight: 600; font-size: 13.5px; flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.ldg-row .nm small { font-weight: 400; font-size: 12px; color: var(--muted); }
+.ldg-row .nm .sw { align-self: center; width: 12px; height: 12px; }
+.ldg-row .fx { font: 500 12px var(--mono); color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.ldg-row .fx b { font-weight: 600; color: var(--ink); }
+.ldg-row.is-hot .nm { color: var(--accent); }
+
+/* strip: checks against graded checkpoints. A failing check is an armed trap (spikes up), a passing one a flat plate. */
+.strip { display: grid; grid-template-columns: fit-content(34%) repeat(var(--n), minmax(3px, 1fr)); gap: 6px 2px; align-items: center; }
+.strip-ph { min-width: 0; padding-left: 5px; border-left: 2px solid var(--accent); font: 500 10.5px/1.5 var(--mono); color: var(--ink-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.strip-ph.none { border-left-color: var(--line-2); }
+.strip-l { min-width: 0; padding-right: 10px; display: flex; gap: 6px; align-items: center; font: 500 12.5px var(--mono); }
+.strip-l span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.strip-l .ico { width: 13px; height: 13px; color: var(--tone); }
+.strip-l.cap { font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.trap { position: relative; height: 24px; border-radius: 2px; background: var(--surface-2); }
+.trap i { position: absolute; left: 0; right: 0; bottom: 0; }
+.trap.fail i { top: 2px; background: var(--bad-fill); clip-path: polygon(0 100%, 0 34%, 25% 0, 50% 34%, 75% 0, 100% 34%, 100% 100%); }
+.trap.pass i { height: 5px; background: var(--good-fill); border-radius: 1px; }
+.trap.skip { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); }
+.trap.broke { outline: 2px solid var(--ink); outline-offset: 1px; z-index: 1; }
+.strip-seq { font: 10.5px var(--mono); color: var(--muted); text-align: center; white-space: nowrap; overflow: visible; min-width: 0; }
+.strip-key { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--ink-2); margin-bottom: 12px; }
+.strip-key span { display: inline-flex; align-items: center; gap: 6px; }
+.strip-key .trap { width: 14px; height: 16px; flex: none; }
+.strip-evs { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.strip-ev { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px 8px; font-size: 13px; }
+.strip-ev .ico { width: 16px; height: 16px; color: var(--tone); margin-top: 2px; }
+.strip-ev pre { grid-column: 2; margin: 0; padding: 7px 10px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--line); font: 11.5px/1.5 var(--mono); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* range: where repeated measurements fell. A bar from least to most, a dot per run, a tick at the median. */
+.rows.tall { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.rows.tall .row { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 4px 14px; align-items: end; }
+.rows.tall .row-l { max-width: none; } .rows.tall .row .mid { grid-column: 1 / -1; order: 3; } .rows.tall .axis { grid-column: 1; }
+.rng { position: relative; height: 16px; }
+.rng::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--line); }
+.rng-bar { position: absolute; top: 3px; bottom: 3px; min-width: 2px; border-radius: 3px; background: color-mix(in oklab, var(--c, var(--accent)) 24%, var(--surface)); }
+.rng-dot { position: absolute; top: 50%; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--c, var(--accent)); opacity: .75; }
+.rng-med { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--ink); }
+
 /* gallery and lightbox */
 .gal { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--min, 300px)), 1fr)); }
 .shot { margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -515,16 +595,30 @@ BLOCKS.kv = (b) => panel("", h("dl", { class: "kv" }, (b.items || []).map((it) =
 BLOCKS.checks = (b) => panel("", h("div", { class: "checks" }, (b.items || []).map((c) => {
   const t = tone(c.state);
   return h("div", { class: `check t-${t}` }, ico(t), h("b", {}, c.label, " ", c.required && h("span", { class: "tag" }, "required"), c.state === "flaky" && h("span", { class: "tag" }, "flaky")),
-    h("span", { class: "w" }, c.right ?? ""), c.text && h("span", { class: "d" }, c.text));
+    h("span", { class: "w" }, c.right ?? ""), c.text && h("span", { class: "d" }, c.text), forensic(c));
 })));
+/* What a failed check carries when the grader kept its working: every part is optional. */
+function forensic(c) {
+  const t = c.touch, box = (label, text, cls) => text != null && h("div", { class: cls || "" }, h("span", { class: "eyebrow" }, label), h("pre", {}, String(text)));
+  if (!(c.rule || c.expected != null || c.actual != null || t || (c.tests || []).length)) return null;
+  return h("div", { class: "forensic" },
+    c.rule && h("div", {}, h("span", { class: "eyebrow" }, c.ruleLabel || "Rule it enforces"), h("blockquote", { class: "rule" }, c.rule)),
+    (c.expected != null || c.actual != null) && h("div", { class: "xa" }, box("Expected", c.expected), box("Actual", c.actual, "saw")),
+    (c.tests || []).length ? h("div", {}, h("span", { class: "eyebrow" }, "Failing tests"), h("ul", {}, c.tests.map((x) => h("li", {}, h("code", {}, x.test), x.message ? " " + x.message : "")))) : null,
+    t && h("div", {}, h("span", { class: "eyebrow" }, t.label || "Last command that touched its files"),
+      h("div", { class: "touch-h" }, t.seq != null && h("span", { class: "tag" }, "seq " + t.seq), t.phase && h("span", { class: "tag ph" }, t.phase), t.how && h("span", {}, t.how)),
+      t.cmd && h("pre", {}, t.cmd)));
+}
 
-BLOCKS.log = (b) => panel("", h("div", { class: "log" }, (b.steps || []).map((st) => {
+BLOCKS.log = (b) => { let phase; return panel("", h("div", { class: "log" }, (b.steps || []).map((st) => {
   const badExit = st.exit != null && st.exit !== 0;
-  return h("details", { class: "step" },
-    h("summary", {}, h("span", { class: "t" }, st.t != null ? fmt(st.t, "dur") : ""), h("i", { class: "k", style: { "--c": colorOf(st.kind || "other") }, title: st.kind || "" }),
-      h("span", { class: "cmd" }, st.cmd), h("span", { class: "x" + (badExit ? " bad" : "") }, badExit ? `exit ${st.exit}` : st.dur != null ? fmt(st.dur, "dur") : "")),
-    st.out ? h("pre", {}, st.out) : h("pre", {}, "(no output)"));
-})), (b.steps || []).length === 0 && h("div", { class: "empty" }, "Nothing was logged."));
+  const turn = st.phase != null && st.phase !== phase && h("div", { class: "phase-div" }, st.phase);  /* a step's `phase` opens a new stretch of the log */
+  if (st.phase != null) phase = st.phase;
+  return [turn, h("details", { class: "step" },
+    h("summary", {}, h("span", { class: "t" }, st.t != null ? fmt(st.t, "dur") : ""), h("i", { class: "k" + (st.tag ? " hatch" : ""), style: { "--c": colorOf(st.kind || "other") }, title: st.kind || "" }),
+      h("span", { class: "cmd" }, st.tag && h("span", { class: "tag" }, st.tag), st.cmd), h("span", { class: "x" + (badExit ? " bad" : "") }, badExit ? `exit ${st.exit}` : st.dur != null ? fmt(st.dur, "dur") : "")),
+    st.out ? h("pre", {}, st.out) : h("pre", {}, "(no output)"))];
+})), (b.steps || []).length === 0 && h("div", { class: "empty" }, "Nothing was logged.")); };
 
 /* gallery: screenshots and other images, each opening full size */
 let lightbox = null;
@@ -569,7 +663,7 @@ BLOCKS.table = (b) => {
   const raw = (r, c) => { const v = r[c.key]; return v && typeof v === "object" && !Array.isArray(v) ? (v.sort ?? v.label ?? "") : v; };
   const cell = (r, c) => {
     const v = r[c.key];
-    const td = h("td", { class: (isNum(c) ? "r num " : "") + (c.lead ? "lead" : "") });
+    const td = h("td", { class: (isNum(c) ? "r num " : "") + (c.lead ? "lead" : "") + (c.mono ? " cmdcell" : "") });
     if (c.type === "status") td.append(v == null ? "–" : pill(v));
     else if (c.type === "tags") td.append(h("span", { class: "tags" }, [].concat(v || []).map((x) => h("span", { class: "tag" }, x))));
     else if (c.type === "score" || c.type === "bar") {
@@ -725,19 +819,99 @@ BLOCKS.tape = (b) => {
   const names = [...new Set(lanes.flatMap((l) => [...(l.ticks || []), ...(l.flags || []), ...(l.spans || [])].map((x) => x.kind).filter(Boolean)))];
   const rows = h("div", { class: "rows" });
   for (const l of lanes) {
-    const tape = h("div", { class: "tape mid" }, l.end != null && h("i", { class: "len", style: { width: (l.end / max) * 100 + "%" } }));
+    const tape = h("div", { class: "tape mid" + (l.bands ? " bands" : "") }, l.end != null && h("i", { class: "len", style: { width: (l.end / max) * 100 + "%" } }));
+    for (const bd of l.bands || []) tape.append(tip(h("span", { class: "band", style: { left: (bd.t0 / max) * 100 + "%", width: (Math.max(0, bd.t1 - bd.t0) / max) * 100 + "%" } }, bd.label),
+      () => tipHtml(bd.label, `${fmt(bd.t0, "dur")} to ${fmt(bd.t1, "dur")}`)));
     for (const sp of l.spans || []) tape.append(tip(h("i", { class: "span", style: { left: (sp.t0 / max) * 100 + "%", width: ((sp.t1 - sp.t0) / max) * 100 + "%", "--c": colorOf(sp.kind) } }),
       () => tipHtml(sp.label || sp.kind, `${fmt(sp.t0, "dur")} to ${fmt(sp.t1, "dur")}`)));
     for (const tk of l.ticks || []) {
       const wide = (tk.dur || 0) / max > 0.008;
       tape.append(tip(h("i", { class: (wide ? "span" : "tick") + " mark", "data-k": tk.kind, style: { left: (tk.t / max) * 100 + "%", width: wide ? (tk.dur / max) * 100 + "%" : null, "--c": colorOf(tk.kind) } }),
-        () => tipHtml(tk.kind + " at " + fmt(tk.t, "dur") + (tk.dur >= 1 ? ", took " + fmt(tk.dur, "dur") : ""), tk.label)));
+        () => tipHtml(tk.kind + " at " + fmt(tk.t, "dur") + (tk.dur >= 1 ? ", took " + fmt(tk.dur, "dur") : ""), tk.label, tk.phase ? [["phase", tk.phase]] : null)));
     }
     for (const fl of l.flags || []) if (fl.t != null) tape.append(tip(h("i", { class: "flag", style: { left: (fl.t / max) * 100 + "%", "--c": colorOf(fl.kind) } }), () => tipHtml(fl.kind, "at " + fmt(fl.t, "dur"))));
-    rows.append(bind(h("div", { class: "row" }, rowLabel(l), tape, h("span", { class: "row-v" }, l.value ?? (l.end != null ? fmt(l.end, "dur") : ""))), { ...l, key: lanes.length > 1 ? l.key ?? l.label : false }));
+    rows.append(bind(h("div", { class: "row" }, rowLabel(l), tape, h("span", { class: "row-v" }, l.value ?? (l.end != null ? fmt(l.end, "dur") : ""))), { ...l, key: lanes.filter((x) => !x.bands).length > 1 ? l.key ?? l.label : false }));
   }
   rows.append(axis(max, "dur"));
   return panel("", names.length ? legend(names) : null, rows);
+};
+
+/* ledger: a budget as a block of rooms. One cell per unit allowed, filled in the order spent; hatched parts are overhead. */
+BLOCKS.ledger = (b) => {
+  const parts = b.parts || [], by = Object.fromEntries(parts.map((p) => [p.name, p]));
+  const col = (n) => colorOf(n), limit = b.limit, used = b.used ?? (b.cells || []).length, unit = b.unit || "";
+  const head = h("div", { class: "ldg-head" }, h("span", { class: "ldg-n" }, limit != null ? `${fmt(used, "int")} / ${fmt(limit, "int")}` : fmt(used, "int"),
+    h("small", {}, [unit, limit != null ? "counted against the budget" : "", b.exempt ? `· ${fmt(b.exempt, "int")} exempt` : ""].filter(Boolean).join(" "))));
+  let gauge = null;
+  const slots = Math.max(limit || 0, (b.cells || []).length);
+  if ((b.cells || []).length && slots <= 320) {
+    gauge = h("div", { class: "rooms", style: { "--sz": slots <= 48 ? "20px" : slots <= 140 ? "14px" : "10px" }, role: "img", "aria-label": `${used} ${unit} used` + (limit != null ? ` of ${limit}` : "") });
+    b.cells.forEach((name, i) => {
+      const p = by[name] || {}, cell = h("i", { class: "room mark" + (p.hatch ? " hatch" : ""), style: { "--c": col(name) }, "data-k": name });
+      gauge.append(tip(cell, () => tipHtml(`${i + 1}${limit != null ? " of " + limit : ""}`, name + (p.sub ? " · " + p.sub : ""))));
+    });
+    for (let i = b.cells.length; i < (limit || 0); i++) gauge.append(h("i", { class: "room empty" }));
+    if (b.refused) { gauge.append(h("i", { class: "wall", title: "the budget ends here" })); for (let i = 0; i < Math.min(b.refused, 40); i++) gauge.append(tip(h("i", { class: "room refused" }), () => tipHtml("refused", "asked for after the budget was spent"))); }
+  } else if (limit) {
+    const sum = parts.reduce((a, p) => a + (+p.value || 0), 0), segs = sum === used ? parts : [{ name: unit || "used", value: used }];
+    gauge = h("div", { class: "ldg-bar", role: "img", "aria-label": `${used} of ${limit} ${unit}` }, segs.map((p) => p.value ? tip(h("i", { class: "mark" + (p.hatch ? " hatch" : ""), "data-k": p.name, style: { width: (p.value / Math.max(limit, used)) * 100 + "%", "--c": col(p.name) } }),
+      () => tipHtml(p.name, p.sub, [[unit || "value", fmt(p.value, "int")]])) : null));
+  }
+  const rows = parts.length ? h("div", { class: "ldg-rows" }, parts.map((p) => {
+    const row = h("div", { class: "ldg-row", "data-k": p.name },
+      h("span", { class: "nm" }, h("i", { class: "sw" + (p.hatch ? " hatch" : ""), style: { "--c": col(p.name) } }), h("span", {}, p.name, " ", p.sub && h("small", {}, p.sub))),
+      h("span", { class: "fx" }, (p.facts || []).map(([k, v], i) => h("span", {}, i ? v + " " + k : [h("b", {}, v), " " + k]))));
+    row.addEventListener("pointerenter", (e) => { if (e.pointerType !== "touch") hot(p.name, true); }); row.addEventListener("pointerleave", () => hot(p.name, false));
+    return row;
+  })) : null;
+  const stamps = (b.stamps || []).length ? h("div", { class: "ldg-stamps" }, b.stamps.map((st) => h("div", { class: `stamp t-${tone(st.tone)}` }, h("b", {}, st.label), h("span", {}, st.text || "")))) : null;
+  return panel("", h("div", { class: "ldg" }, head, gauge, stamps, rows));
+};
+
+/* strip: rows of checks against ordered checkpoints, with the stretch (phase) each checkpoint fell in */
+BLOCKS.strip = (b) => {
+  const cols = b.cols || [], rows = b.rows || [], n = cols.length, grid = h("div", { class: "strip", style: { "--n": n } });
+  const words = { fail: b.failWord || "failing", pass: b.passWord || "passing", skip: "not graded" };
+  if (cols.some((c) => c.phase)) {
+    grid.append(h("span", { class: "strip-l cap" }, b.phaseLabel || "phase"));
+    for (let i = 0; i < n;) { let j = i; while (j < n && (cols[j].phase || null) === (cols[i].phase || null)) j++;
+      grid.append(h("span", { class: "strip-ph" + (cols[i].phase ? "" : " none"), style: { "grid-column": `span ${j - i}` }, title: cols[i].phase || "" }, cols[i].phase || "")); i = j; }
+  }
+  for (const r of rows) {
+    const t = tone(r.final);
+    grid.append(h("span", { class: `strip-l t-${t}`, title: r.title || r.label }, r.final && ico(t), h("span", {}, r.label)));
+    (r.cells || []).forEach((st, i) => {
+      const c = cols[i] || {}, broke = (r.broke || []).includes(i);
+      grid.append(tip(h("span", { class: `trap ${st === "pass" || st === "fail" ? st : "skip"}${broke ? " broke" : ""}` }, h("i", {})),
+        () => tipHtml(`${r.label}: ${words[st] || st}${broke ? ", broke here" : ""}`, c.label, [...(c.phase ? [["phase", c.phase]] : []), ...(c.facts || [])])));
+    });
+  }
+  const every = Math.max(1, Math.ceil(n / 12));
+  grid.append(h("span", { class: "strip-l cap" }, b.colLabel || ""));
+  cols.forEach((c, i) => grid.append(h("span", { class: "strip-seq" }, i % every === 0 || i === n - 1 ? (i === n - 1 && i % every && every > 1 ? "" : String(c.tick ?? "")) : "")));
+  const key = h("div", { class: "strip-key" }, h("span", {}, h("i", { class: "trap fail" }, h("i", {})), b.failKey || "failing"), h("span", {}, h("i", { class: "trap pass" }, h("i", {})), b.passKey || "passing"),
+    rows.some((r) => (r.cells || []).some((x) => x !== "pass" && x !== "fail")) && h("span", {}, h("i", { class: "trap skip" }), "not graded"),
+    rows.some((r) => (r.broke || []).length) && h("span", {}, h("i", { class: "trap fail broke" }, h("i", {})), b.brokeKey || "where it broke"));
+  const evs = (b.events || []).length ? h("div", { class: "strip-evs" }, b.events.map((e) => h("div", { class: `strip-ev t-${tone(e.tone || "bad")}` }, ico(tone(e.tone || "bad")), h("div", { html: md(e.text).replace(/^<p>|<\/p>$/g, "") }), e.cmd && h("pre", {}, e.cmd)))) : null;
+  return panel("", key, grid, evs);
+};
+
+/* range: repeated measurements per item on one scale: least to most, each run, and the median */
+BLOCKS.range = (b) => {
+  const items = (b.items || []).filter((it) => typeof it.median === "number");
+  const max = b.max ?? niceMax(Math.max(0, ...items.map((it) => it.max ?? it.median)), 4, b.format);
+  const rows = h("div", { class: "rows tall" }), f = (v) => fmt(v, b.format), fsd = (v) => String(+(+v).toPrecision(2));
+  for (const it of items) {
+    const X = (v) => (v / max) * 100 + "%", c = it.series ? colorOf(it.series) : null;
+    const track = h("div", { class: "rng mid mark", style: { "--c": c } },
+      it.min != null && it.max != null && h("i", { class: "rng-bar", style: { left: X(it.min), width: ((it.max - it.min) / max) * 100 + "%" } }),
+      (it.values || []).map((v) => h("i", { class: "rng-dot", style: { left: X(v) } })), h("i", { class: "rng-med", style: { left: X(it.median) } }));
+    tip(track, () => tipHtml(it.label, it.sub, [["median", fmtu(it.median, b.format, b.unit)], ["least", f(it.min)], ["most", f(it.max)], ["sd", it.sd == null ? "one run" : fsd(it.sd)], ["runs", String(it.n ?? (it.values || []).length)]]));
+    rows.append(bind(h("div", { class: "row" }, rowLabel(it), track,
+      h("span", { class: "row-v" }, fmtu(it.median, b.format, b.unit), h("small", {}, it.sd == null ? " · one run" : ` · ${f(it.min)} to ${f(it.max)} · sd ${fsd(it.sd)}`))), { ...it, key: it.key ?? false }));
+  }
+  rows.append(axis(max, b.format, b.unit));
+  return panel("", rows);
 };
 
 /* svg charts redraw at their real width, so type never shrinks */

@@ -208,7 +208,7 @@ class ModelRecorder:
         rec = {"start": round(start, 3), "method": h.command, "path": h.path, "tag": tag,
                "request_headers": {k: ("[hidden]" if k.lower() in SECRET_HEADERS else v) for k, v in headers.items()}}
         status, ttft, response, error = None, None, None, None
-        conn = None
+        conn, pending = None, None
         try:
             cls = http.client.HTTPSConnection if self.upstream.scheme == "https" else http.client.HTTPConnection
             conn = cls(self.upstream.netloc, timeout=None)  # no timeout added: the agent keeps its own
@@ -225,6 +225,8 @@ class ModelRecorder:
             h.end_headers()
             asm = Assembler() if "text/event-stream" in ctype else None
             body = bytearray()
+            # The last chunk is held back until the call is logged, so the agent can't act on a reply (and run
+            # a command) before its model.call event takes its place in the trace.
             while True:
                 chunk = up.read1(65536) if hasattr(up, "read1") else up.read(65536)
                 if not chunk:
@@ -235,12 +237,11 @@ class ModelRecorder:
                     asm.feed(chunk)
                 else:
                     body += chunk
-                try:
-                    h.wfile.write(chunk)
-                    h.wfile.flush()
-                except (BrokenPipeError, ConnectionResetError):
+                if pending is not None and not self._send(h, pending):
                     error = "the agent disconnected before the response ended"
+                    pending = None
                     break
+                pending = chunk
             if asm:
                 response = asm.result()
             else:
@@ -259,13 +260,29 @@ class ModelRecorder:
                     h.send_header("Content-Type", "application/json")
                     h.send_header("Content-Length", str(len(msg)))
                     h.end_headers()
-                    h.wfile.write(msg)
+                    pending = msg  # sent after the failure is logged, like any reply
                 except OSError:
                     pass
         finally:
             if conn is not None:
                 conn.close()
         end = time.time()
+        try:
+            self._log(h, rec, start, end, ttft, status, req_body, response, error, tag)
+        finally:
+            if pending is not None and not self._send(h, pending):
+                pass  # the agent left; the call is already logged
+
+    @staticmethod
+    def _send(h, chunk: bytes) -> bool:
+        try:
+            h.wfile.write(chunk)
+            h.wfile.flush()
+            return True
+        except (BrokenPipeError, ConnectionResetError):
+            return False
+
+    def _log(self, h, rec, start, end, ttft, status, req_body, response, error, tag) -> None:
         usage = _usage((response or {}).get("usage") if isinstance(response, dict) else None)
         recorded = h.path.split("?")[0].rstrip("/").endswith(("/chat/completions", "/completions", "/messages"))
         if not recorded and not error:
