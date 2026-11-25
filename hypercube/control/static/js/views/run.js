@@ -3,6 +3,7 @@
 import { html, cx, useState, useEffect, useRef, useMemo } from '../lib/h.js';
 import { api } from '../lib/api.js';
 import { OutputCard } from '../components/output.js';
+import { Field, ClassTag } from '../components/field.js';
 import { createRunStore } from '../lib/live.js';
 import { des, campaigns } from '../lib/store.js';
 import { Clock, Counters, Gauges, PhaseRail, LiveLamp } from '../components/instruments.js';
@@ -112,12 +113,13 @@ export function RunView({ id, query }) {
       <a class="run-back" href=${camp ? `#/campaign/${camp.id}` : '#/'} aria-label="Back"><${Icon} name="back" /></a>
       <${Numeral} n=${des(task.id)} class="numeral--xl" />
       <div class="run-id"><h1>${task.title}</h1>
-        <p><${LiveLamp} store=${store} /> subject <b>${run.label}</b>${camp ? html` · <a class="link" href=${`#/campaign/${camp.id}`}>attempt ${camp.run_ids.indexOf(run.run_id) + 1} of ${camp.progress.total}</a>` : ''} · <a class="link" href=${`#/room/${task.id}`}>dossier</a></p></div>
+        <p><${LiveLamp} store=${store} /> subject <b>${run.label}</b>${run.provider && !run.baseline ? html`<${ClassTag} provider=${run.provider} />` : ''}${camp ? html` · <a class="link" href=${`#/campaign/${camp.id}`}>attempt ${camp.run_ids.indexOf(run.run_id) + 1} of ${camp.progress.total}</a>` : ''} · <a class="link" href=${`#/room/${task.id}`}>dossier</a></p></div>
       <${PhaseRail} store=${store} />
       ${replay ? html`<${Transport} ctl=${ctl} store=${store} speed=${speed} setSpeed=${setSpeed} />` : store.ended && html`<${Btn} href=${`#/run/${run.run_id}?replay=1`} icon="replay">Replay<//>`}
     </header>
     ${store.link === 'lost' && html`<div class="banner banner--warn" role="alert"><${Lamp} state="fail" pulse /> <b>Stream lost.</b> Reconnecting (try ${store.lostTries}). The clock and gauges are holding their last values; ${replay ? 'the replay resumes where it stopped.' : 'the run itself carries on in the sandbox.'}</div>`}
     <${Verdict} store=${store} />
+    ${!replay && store.result && !store.voided && !run.baseline && html`<${Field} key=${run.run_id} runId=${run.run_id} label=${run.label || run.subject} />`}
     <section class="instruments" aria-label="Instruments">
       <div class="panel panel--clock"><${Clock} store=${store} /></div>
       <div class="panel panel--counters"><${Counters} store=${store} /></div>

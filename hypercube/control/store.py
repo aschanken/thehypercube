@@ -23,6 +23,7 @@ from .. import task as taskmod
 from ..config import settings
 from ..report import short_agent
 from ..trace import read_events
+from .classify import Classes
 
 BASELINES = ("reference", "noop")
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$")
@@ -103,6 +104,7 @@ class Store:
         self.tasks_dir = Path(tasks_dir or settings.tasks_dir)
         self._runs: dict[str, tuple[tuple, dict]] = {}
         self._tasks: tuple[tuple, list[taskmod.Task]] | None = None
+        self.classes = Classes()   # local or commercial, with the hand corrections
 
     # ---------------- runs ----------------
     def run_dir(self, run_id: str) -> Path:
@@ -114,7 +116,7 @@ class Store:
         return d
 
     def _summary(self, d: Path) -> dict | None:
-        sig = tuple((d / f).stat().st_mtime_ns if (d / f).exists() else 0 for f in SOURCE_FILES)
+        sig = tuple((d / f).stat().st_mtime_ns if (d / f).exists() else 0 for f in SOURCE_FILES) + (self.classes.stamp(),)
         if not sig[0] and not sig[1]:
             return None  # neither a finished run nor one in progress
         hit = self._runs.get(d.name)
@@ -150,6 +152,8 @@ class Store:
             "agent_s": tm.get("agent_s"), "budget_s": tm.get("budget_s") or (limits.get("timeout_minutes") or 0) * 60 or None,
             "commands": act.get("exec", man.get("commands")), "max_commands": limits.get("max_commands"),
             "actions": act.get("total"), "tokens": md.get("total_tokens"), "cost_usd": md.get("cost_usd"),
+            "fail_rate": act.get("fail_rate"),
+            "provider": self.classes.of(label, agent, upstream=(man.get("diagnostics") or {}).get("model_log")),
             "checks": {"total": len(checks), "passed": sum(1 for c in checks if c.get("passed") and not c.get("skipped")),
                        "failed": sum(1 for c in checks if not c.get("passed") and not c.get("skipped")),
                        "skipped": sum(1 for c in checks if c.get("skipped"))},

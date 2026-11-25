@@ -113,6 +113,8 @@ const realApi = {
   savePreset: (name, body) => send('PUT', `/api/presets/${encodeURIComponent(name)}`, body),
   operatorEnd: (sid) => fetch(`api/operator/${sid}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {}),
   output: (id) => get(`/api/runs/${id}/output`),
+  field: (id, against) => get(`/api/runs/${id}/field${qs({ against })}`),
+  setClass: (label, cls) => send('PUT', `/api/classes/${encodeURIComponent(label)}`, { class: cls }),
   outputFile: (id, path) => rel(`/api/runs/${id}/output/files/${String(path).replace(/^\//, '').split('/').map(encodeURIComponent).join('/')}`),
   claude: () => get('/api/claude'),
   setClaude: (body) => send('PUT', '/api/claude', body),
