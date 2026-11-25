@@ -265,6 +265,32 @@ class Store:
             out.append(json.dumps([gap, code, mask(data) if code in ("o", "i", "m") else data], ensure_ascii=False))
         return "\n".join(out) + "\n"
 
+    def console_tail(self, run_id: str, offset: int = 0, t: float = 0.0) -> dict:
+        """A recording from a byte offset on, for following one that is still being written: the output since, timed
+        on the console's own clock (`t` is where that clock stood at `offset`), and whether the terminal has closed."""
+        from .. import console as consolemod
+        d = self.run_dir(run_id)
+        p, meta = d / consolemod.CAST, _read(d / consolemod.META) or {}
+        if not p.exists():
+            raise NotFound(run_id)
+        with p.open("rb") as fh:
+            if offset <= 0:
+                offset = len(fh.readline())               # past the header
+            fh.seek(offset)
+            raw = fh.read()
+        cut = raw.rfind(b"\n") + 1                        # whole lines only; the rest comes next time
+        events = []
+        for line in raw[:cut].decode("utf-8", "replace").splitlines():
+            try:
+                gap, code, data = json.loads(line)
+            except ValueError:
+                continue
+            t += gap
+            if code == "o":
+                events.append([round(t, 4), "o", mask(data)])
+        return {"cols": meta.get("cols") or 120, "rows": meta.get("rows") or 36, "events": events, "offset": offset + cut,
+                "t": round(t, 4), "ended": meta.get("ended") is not None}
+
     def shots(self, run_id: str) -> list[dict]:
         d = self.run_dir(run_id) / "shots"
         if not d.is_dir():

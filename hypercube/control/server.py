@@ -225,6 +225,32 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
         return PlainTextResponse(await bg(store.console_cast, run_id), media_type="application/x-asciicast",
                                  headers={"Cache-Control": "no-store"})
 
+    @app.get("/api/runs/{run_id}/console/stream")
+    async def console_stream(run_id: str, request: Request):
+        """A console that is still being recorded, as the event stream asciinema's player follows: the screen so
+        far, then each new piece of output, then `done` when the terminal closes."""
+        first = await bg(store.console_tail, run_id)
+
+        async def gen():
+            part = first
+            head = {"cols": part["cols"], "rows": part["rows"], "time": part["t"], "init": "".join(e[2] for e in part["events"])}
+            yield f"data: {json.dumps(head)}\n\n"
+            idle = 0.0
+            while not await request.is_disconnected():
+                if part["ended"]:
+                    yield "event: done\ndata: {}\n\n"
+                    return
+                await asyncio.sleep(0.25)
+                nxt = await bg(store.console_tail, run_id, part["offset"], part["t"])
+                for e in nxt["events"]:
+                    yield f"data: {json.dumps(e)}\n\n"
+                idle = 0.0 if nxt["events"] else idle + 0.25
+                if idle >= 15:
+                    idle = 0.0
+                    yield ": still here\n\n"
+                part = nxt
+        return stream(gen())
+
     @app.get("/api/runs/{run_id}/shots/{name}")
     async def shot(run_id: str, name: str):
         return FileResponse(store.shot_path(run_id, name), headers={"Cache-Control": "private, max-age=86400"})

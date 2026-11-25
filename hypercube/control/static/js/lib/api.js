@@ -103,6 +103,8 @@ const realApi = {
   presets: () => get('/api/presets'),
   validate: (cfg) => send('POST', '/api/campaigns/validate', cfg),
   console: (id) => get(`/api/campaigns/${id}/console`),
+  runConsole: (id) => get(`/api/runs/${encodeURIComponent(id)}/console`),
+  runCast: async (id) => { const r = await fetch(rel(`/api/runs/${encodeURIComponent(id)}/console.cast`), { credentials: 'same-origin' }); if (!r.ok) throw new Error(`${r.status} ${r.statusText}`); return r.text(); },
   reports: () => get('/api/reports'),
   writeReport: (body) => send('POST', '/api/reports', body),
   report: (key) => get(`/api/reports/${encodeURIComponent(key)}`),

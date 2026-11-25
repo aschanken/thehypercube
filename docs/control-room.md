@@ -88,6 +88,9 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `GET /api/runs/{id}/tape` | the run's fingerprint: `{agent_s, budget_s, marks: [[t, dur, kind, exit], ...]}`, one mark per action. A test run's mark has a fifth element, 1 or 0: whether the run held by the runner's own summary, since a pipe can hide its exit code |
 | `GET /api/tapes?ids=a,b,c` | `{<run id>: tape}` for up to 80 runs in one call |
 | `GET /api/runs/{id}/shots/{file}` | an image |
+| `GET /api/runs/{id}/console` | what the run's console is: `{available, mode: "recorded"\|"reenacted", cols, rows, live, duration, lead, markers, capped, bytes, url}`, or `{available: false, reason}`. `recorded` is the agent's own terminal from a console-mode run. `reenacted` is a screen rebuilt from the command log of a run that had no terminal; it is built once, the first time it is asked for, and is always labelled as a reconstruction. `lead` is the seconds between the tape's zero and the recording's |
+| `GET /api/runs/{id}/console.cast` | the recording, asciicast v3, with secrets masked |
+| `GET /api/runs/{id}/console/stream` | SSE for a console run in progress: a header `{cols, rows, time, init}` with the screen so far, then `[time, "o", data]` as it is written, then `event: done` |
 | `GET /api/labels` | `[{label, agent, runs, tasks, passes, pass_rate, mean_score, tokens, cost_usd, last}]` |
 | `GET /api/campaigns` | `[Campaign]` |
 | `GET /api/campaigns/{id}` | `Campaign` with `runs: [RunSummary]` |

@@ -10,3 +10,4 @@ They import each other by bare name, so every page carries an import map (see `i
 | `htm-3.1.1.module.js` | htm (`dist/htm.module.js`) | 3.1.1 | Apache-2.0 (`LICENSE-htm.txt`) |
 | `signals-core-1.8.0.module.js` | @preact/signals-core | 1.8.0 | MIT (`LICENSE-signals.txt`) |
 | `signals-1.3.0.module.js` | @preact/signals | 1.3.0 | MIT (`LICENSE-signals.txt`) |
+| `asciinema-player-3.19.0.min.js`, `asciinema-player-3.19.0.css` | asciinema-player (`dist/bundle/`), the terminal behind the console | 3.19.0 | Apache-2.0 (`LICENSE-asciinema-player.txt`) |

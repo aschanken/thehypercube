@@ -6,6 +6,7 @@ import { createRunStore } from '../lib/live.js';
 import { des, campaigns } from '../lib/store.js';
 import { Clock, Counters, Gauges, PhaseRail, LiveLamp } from '../components/instruments.js';
 import { LiveTape } from '../components/tape.js';
+import { ConsoleDeck } from '../components/console.js';
 import { TrapWall } from '../components/traps.js';
 import { Numeral, Icon, Btn, Seg, Loading, Fault, Lamp, useFrame } from '../components/ui.js';
 import { clockStr, LANE_NAME, score, bytes, FAILURE, dur } from '../lib/fmt.js';
@@ -91,6 +92,20 @@ function Transport({ ctl, store, speed, setSpeed }) {
     <${Seg} small label="Replay speed" value=${speed} options=${[1, 4, 16, 64].map((n) => ({ value: n, label: `${n}×` }))} onChange=${setSpeed} /></div>`;
 }
 
+// The console beside the tape. A replay drives it; a finished attempt is scrubbed by hand, on the tape or on
+// the monitor; a console run in progress streams. It asks again when the attempt ends: that is when a run
+// without a terminal gets its console rebuilt from the log.
+function RunConsole({ id, store, ctl, replay, query }) {
+  store.version.value;
+  const run = store.run, task = store.task, over = store.ended || !run.live, driving = replay && !store.ended;
+  const driven = useMemo(() => (driving ? { t: () => store.now(), seek: (t) => { ctl.current.seek(t); store.setPaused(false); }, note: 'following the replay' } : !over ? { t: () => store.now(), note: 'live' } : null), [driving, over, store]);
+  const marks = useMemo(() => store.actions.filter((a) => !a.running).map((a) => [a.t, a.dur || 0, a.kind, a.exit, ...(a.held != null ? [a.held ? 1 : 0] : [])]), [store.version.value]);
+  const span = Math.max(1, over ? store.anchor.t || run.agent_s || 1 : store.budget.budget_s || 1);
+  return html`<${ConsoleDeck} id=${id} heading=${task.title} sub=${`subject ${run.label}`} span=${span} marks=${marks} driven=${driven} refreshKey=${over ? 1 : 0}
+    startAt=${query.at != null ? Number(query.at) : undefined} open=${query.console === '1'}
+    bind=${(c) => { store.scrub = c && c.own ? (t) => c.seek(t) : null; }} onCursor=${(t) => { store.inspect = t; }} />`;
+}
+
 export function RunView({ id, query }) {
   const store = useMemo(() => createRunStore(), [id, query.replay]);
   const replay = query.replay === '1', [speed, setSpeedState] = useState(Number(query.speed) || 16);
@@ -122,7 +137,7 @@ export function RunView({ id, query }) {
       <div class="panel panel--counters"><${Counters} store=${store} /></div>
       <div class="panel panel--gauges"><${Gauges} store=${store} /></div>
     </section>
-    <section class="panel panel--tape" aria-label="The tape"><${LiveTape} store=${store} /></section>
+    <div class="scope-row"><section class="panel panel--tape" aria-label="The tape"><${LiveTape} store=${store} /></section><${RunConsole} id=${id} store=${store} ctl=${ctl} replay=${replay} query=${query} /></div>
     <div class="run-lower">
       <${Feed} store=${store} />
       <section class="panel panel--traps" aria-label="Traps"><${TrapWall} store=${store} /></section>

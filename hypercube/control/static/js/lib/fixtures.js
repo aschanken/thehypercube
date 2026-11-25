@@ -60,6 +60,7 @@ export function fixtureApi(framePump, params) {
     run: (id) => F(`run/${id}.json`),
     steps: async (id) => (await F(`run/${id}.json`)).steps,
     tape: async (id) => (await F('tapes.json'))[id] || [],
+    runConsole: async () => ({ available: false, live: false, reason: 'The design board has no recordings.' }), runCast: async () => '',
     tapes: async (ids) => { const t = await F('tapes.json'); return Object.fromEntries(ids.map((i) => [i, t[i] || []])); },
     async labels() { return STATE === 'empty' ? [] : F('labels.json'); },
     async campaigns() { return STATE === 'empty' ? [] : [...added, ...(await F('campaigns.json'))]; },

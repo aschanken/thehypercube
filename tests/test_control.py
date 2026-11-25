@@ -622,3 +622,18 @@ def test_a_recorded_console_is_served_as_recorded_with_its_markers(client, tmp_p
     assert meta["mode"] == "recorded" and meta["lead"] == 0.25 and meta["duration"] == 14.75 and meta["cols"] == 100
     assert meta["markers"] == [{"t": 12.75, "label": "time limit reached"}]
     assert "working" in c.get(meta["url"]).text
+
+
+def test_console_stream_gives_the_screen_so_far_then_closes_when_the_terminal_has(client, tmp_path):
+    from hypercube import console
+    c, auth = client
+    c.post("/api/login", json={"key": auth.key})
+    d = make_run(tmp_path / "runs", "fix-failing-tests-console-3", adapter="console")
+    w = console.CastWriter(d / "console.cast", cols=100, rows=30, started=T0 + 1)
+    w.output(b"first\r\n", at=T0 + 2)
+    w.output(b"second\r\n", at=T0 + 3)
+    w.close(exit_code=0, at=T0 + 4)
+    body = c.get("/api/runs/fix-failing-tests-console-3/console/stream").text
+    head = json.loads(body.split("\n\n")[0].removeprefix("data: "))
+    assert (head["cols"], head["rows"]) == (100, 30) and "first" in head["init"] and "second" in head["init"]
+    assert body.rstrip().endswith("event: done\ndata: {}")
