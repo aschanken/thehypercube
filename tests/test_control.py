@@ -479,7 +479,7 @@ def test_report_page_is_built_self_contained_and_has_one_data_slot():
     assert not re.search(r"url\((?![\"']?data:)", page)
     assert 'type="module"' not in page and not re.search(r"^\s*(import|export)\s", page, flags=re.M)
     # the requests it may make are relative, and only when the data slot is empty: the report, and a file opened in it
-    assert page.count("fetch(") == 2 and "`../api/reports/${" in page and "`../api/runs/${id}/output/files/${" in page
+    assert page.count("fetch(") == 3 and "`../api/runs/${encodeURIComponent(id)}/console.cast`" in page and "`../api/reports/${" in page and "`../api/runs/${id}/output/files/${" in page
     assert len(page.encode()) < 460 * 1024
 
 
@@ -589,6 +589,54 @@ def test_a_run_is_only_photographed_afterwards_when_it_can_be_rebuilt_exactly(tm
     assert reshoot.candidates(runs) == [] and len(reshoot.candidates(runs, retry=True)) == 1   # tried once, reason on file
     (d / "shots" / "calculator.png").write_bytes(PNG)
     assert reshoot.candidates(runs, retry=True) == [] and len(reshoot.candidates(runs, force=True)) == 1
+
+
+def test_console_is_reenacted_once_for_a_run_without_a_terminal_and_masked(client, tmp_path):
+    c, auth = client
+    c.post("/api/login", json={"key": auth.key})
+    make_run(tmp_path / "runs", "fix-failing-tests-command-9", email="dev@corp-mail.io")
+    meta = c.get("/api/runs/fix-failing-tests-command-9/console").json()
+    assert meta["available"] and meta["mode"] == "reenacted" and (meta["cols"], meta["rows"]) == (120, 36)
+    assert meta["lead"] == 0 and meta["duration"] == 15.0 and meta["live"] is False and meta["markers"] == []
+    cast = c.get(meta["url"])
+    assert cast.headers["content-type"].startswith("application/x-asciicast")
+    lines = [json.loads(x) for x in cast.text.splitlines()]
+    assert lines[0]["version"] == 3 and "3 passed in 0.1s" in cast.text and "pytest -q" in cast.text
+    assert "dev@corp-mail.io" not in cast.text and "a.py" in cast.text
+    assert (tmp_path / "runs" / "fix-failing-tests-command-9" / "console.json").exists()  # kept; not rebuilt next time
+    live = make_run(tmp_path / "runs", "fix-failing-tests-command-10", live=True)
+    assert c.get("/api/runs/fix-failing-tests-command-10/console").json()["available"] is False and not (live / "console.cast").exists()
+    assert c.get("/api/runs/nope/console").status_code == 404
+
+
+def test_a_recorded_console_is_served_as_recorded_with_its_markers(client, tmp_path):
+    from hypercube import console
+    c, auth = client
+    c.post("/api/login", json={"key": auth.key})
+    d = make_run(tmp_path / "runs", "fix-failing-tests-console-2", adapter="console")
+    w = console.CastWriter(d / "console.cast", cols=100, rows=30, started=T0 + 1.25)
+    w.output(b"working\r\n", at=T0 + 2)
+    w.marker("time limit reached", at=T0 + 14)
+    w.close(exit_code=143, at=T0 + 16)
+    meta = c.get("/api/runs/fix-failing-tests-console-2/console").json()
+    assert meta["mode"] == "recorded" and meta["lead"] == 0.25 and meta["duration"] == 14.75 and meta["cols"] == 100
+    assert meta["markers"] == [{"t": 12.75, "label": "time limit reached"}]
+    assert "working" in c.get(meta["url"]).text
+
+
+def test_console_stream_gives_the_screen_so_far_then_closes_when_the_terminal_has(client, tmp_path):
+    from hypercube import console
+    c, auth = client
+    c.post("/api/login", json={"key": auth.key})
+    d = make_run(tmp_path / "runs", "fix-failing-tests-console-3", adapter="console")
+    w = console.CastWriter(d / "console.cast", cols=100, rows=30, started=T0 + 1)
+    w.output(b"first\r\n", at=T0 + 2)
+    w.output(b"second\r\n", at=T0 + 3)
+    w.close(exit_code=0, at=T0 + 4)
+    body = c.get("/api/runs/fix-failing-tests-console-3/console/stream").text
+    head = json.loads(body.split("\n\n")[0].removeprefix("data: "))
+    assert (head["cols"], head["rows"]) == (100, 30) and "first" in head["init"] and "second" in head["init"]
+    assert body.rstrip().endswith("event: done\ndata: {}")
 
 
 def test_claude_can_be_reached_by_api_key_and_the_key_never_comes_back(tmp_path, monkeypatch):
@@ -707,3 +755,71 @@ def test_a_page_left_serving_is_photographed_even_where_the_room_lists_no_shots(
 
     specs = shots.auto_specs(Box(), {"listening": ["tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:*"]})
     assert [(s["file"], s["url"], s["auto"]) for s in specs] == [("port-8080.png", "http://{ip}:8080/", True)]   # not loopback, not JSON, not there before
+
+
+def test_subject_parts_are_read_from_command_and_label():
+    from hypercube.control import subjects
+    pi = 'cd {workdir} && pi -p "$(cat {prompt_file})" --model anthropic/claude-haiku-4-5'
+    ll = "LOCALLAD_ROOT=/x /home/a/run-locallad.sh {prompt_file}"
+    d = subjects.derive("pi-haiku-3", {"adapter": "command", "command": pi})
+    assert (d["harness"], d["model"], d["setup"], d["trial"]) == ("pi", "claude-haiku-4-5", [], False)
+    assert subjects.derive("smoke2-haiku", {"adapter": "command", "command": pi})["trial"]
+    d = subjects.derive("locallad-r2-bonsai-2.5", {"adapter": "command", "command": ll})
+    assert (d["harness"], d["model"]) == ("locallad", "bonsai-2.5")          # the round is not part of the name
+    d = subjects.derive("locallad-hauhau-code-remote", {"adapter": "command", "command": ll.replace("locallad.sh", "locallad-remote.sh")})
+    assert (d["model"], d["setup"]) == ("hauhau-code", ["remote"])
+    assert subjects.derive("validate", {"adapter": "noop"})["baseline"]
+    same = [subjects.key(subjects.derive(l, {"adapter": "command", "command": ll})) for l in ("locallad-hauhau-code", "locallad-r2-hauhau-code")]
+    assert same[0] == same[1] == "locallad/hauhau-code"
+    with pytest.raises(ValueError):
+        subjects.clean({"harness": "pi", "model": ""})
+
+
+def test_subjects_series_names_and_launch_naming(client, tmp_path):
+    c, auth = client
+    c.post("/api/login", json={"key": auth.key})
+    for i, (label, cid) in enumerate([("pi-alpha", None), ("pi-alpha-2", "c-1"), ("pi-alpha-2", "c-1")]):
+        make_run(tmp_path / "runs", f"s{i}", label=label, campaign=cid, passed=bool(i))
+    subs = {s["key"]: s for s in c.get("/api/subjects").json()}
+    s = subs["pi/haiku"]                       # make_run's command is `pi ... --model haiku`
+    assert {"pi-alpha", "pi-alpha-2"} <= set(s["labels"]) and s["guessed"]
+    one = next(x for x in s["series"] if x["campaign"] == "c-1")
+    assert one["rooms"]["fix-failing-tests"]["n"] == 2 and one["number"] >= 1
+    assert all(r["who"]["key"] for r in c.get("/api/runs").json())
+    # correcting a label moves its runs to another subject, and can be undone
+    rows = c.put("/api/subjects/names/pi-alpha-2", json={"harness": "pi", "model": "sonnet", "setup": "low effort"}).json()
+    assert next(r for r in rows if r["label"] == "pi-alpha-2")["name"] == "pi / sonnet / low effort"
+    assert "pi/sonnet/low-effort" in {s["key"] for s in c.get("/api/subjects").json()}
+    assert c.put("/api/subjects/names/pi-alpha-2", json={"harness": "", "model": "x"}).status_code == 422
+    c.delete("/api/subjects/names/pi-alpha-2")
+    assert "pi/sonnet/low-effort" not in {s["key"] for s in c.get("/api/subjects").json()}
+    # a launch needs no label when the parts are given or the command names them
+    base = {"tasks": ["fix-failing-tests"], "agent": {"adapter": "command", "command": "./a.sh {prompt_file}"}}
+    v = c.post("/api/campaigns/validate", json={**base, "subject": {"harness": "mine", "model": "m1", "setup": ["remote"]}}).json()
+    assert v["ok"] and v["config"]["label"] == "mine-m1-remote"
+    v = c.post("/api/campaigns/validate", json={**base, "agent": {"adapter": "command", "command": "pi -p {prompt_file} --model x/haiku"}}).json()
+    assert v["ok"] and v["config"]["subject"]["harness"] == "pi" and v["read"]["model"] == "haiku"
+    v = c.post("/api/campaigns/validate", json={**base, "subject": {"harness": "mine"}}).json()
+    assert not v["ok"] and "subject.model" in v["fields"]
+
+
+def test_a_report_shows_each_attempts_console_and_an_export_carries_it(tmp_path):
+    from hypercube.control import server
+    from hypercube.control.reports import Reports
+    from hypercube.control.store import Store
+    runs = tmp_path / "runs"
+    make_run(runs, "fix-failing-tests-command-9", email="dev@corp-mail.io")
+    reports = Reports(Store(runs))
+    a = reports.attempt("fix-failing-tests-command-9")
+    assert a["console"]["mode"] == "reenacted" and a["console"]["cols"] == 120 and "cast" not in a["console"]
+    assert reports.console("fix-failing-tests-command-9", True) == {"private": True}   # a private room shows none
+    out = reports.export_images({"attempts": [a]})
+    cast = out["attempts"][0]["console"]["cast"]
+    assert "pytest -q" in cast and "dev@corp-mail.io" not in cast
+    page = '<html><body><script id="report-data" type="application/json"></script></body></html>'
+    html = server.export_html(page, out)
+    assert "AsciinemaPlayer" in html and html.index("report-data") < html.index("AsciinemaPlayer")
+    assert "AsciinemaPlayer" not in server.export_html(page, {"attempts": [{**a, "console": None}]})
+    a["console"]["bytes"] = 10**7                                                      # too long to carry
+    left = reports.export_images({"attempts": [a]})["attempts"][0]["console"]
+    assert left.get("left_out") is True and "cast" not in left

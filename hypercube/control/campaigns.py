@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ..config import REPO_ROOT
+from . import subjects as subjectsmod
 from .store import Store, pid_alive
 
 ADAPTERS = ("command", "openai-tools", "reference", "noop")
@@ -54,9 +55,17 @@ def validate(raw: dict, task_ids: list[str]) -> dict:
     out: dict = {}
 
     label = str(raw.get("label") or "").strip()
-    if not LABEL.match(label):
-        err["label"] = "letters, digits, dot, dash or underscore, up to 64 characters"
-    out["label"] = label
+    given = raw.get("subject") if isinstance(raw.get("subject"), dict) else {}
+    given = {k: v for k, v in given.items() if v not in (None, "", [])}
+    out["subject"] = None
+    if given.get("harness") and given.get("model"):
+        try:
+            out["subject"] = subjectsmod.clean(given)
+            label = label or subjectsmod.label_for(out["subject"])
+        except ValueError as e:
+            err["subject." + str(e).split(":")[0]] = str(e).split(": ", 1)[-1]
+    elif given:
+        err["subject.model" if given.get("harness") else "subject.harness"] = "give both harness and model, or neither"
 
     tasks = raw.get("tasks") or []
     if isinstance(tasks, str):
@@ -106,6 +115,23 @@ def validate(raw: dict, task_ids: list[str]) -> dict:
         except ValueError as e:
             err["agent.max_steps"] = str(e)
     out["agent"] = agent
+    # what the command and the label say by themselves; with no name given at all, that is the subject
+    read = subjectsmod.derive(label if not out["subject"] else None, agent)
+    known = not read["baseline"] and "unknown" not in (read["harness"], read["model"])
+    out["subject_read"] = {k: read[k] for k in ("harness", "model", "setup")} if known or read["baseline"] else None
+    if not label and not out["subject"] and known and not given:
+        try:
+            out["subject"] = subjectsmod.clean(read)
+            label = subjectsmod.label_for(out["subject"])
+        except ValueError:
+            pass
+    if not label and agent.get("adapter") in subjectsmod.BASELINE:
+        label = agent["adapter"]
+    if not label:
+        err.setdefault("label", "give a nickname, or a harness and a model")
+    elif not LABEL.match(label):
+        err["label"] = "letters, digits, dot, dash or underscore, up to 64 characters"
+    out["label"] = label
 
     lim = raw.get("limits") if isinstance(raw.get("limits"), dict) else {}
     res = raw.get("resources") if isinstance(raw.get("resources"), dict) else {}
@@ -227,6 +253,8 @@ class Campaigns:
             cid = f"c-{now:%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
             c = {"id": cid, "label": config["label"], "status": "queued", "created": now.timestamp(), "started": None,
                  "ended": None, "config": config, "pid": None, "error": None, "stop_requested": None}
+            if config.get("subject"):
+                self.store.names.put(config["label"], config["subject"])
             self._save(c)
             self.tick()
             return self._view(self._load(cid))

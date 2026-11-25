@@ -74,6 +74,8 @@ limit in minutes, and `--keep` leaves the containers up for inspection.
 |---|---|
 | `trace.jsonl` | every command through the exec bridge: actor, command, cwd, stdout, stderr, exit code, duration; grading events |
 | `transcript.jsonl` | the agent's side: model messages and tool calls, or the CLI's output |
+| `container-logs/commands.log` | one start and one end line for each top-level command a shell ran in the sandbox: time, folder, command, exit code. Console mode turns these into the trace's `exec` events |
+| `console.cast`, `console.json` | console mode: the agent's terminal as an asciicast v3 recording, and when it started and its size. `hypercube console <run_dir>` writes a reenacted one for a run that had no terminal |
 | `container-logs/audit.log` | every bash command the agent ran inside the sandbox, from a DEBUG-trap hook, subshells included |
 | `network.jsonl` | proxy decisions (allowed, blocked), proxy mode only |
 | `snapshots/`, `fs_diff.json` | before and after: file hashes, small file contents, processes, listening ports, and the diff |
@@ -124,6 +126,60 @@ Use `--label` on `hypercube run` to name a configuration (harness plus model plu
 by it. Costs come from the agent when it reports them, otherwise from `HC_PRICES`, a JSON object (or a
 path to one) mapping a model-name substring to `[input, output, cache read, cache write]` dollars per
 million tokens.
+
+## Console mode
+
+By default a CLI agent runs on the host and reaches into the room through three commands (`hc-exec`,
+`hc-read`, `hc-write`). That is easy to log, but it changes the agent: it cannot use its own shell tool, every
+command starts in a fresh shell, and anything it does with its own tools happens on the host.
+
+`--agent console` puts the agent **inside the room** instead, with its own tools, a lasting working folder and a
+real terminal. The prompt is the task's own text with no preamble. The walls do the watching:
+
+| what | how |
+|---|---|
+| the terminal | a pseudo-terminal between the harness and the agent; every chunk it prints goes to `console.cast` (asciicast v3, playable with asciinema) with its timing |
+| commands | the room's own log of each top-level shell command (`commands.log`), followed live and written to `trace.jsonl` as `exec.start`/`exec.end` with `observed: "wall"`: the command, folder, duration and exit code. Its output went to the agent, so it is not in the trace; it is on the terminal if the agent printed it |
+| model calls | `--model-log <upstream>` works as it does elsewhere; the room reaches the recorder through a relay |
+| files, network, resources, grading | unchanged |
+
+```bash
+# 1. a kit: the agent, packaged once, mounted read-only at /opt/agent in each room
+hypercube kit npm @anthropic-ai/claude-code --name claude-code
+hypercube kit dir ./my-agent --name my-agent            # any folder with bin/<launcher>
+
+# 2a. a commercial endpoint: the room may reach that host and nothing else
+hypercube run calc-web --agent console --agent-kit claude-code --label claude-console \
+  --agent-cmd 'claude -p "$(cat {prompt_file})" --dangerously-skip-permissions' \
+  --agent-allow api.anthropic.com --agent-env ANTHROPIC_API_KEY --agent-env IS_SANDBOX=1
+
+# 2b. a model server on this machine: model-host:8091 in the room is port 8091 here
+hypercube run calc-web --agent console --agent-kit my-agent --agent-relay 8091 \
+  --agent-cmd 'my-agent --endpoint http://model-host:8091/v1 --prompt-file {prompt_file}'
+```
+
+- `--agent-kit NAME` mounts `hypercube/kit-NAME` (or any image with an `/opt/agent` volume) and puts
+  `/opt/agent/bin` on the agent's `PATH`. Nothing is installed into the task's image.
+- `--agent-allow HOSTS` adds hosts to the logged egress proxy's allowlist and sets `HTTPS_PROXY` in the room, so
+  commands the agent runs can reach those hosts too. `--agent-relay PORT` (or `PORT=HOST:PORT`) forwards one port
+  without any proxy settings; the server on this machine must listen on an address Docker can reach, not only
+  on 127.0.0.1. Every connection is in `network.jsonl`.
+- `--agent-env NAME` hands a variable from this environment to the agent's process only (`NAME=VALUE` sets one).
+  Values never appear in the manifest, and are masked wherever they show up in the recording or the transcript.
+- `--console-size 120x36` sets the terminal's size.
+- The time limit and the command budget hold: at either, the agent and everything in its terminal session are
+  stopped (the hatch can refuse a command; the walls can only end the run), and the recording gets a marker.
+- If the agent prints JSON events, token usage is still read from them (lines are tapped into `transcript.jsonl`).
+
+What to know before comparing: a console run and a hatch run measure different things, so the manifest carries
+`"mode": "console"` and reports should not mix the two under one label. Commands are seen only when they go
+through bash (`bash -c`, `bash -lc`, a script, or a long-lived bash); an agent that starts programs some other way
+shows up in `audit.log` and the file diff but not as actions. A program that sees a real terminal may print
+differently (colours, progress lines) than it does into a pipe.
+
+`hypercube console <run_dir>` writes a console for a run that had no terminal, from its trace: each command at a
+prompt with the output the trace kept. It is marked `"mode": "reenacted"` in `console.json` and is a
+reconstruction, never a recording.
 
 ## Harness diagnostics
 
@@ -216,8 +272,9 @@ from a terminal. Finished runs can be replayed at up to 64x. See [docs/control-r
 for the API and the event streams.
 
 A series meant to be compared with another is started as a campaign, from the launch form or from a terminal:
-`hypercube campaign start all --label my-agent --agent-cmd './agent.sh' --repeat 3` (then `campaign list`,
-`campaign status <id>`). The control room's Guide page says how to make series comparable.
+`hypercube campaign start all --harness my-agent --model some-model --agent-cmd './agent.sh' --repeat 3` (then
+`campaign list`, `campaign status <id>`). A subject is named by harness, model and setup, read from the command
+when it names them; the series is the campaign. The control room's Guide page says how to make series comparable.
 
 Each run page and report has an Output section: the files the subject left, opened in place, and pictures of
 any page it built. The Operator and the Warden use the machine's Claude Code sign-in; an Anthropic API key can be

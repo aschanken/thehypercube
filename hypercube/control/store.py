@@ -24,6 +24,7 @@ from ..config import settings
 from ..report import short_agent
 from ..trace import read_events
 from .classify import Classes
+from . import subjects as subjectsmod
 
 BASELINES = ("reference", "noop")
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$")
@@ -99,7 +100,8 @@ def subject_of(label, agent: dict | None) -> str:
 
 
 class Store:
-    def __init__(self, runs_dir: Path | None = None, tasks_dir: Path | None = None):
+    def __init__(self, runs_dir: Path | None = None, tasks_dir: Path | None = None, names_path: Path | None = None):
+        self.names = subjectsmod.Names(names_path)
         self.runs_dir = Path(runs_dir or settings.runs_dir)
         self.tasks_dir = Path(tasks_dir or settings.tasks_dir)
         self._runs: dict[str, tuple[tuple, dict]] = {}
@@ -116,7 +118,7 @@ class Store:
         return d
 
     def _summary(self, d: Path) -> dict | None:
-        sig = tuple((d / f).stat().st_mtime_ns if (d / f).exists() else 0 for f in SOURCE_FILES) + (self.classes.stamp(),)
+        sig = tuple((d / f).stat().st_mtime_ns if (d / f).exists() else 0 for f in SOURCE_FILES) + (self.names.stamp(), self.classes.stamp())
         if not sig[0] and not sig[1]:
             return None  # neither a finished run nor one in progress
         hit = self._runs.get(d.name)
@@ -153,7 +155,6 @@ class Store:
             "commands": act.get("exec", man.get("commands")), "max_commands": limits.get("max_commands"),
             "actions": act.get("total"), "tokens": md.get("total_tokens"), "cost_usd": md.get("cost_usd"),
             "fail_rate": act.get("fail_rate"),
-            "provider": self.classes.of(label, agent, upstream=(man.get("diagnostics") or {}).get("model_log")),
             "checks": {"total": len(checks), "passed": sum(1 for c in checks if c.get("passed") and not c.get("skipped")),
                        "failed": sum(1 for c in checks if not c.get("passed") and not c.get("skipped")),
                        "skipped": sum(1 for c in checks if c.get("skipped"))},
@@ -161,6 +162,9 @@ class Store:
             "shots": len(self.shots(d.name)),
         }
         s["room"] = self.room(s["task"])
+        s["who"] = self.names.of(label, agent)
+        # local or commercial, read off the same parts: the model's name, and wherever the model was reached
+        s["provider"] = self.classes.of(label, agent, s["who"].get("model"), (man.get("diagnostics") or {}).get("model_log"))
         if s["category"] is None and s["task"]:
             t = self._task_or_none(s["task"])
             if t:
@@ -238,6 +242,82 @@ class Store:
             except OSError:
                 pass
         return out
+
+    def console(self, run_id: str) -> dict:
+        """What the mini console needs: whether there is a console, of which kind, and how it lines up with the
+        tape. A console run has a recording. Any other finished run gets one reenacted from its trace, once, and
+        it is always labelled as a reconstruction. `lead` is where the tape's zero falls on the console's clock."""
+        from .. import console as consolemod
+        d = self.run_dir(run_id)
+        s = self.summary(run_id)
+        cast, meta = d / consolemod.CAST, _read(d / consolemod.META)
+        if not cast.exists() or not meta:
+            if s["live"] or not (d / "manifest.json").exists():
+                return {"available": False, "live": bool(s["live"]),
+                        "reason": "This attempt has no terminal of its own. Its console is rebuilt from the log when it ends."}
+            meta = consolemod.reenact(read_events(d / "trace.jsonl"), cast, actor=self.actor(run_id), title=s["task"])
+            if not meta:
+                return {"available": False, "live": False, "reason": "The subject never entered this room, so there is nothing to show."}
+        start = next((e["ts"] for e in read_events(d / "trace.jsonl") if e.get("kind") == "agent.start"), meta["started"])
+        ended = meta.get("ended")
+        markers, t = [], 0.0
+        with cast.open(encoding="utf-8", errors="replace") as fh:
+            next(fh, None)
+            for line in fh:
+                try:
+                    gap, code, data = json.loads(line)
+                except ValueError:
+                    continue
+                t += gap
+                if code == "m":
+                    markers.append({"t": round(t, 3), "label": data})
+        return mask({"available": True, "mode": meta["mode"], "cols": meta["cols"], "rows": meta["rows"],
+                     "live": bool(s["live"]) and ended is None, "duration": round((ended - meta["started"]) if ended else t, 3),
+                     "lead": round(meta["started"] - start, 3), "markers": markers, "capped": bool(meta.get("capped")),
+                     "bytes": cast.stat().st_size, "url": f"/api/runs/{run_id}/console.cast"})
+
+    def console_cast(self, run_id: str) -> str:
+        """The recording itself, masked like everything else that leaves the server."""
+        from .. import console as consolemod
+        self.console(run_id)  # reenacts it first if this run has none
+        p = self.run_dir(run_id) / consolemod.CAST
+        if not p.exists():
+            raise KeyError(run_id)
+        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        out = lines[:1]
+        for line in lines[1:]:
+            try:
+                gap, code, data = json.loads(line)
+            except ValueError:
+                continue
+            out.append(json.dumps([gap, code, mask(data) if code in ("o", "i", "m") else data], ensure_ascii=False))
+        return "\n".join(out) + "\n"
+
+    def console_tail(self, run_id: str, offset: int = 0, t: float = 0.0) -> dict:
+        """A recording from a byte offset on, for following one that is still being written: the output since, timed
+        on the console's own clock (`t` is where that clock stood at `offset`), and whether the terminal has closed."""
+        from .. import console as consolemod
+        d = self.run_dir(run_id)
+        p, meta = d / consolemod.CAST, _read(d / consolemod.META) or {}
+        if not p.exists():
+            raise NotFound(run_id)
+        with p.open("rb") as fh:
+            if offset <= 0:
+                offset = len(fh.readline())               # past the header
+            fh.seek(offset)
+            raw = fh.read()
+        cut = raw.rfind(b"\n") + 1                        # whole lines only; the rest comes next time
+        events = []
+        for line in raw[:cut].decode("utf-8", "replace").splitlines():
+            try:
+                gap, code, data = json.loads(line)
+            except ValueError:
+                continue
+            t += gap
+            if code == "o":
+                events.append([round(t, 4), "o", mask(data)])
+        return {"cols": meta.get("cols") or 120, "rows": meta.get("rows") or 36, "events": events, "offset": offset + cut,
+                "t": round(t, 4), "ended": meta.get("ended") is not None}
 
     def shots(self, run_id: str) -> list[dict]:
         d = self.run_dir(run_id) / "shots"
@@ -379,6 +459,63 @@ class Store:
                         "last": rs[0]["started"], "last_ts": rs[0]["started_ts"]})
         out.sort(key=lambda x: (x["baseline"], -(x["last_ts"] or 0)))
         return out
+
+    def subjects(self, notes: dict[str, str] | None = None) -> list[dict]:
+        """Every subject with its series, oldest first, and what each series did in each room. `notes` maps a
+        campaign id to the note it was launched with."""
+        groups: dict[str, list[dict]] = {}
+        for s in self.runs():
+            if not s["lost"] and not s["stopped"] and s["task"]:
+                groups.setdefault(s["who"]["key"], []).append(s)
+        out = []
+        for k, rs in groups.items():
+            who = rs[0]["who"]
+            sers = []
+            for ser in subjectsmod.series(rs):
+                rooms: dict[str, dict] = {}
+                for r in ser["runs"]:  # oldest first, so `run` ends as the room's newest attempt
+                    c = rooms.setdefault(r["task"], {"n": 0, "cleared": 0, "best": None, "live": False, "run": None})
+                    c["run"] = r["run_id"]
+                    if r["live"]:
+                        c["live"] = True
+                        continue
+                    c["n"] += 1
+                    c["cleared"] += 1 if r["passed"] else 0
+                    if r["score"] is not None:
+                        c["best"] = max(c["best"] or 0, r["score"])
+                done = [r for r in ser["runs"] if not r["live"]]
+                cost = sum(r["cost_usd"] or 0 for r in done)
+                sers.append({"id": ser["id"], "campaign": ser["campaign"], "label": ser["label"], "trial": ser["trial"],
+                             "started": ser["runs"][0]["started"], "started_ts": ser["started_ts"],
+                             "last_ts": max(r["ended_ts"] or r["started_ts"] or 0 for r in ser["runs"]),
+                             "note": (notes or {}).get(ser["campaign"] or "") or None,
+                             "runs": len(done), "live": any(r["live"] for r in ser["runs"]),
+                             "entered": sum(1 for c in rooms.values() if c["n"]),
+                             "cleared": sum(1 for c in rooms.values() if c["n"] and c["cleared"] == c["n"]),
+                             "repeat": max([c["n"] for c in rooms.values()] or [0]),
+                             "cost_usd": round(cost, 4) or None,
+                             "tokens": sum(r["tokens"] or 0 for r in done) or None,
+                             "agent_s": round(sum(r["agent_s"] or 0 for r in done), 1), "rooms": rooms})
+            n = 0
+            for ser in sers:
+                if not ser["trial"]:
+                    n += 1
+                    ser["number"] = n
+            live = next((r for r in rs if r["live"]), None)
+            out.append({**{f: who[f] for f in ("key", "name", "harness", "model", "setup", "baseline", "guessed")},
+                        "labels": sorted({r["label"] for r in rs if r["label"]}), "series": sers,
+                        "last_ts": max(s["last_ts"] for s in sers), "live": live and {"run_id": live["run_id"], "task": live["task"]}})
+        out.sort(key=lambda x: (x["baseline"], -(x["last_ts"] or 0)))
+        return out
+
+    def names_table(self) -> list[dict]:
+        """Each label in the archive with the parts it is filed under, for correcting by hand."""
+        seen: dict[str, dict] = {}
+        for s in self.runs():
+            if s["label"] and not s["baseline"] and s["label"] not in seen:
+                seen[s["label"]] = {"label": s["label"], **{f: s["who"][f] for f in ("key", "name", "harness", "model", "setup", "trial", "guessed")},
+                                    "command": s["agent"].get("command")}
+        return sorted(seen.values(), key=lambda x: x["key"])
 
     # ---------------- tasks ----------------
     def _load_tasks(self) -> list[taskmod.Task]:

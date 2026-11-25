@@ -113,3 +113,10 @@ def build_ca_bytes() -> bytes:
     if settings.build_ca and os.path.exists(settings.build_ca):
         return Path(settings.build_ca).read_bytes()
     return b""
+
+
+def bridge_gateway() -> str:
+    """This machine's address on Docker's default bridge: where a container's host-gateway points."""
+    p = docker("network", "inspect", "bridge", "-f", "{{(index .IPAM.Config 0).Gateway}}", check=False, timeout=20)
+    ip = (p.stdout or b"").decode().strip()
+    return ip or "172.17.0.1"

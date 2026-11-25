@@ -5,6 +5,7 @@
   command       runs any agent CLI on the host, with hc-exec/hc-read/hc-write shims on PATH
   openai-tools  a minimal built-in tool-calling loop for any OpenAI-compatible endpoint
                 (llama.cpp, LM Studio, Ollama, vLLM, ...)
+  console       runs an agent CLI inside the room, with its own tools, on a recorded terminal (console.py)
 """
 
 from __future__ import annotations
@@ -54,6 +55,10 @@ class Adapter:
 
     def describe(self) -> dict:
         return {"adapter": self.name}
+
+    def sandbox_options(self) -> dict:
+        """Extra arguments for the Sandbox this adapter needs (console mode's kit and model line)."""
+        return {}
 
     def run(self, ctx: AgentContext) -> dict:
         raise NotImplementedError
@@ -262,6 +267,91 @@ class OpenAIToolsAdapter(Adapter):
             return f"[sandbox closed: {e}]"
 
 
+class ConsoleAdapter(Adapter):
+    """Runs an agent CLI inside the room, the way it would run on any machine: its own shell tool, a lasting
+    working folder, a real terminal. The prompt is the task's own text, with no preamble. The command is a
+    template with {prompt_file} (a file in the room holding the prompt) and {prompt} (the prompt, shell-quoted).
+
+      kit     an image whose /opt/agent holds the agent (`hypercube kit`); /opt/agent/bin goes on its PATH
+      allow   hosts its model calls may reach through the logged egress proxy (HTTPS_PROXY is set in the room)
+      relays  ports forwarded to a service outside, reached in the room as model-host:<port>
+      env     variables handed to the agent process only (API keys); their values are masked in what is recorded
+    """
+    name = "console"
+
+    def __init__(self, template: str, *, kit: str | None = None, allow: list[str] | None = None,
+                 relays: list[dict] | None = None, env: dict[str, str] | None = None,
+                 size: tuple[int, int] | None = None):
+        from . import console
+        self.template = template
+        self.kit = kit
+        self.allow = allow or []
+        self.relays = relays or []
+        self.env = env or {}
+        self.secrets = list(self.env.values())  # only what the operator handed over; never addresses added later
+        self.size = size or console.DEFAULT_SIZE
+
+    def describe(self):
+        d = {"adapter": self.name, "command": self.template, "size": f"{self.size[0]}x{self.size[1]}"}
+        if self.kit:
+            d["kit"] = self.kit
+        if self.allow:
+            d["allow"] = self.allow
+        if self.relays:
+            d["relays"] = self.relays
+        if self.env:
+            d["env"] = sorted(k for k in self.env if not k.startswith("HC_MODEL_"))  # names only
+        return d
+
+    def sandbox_options(self):
+        return {"kit_image": self.kit, "agent_allow": self.allow, "relays": self.relays}
+
+    def run(self, ctx):
+        from . import console
+        from .runner import STOP
+        sb, secrets = ctx.sb, self.secrets
+        prompt = ctx.task.prompt
+        (ctx.run_dir / "prompt.txt").write_text(prompt)
+        sb.write_file(console.PROMPT_PATH, prompt.encode(), actor="harness")
+        cmd = console.quote_template(self.template, prompt)
+        path = None
+        if self.kit:
+            p = sb.exec("printenv PATH", actor="harness", log=False, timeout=20)
+            path = f"{console.KIT_MOUNT}/bin:{p.stdout.strip() or '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'}"
+        cast = console.CastWriter(ctx.run_dir / console.CAST, cols=self.size[0], rows=self.size[1],
+                                  title=f"{ctx.task.id}", command=self.template, secrets=secrets)
+        over = threading.Event()
+
+        def on_command(count, ev):
+            sb.command_count = count
+            sb._last_agent_seq = ev["seq"]
+            if ctx.max_commands and count > ctx.max_commands and not over.is_set():
+                over.set()
+                sb.budget_exhausted = {"seq": ev["seq"], "at": round(time.time(), 3), "limit": ctx.max_commands,
+                                       "refused": 0, "enforced": "agent stopped"}
+                sb.trace.emit("harness", "budget.exhausted", seq=ev["seq"], limit=ctx.max_commands, cmd=ev["data"]["cmd"])
+
+        log = console.CommandLog(sb.trace, on_command, sb._agent_done)
+        watch = console.WallWatch(sb.name, log)
+        ctx.transcript.emit("adapter", "agent.start", cmd=self.template, mode="console")
+        session = console.Session(sb.name, cmd, cast, console.LineTap(ctx.transcript, secrets), env=self.env, path=path)
+        status = "done"
+        while session.poll() is None:
+            if STOP.is_set() or time.time() >= ctx.deadline or over.is_set():
+                status = "stopped" if STOP.is_set() else "command_limit" if over.is_set() else "timeout"
+                cast.marker({"stopped": "stopped by hand", "command_limit": "command budget spent",
+                             "timeout": "time limit reached"}[status])
+                session.stop()
+                break
+            time.sleep(0.25)
+        code = session.finish()
+        watch.stop()
+        sb.command_count = min(log.count, ctx.max_commands) if ctx.max_commands else log.count
+        ctx.transcript.emit("adapter", "agent.end", exit_code=code, status=status)
+        return {"status": status, "exit_code": code, "console": {"events": cast.events, "bytes": cast.bytes,
+                                                                "capped": cast.capped}, "commands_seen": log.count}
+
+
 def make(name: str, **kw) -> Adapter:
     if name == "noop":
         return NoopAdapter()
@@ -276,4 +366,22 @@ def make(name: str, **kw) -> Adapter:
             raise ValueError("--endpoint and --model are required for openai-tools")
         return OpenAIToolsAdapter(kw["endpoint"], kw["model"], kw.get("api_key"),
                                   max_steps=kw.get("max_steps") or 200)
+    if name == "console":
+        from . import console
+        if not kw.get("agent_cmd"):
+            raise ValueError("--agent-cmd is required for the console adapter")
+        relays = []
+        for spec in kw.get("agent_relay") or []:
+            m = __import__("re").fullmatch(r"(\d+)(?:=(?:([\w.\-]+):)?(\d+))?", spec)
+            if not m:
+                raise ValueError(f"--agent-relay must look like 8091 or 8091=host:8091, not {spec!r}")
+            relays.append({"port": int(m.group(1)), "host": m.group(2) or "host.docker.internal",
+                           "to_port": int(m.group(3) or m.group(1))})
+        kit = kw.get("agent_kit")
+        if kit and "/" not in kit and ":" not in kit:
+            kit = f"hypercube/kit-{kit}:latest"
+        allow = [h.strip() for x in (kw.get("agent_allow") or []) for h in x.split(",") if h.strip()]
+        return ConsoleAdapter(kw["agent_cmd"], kit=kit, allow=allow, relays=relays,
+                              env=console.agent_launch_env(kw.get("agent_env") or []),
+                              size=console.parse_size(kw.get("console_size")))
     raise ValueError(f"unknown adapter {name}")

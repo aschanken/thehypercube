@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 
 from .. import __version__
 from ..config import settings
@@ -78,7 +78,7 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
                presets_path: Path | None = None, operator_brain=sdk_brain, warden_brain=wardenmod.sdk_brain,
                base_path: str = "") -> FastAPI:
     base = clean_base(base_path)
-    store = Store(runs_dir, tasks_dir)
+    store = Store(runs_dir, tasks_dir, Path(presets_path).parent / "subjects.json" if presets_path else None)
     auth = auth or Auth()
     campaigns = Campaigns(store)
     presets = Presets(presets_path)
@@ -255,6 +255,41 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     async def tape(run_id: str):
         return await bg(store.tape, run_id)
 
+    @app.get("/api/runs/{run_id}/console")
+    async def console(run_id: str):
+        return await bg(store.console, run_id)
+
+    @app.get("/api/runs/{run_id}/console.cast")
+    async def console_cast(run_id: str):
+        return PlainTextResponse(await bg(store.console_cast, run_id), media_type="application/x-asciicast",
+                                 headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/runs/{run_id}/console/stream")
+    async def console_stream(run_id: str, request: Request):
+        """A console that is still being recorded, as the event stream asciinema's player follows: the screen so
+        far, then each new piece of output, then `done` when the terminal closes."""
+        first = await bg(store.console_tail, run_id)
+
+        async def gen():
+            part = first
+            head = {"cols": part["cols"], "rows": part["rows"], "time": part["t"], "init": "".join(e[2] for e in part["events"])}
+            yield f"data: {json.dumps(head)}\n\n"
+            idle = 0.0
+            while not await request.is_disconnected():
+                if part["ended"]:
+                    yield "event: done\ndata: {}\n\n"
+                    return
+                await asyncio.sleep(0.25)
+                nxt = await bg(store.console_tail, run_id, part["offset"], part["t"])
+                for e in nxt["events"]:
+                    yield f"data: {json.dumps(e)}\n\n"
+                idle = 0.0 if nxt["events"] else idle + 0.25
+                if idle >= 15:
+                    idle = 0.0
+                    yield ": still here\n\n"
+                part = nxt
+        return stream(gen())
+
     @app.get("/api/runs/{run_id}/output")
     async def run_output(run_id: str):
         return await bg(store.output, run_id)
@@ -280,6 +315,30 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     async def labels():
         return await bg(store.labels)
 
+    @app.get("/api/subjects")
+    async def subjects_():
+        def work():
+            notes = {c["id"]: (c.get("config") or {}).get("notes") for c in campaigns.list()}
+            return store.subjects(notes)
+        return await bg(work)
+
+    @app.get("/api/subjects/names")
+    async def subject_names():
+        return await bg(store.names_table)
+
+    @app.put("/api/subjects/names/{label}")
+    async def subject_name_put(label: str, request: Request):
+        try:
+            store.names.put(label, await request.json())
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        return await bg(store.names_table)
+
+    @app.delete("/api/subjects/names/{label}")
+    async def subject_name_drop(label: str):
+        store.names.drop(label)
+        return await bg(store.names_table)
+
     @app.get("/api/forecast")
     async def forecast_(tasks: str = "", label: str | None = None, repeat: int = 1, parallel: int = 1):
         ids = store.task_ids() if tasks in ("", "all") else [t for t in tasks.split(",") if t]
@@ -298,10 +357,14 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     async def campaign_validate(request: Request):
         from .campaigns import validate
         body = await request.json()
+        from . import subjects as subjectsmod
+        agent = body.get("agent") if isinstance(body, dict) and isinstance(body.get("agent"), dict) else {}
+        got = subjectsmod.derive(str(body.get("label") or "") if isinstance(body, dict) else "", agent)
+        read = {k: (None if got[k] == "unknown" else got[k]) for k in ("harness", "model", "setup")}
         try:
-            return {"ok": True, "config": validate(body, store.task_ids()), "fields": {}}
+            return {"ok": True, "config": validate(body, store.task_ids()), "fields": {}, "read": read}
         except ConfigError as e:
-            return {"ok": False, "config": None, "fields": e.errors}
+            return {"ok": False, "config": None, "fields": e.errors, "read": read}
 
     @app.get("/api/campaigns/{cid}")
     async def campaign_get(cid: str):
@@ -541,6 +604,7 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     return app
 
 
+PLAYER_VERSION = "3.19.0"
 DATA_SLOT = re.compile(r'(<script[^>]*\bid="report-data"[^>]*>)(.*?)(</script>)', re.S)
 
 
@@ -550,7 +614,13 @@ def export_html(template: str, report: dict) -> str:
     report = mask(report)
     if not DATA_SLOT.search(template):
         raise HTTPException(500, 'the report template has no <script id="report-data"> slot')
-    return DATA_SLOT.sub(lambda m: m.group(1) + wardenmod.as_json(report) + m.group(3), template, count=1)
+    html = DATA_SLOT.sub(lambda m: m.group(1) + wardenmod.as_json(report) + m.group(3), template, count=1)
+    if any((a.get("console") or {}).get("cast") for a in report.get("attempts") or []):
+        # the file carries recordings, so it carries the terminal that plays them too
+        css, js = ((STATIC / "vendor" / f"asciinema-player-{PLAYER_VERSION}{ext}").read_text(encoding="utf-8") for ext in (".css", ".min.js"))
+        if "</script" not in js.lower() and "</style" not in css.lower():
+            html = html.replace("</body>", f"<style>\n{css}\n</style>\n<script>\n{js}\n</script>\n</body>", 1)
+    return html
 
 
 def serve(host: str = "127.0.0.1", port: int = 7480, runs_dir: Path | None = None, new_key: bool = False,

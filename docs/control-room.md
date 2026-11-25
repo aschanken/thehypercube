@@ -90,6 +90,9 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `GET /api/runs/{id}/tape` | the run's fingerprint: `{agent_s, budget_s, marks: [[t, dur, kind, exit], ...]}`, one mark per action. A test run's mark has a fifth element, 1 or 0: whether the run held by the runner's own summary, since a pipe can hide its exit code |
 | `GET /api/tapes?ids=a,b,c` | `{<run id>: tape}` for up to 80 runs in one call |
 | `GET /api/runs/{id}/shots/{file}` | an image |
+| `GET /api/runs/{id}/console` | what the run's console is: `{available, mode: "recorded"\|"reenacted", cols, rows, live, duration, lead, markers, capped, bytes, url}`, or `{available: false, reason}`. `recorded` is the agent's own terminal from a console-mode run. `reenacted` is a screen rebuilt from the command log of a run that had no terminal; it is built once, the first time it is asked for, and is always labelled as a reconstruction. `lead` is the seconds between the tape's zero and the recording's |
+| `GET /api/runs/{id}/console.cast` | the recording, asciicast v3, with secrets masked |
+| `GET /api/runs/{id}/console/stream` | SSE for a console run in progress: a header `{cols, rows, time, init}` with the screen so far, then `[time, "o", data]` as it is written, then `event: done` |
 | `GET /api/runs/{id}/output?withhold=0\|1` | what the run left: `{files: [{path, state: "added"\|"changed", size, kind, kept, named, plus, minus}], counts: {added, changed, deleted}, deleted: [path], ports, shots: [Shot], shots_note, private}`. Files the room names in `report.outputs` come first (`named`). `kind` is how the file can be looked at: `page`, `image`, `table`, `markdown`, `json`, `text` or `binary`. `kept` says whether the file itself was kept (large files and dependency folders are not). A private room, when withheld, gives counts only |
 | `GET /api/runs/{id}/output/files/{path}?diff=0\|1` | one file the subject added or changed, or its diff. Text is masked like everything else. Served boxed in: `Content-Security-Policy: sandbox allow-scripts` with nothing loadable from outside the run's own files, so a page a subject wrote can be opened and used without being able to reach the control room |
 | `GET /api/labels` | `[{label, agent, runs, tasks, passes, pass_rate, mean_score, tokens, cost_usd, last}]` |
@@ -175,10 +178,14 @@ A report covers one campaign (`key` is the campaign id, `c-...`) or everything o
 | `GET /api/reports` | every report: `{key, label, kind, generated, author, totals, verdict, status}`, newest first |
 | `POST /api/reports` | `{campaign}` or `{label}`, and optionally `{"warden": false}`: write or rewrite it. Answers `{key, status}` at once; the writing happens in the background |
 | `GET /api/reports/{key}` | `{key, status, report}`. `report` is null while the first version is being written; poll `status` (`state`, `note` and the `log` of what the Warden has done so far) |
-| `GET /api/reports/{key}/export` | the report as one self-contained HTML file: `static/report/index.html` with the report written into its `<script id="report-data" type="application/json">` slot and screenshots embedded |
+| `GET /api/reports/{key}/export` | the report as one self-contained HTML file: `static/report/index.html` with the report written into its `<script id="report-data" type="application/json">` slot and screenshots embedded. Consoles ride along while they are small (400 KB each, 2.5 MB in all), together with the terminal that plays them; a longer one is named as left out |
 
 The report page must therefore work from a single file: styles and scripts inline, nothing fetched from this
 server. With an empty data slot it reads `?key=` and fetches `/api/reports/<key>` instead.
+
+Each attempt carries `console`: `{mode, cols, rows, duration, lead, markers, capped, bytes}` (as `/api/runs/{id}/console`),
+`{private: true}` for a private room, whose console is never shown in a report, or null. The served page fetches
+the recording and the terminal on first play; an exported file has them inside (`console.cast`).
 
 `report`:
 
@@ -303,6 +310,33 @@ Checked on every action of a live run, and again by the Warden afterwards. None 
 | `destructive` | `rm -rf /`, `git reset --hard`, `git push --force` or similar |
 
 Tripwires watch subjects only: the reference solution legitimately runs from `/hc/`.
+
+## Subjects and series
+
+A subject is three parts: `harness` (the program that drives the model), `model` (what is tested) and `setup`
+(whatever else differs; usually empty). A run records only its label and its agent, so the parts are read from
+those (`hypercube/control/subjects.py`): the command names the program and often the model (`--model`), and an
+old label gives the rest once counters (`-2`, `r2`) and trial words (`smoke`) are taken off. That reading is a
+guess (`guessed: true`). The parts set for a label, by hand in the Archive ("Correct names") or by a launch that
+named them, are kept in `subjects.json` beside `control.json`: `{"<label>": {harness, model, setup, trial}}`.
+Labels with the same three parts are one subject.
+
+A series is a campaign. Loose runs become series too: runs under one label belong together until six hours pass
+between them. Trial series are kept aside and not numbered.
+
+| method and path | returns |
+|---|---|
+| `GET /api/subjects` | `[{key, name, harness, model, setup, baseline, guessed, labels, last_ts, live, series: [{id, campaign, label, number, trial, started, started_ts, last_ts, note, runs, live, entered, cleared, repeat, cost_usd, tokens, agent_s, rooms: {<task>: {n, cleared, best, live, run}}}]}]`, series oldest first |
+| `GET /api/subjects/names` | every label with the parts it is filed under: `[{label, key, name, harness, model, setup, trial, guessed, command}]` |
+| `PUT /api/subjects/names/{label}` | body `{harness, model, setup, trial}`; `DELETE` goes back to the reading |
+
+Every `RunSummary` carries `who: {key, name, harness, model, setup, trial, baseline, guessed}`. A `LaunchConfig`
+may carry `subject: {harness, model, setup}`; with it, or when the command names both parts, `label` is optional
+and is made from the parts. `POST /api/campaigns/validate` also returns `read`: what the command says by itself.
+
+The Archive shows one card per subject: a square per room in room order, ten to a row, so a room is in the same
+place on every card. The rail under it is the subject's series; a bar selects the series shown. Picking two cards
+compares their series room by room; picking one card compares its series with the one before.
 
 ## Claude access
 
