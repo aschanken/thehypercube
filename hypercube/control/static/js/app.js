@@ -13,6 +13,7 @@ import { LaunchView } from './views/launch.js';
 import { CampaignView } from './views/campaign.js';
 import { AirlockView } from './views/airlock.js';
 import { ReportView } from './views/report.js';
+import { GuideView } from './views/guide.js';
 
 const ROUTES = [
   [/^\/?$/, () => html`<${CubeView} />`, 'machine', 'cube'],
@@ -22,13 +23,14 @@ const ROUTES = [
   [/^\/archive$/, (m, q) => html`<${ArchiveView} query=${q} />`, 'machine', 'archive'],
   [/^\/launch$/, (m, q) => html`<${LaunchView} query=${q} />`, 'machine', 'launch'],
   [/^\/campaign\/([^/]+)$/, (m) => html`<${CampaignView} id=${m[1]} key=${m[1]} />`, 'machine', 'archive'],
+  [/^\/guide$/, () => html`<${GuideView} />`, 'machine', 'guide'],
   [/^\/report\/([^/]+)$/, (m, q) => html`<${ReportView} id=${m[1]} query=${q} key=${m[1]} />`, 'room', 'archive'],
 ];
 const parse = () => { const [path, qs = ''] = (location.hash.slice(1) || '/').split('?'); return { path, query: Object.fromEntries(new URLSearchParams(qs)) }; };
 
 function TopBar({ tab }) {
   const live = liveRuns.value, s = session.value;
-  const nav = [['cube', '#/', 'Cube'], ['archive', '#/archive', 'Archive'], ['launch', '#/launch', 'Launch bay']];
+  const nav = [['cube', '#/', 'Cube'], ['archive', '#/archive', 'Archive'], ['launch', '#/launch', 'Launch bay'], ['guide', '#/guide', 'Guide']];
   return html`<header class="topbar">
     <a class="brand" href="#/" aria-label="TheHypercube, home"><${Mark} /><span>TheHypercube</span></a>
     <nav aria-label="Main">${nav.map(([id, href, name]) => html`<a href=${href} class=${cx(tab === id && 'is-here')} aria-current=${tab === id ? 'page' : undefined}>${name}</a>`)}</nav>
@@ -37,6 +39,7 @@ function TopBar({ tab }) {
       ${link.value === 'lost' && html`<span class="livechip is-lost" role="status" title="The connection to the server dropped. The page keeps trying; what you see may be stale."><${Lamp} state="fail" pulse /><span>reconnecting</span></span>`}
       ${notifyState() !== 'unsupported' && html`<button type="button" class="iconbtn" aria-pressed=${String(notifyOn.value)} disabled=${notifyState() === 'denied'} aria-label=${notifyOn.value ? 'Browser notifications on' : 'Browser notifications off'} title=${notifyState() === 'denied' ? 'Notifications are blocked for this site in the browser' : notifyOn.value ? 'Notifying when a campaign ends or a report is filed' : 'Notify me when a campaign ends or a report is filed'} onClick=${toggleNotify}><${Icon} name=${notifyOn.value ? 'bell' : 'belloff'} /></button>`}
       <button type="button" class="iconbtn" aria-pressed=${String(soundOn.value)} aria-label=${soundOn.value ? 'Sound on' : 'Sound off'} title="Sound" onClick=${toggleSound}><${Icon} name=${soundOn.value ? 'sound' : 'mute'} /></button>
+      ${s?.signed_in && s.claude?.access && html`<a class="livechip is-idle" href="#/airlock" title="How the Operator and the Warden reach Claude. Press to change it."><${Lamp} state=${s.claude.ready ? (s.claude.access.using === 'key' ? 'live' : 'pass') : 'fail'} /><span>Claude</span><b>${s.claude.access.using === 'key' ? 'API key' : 'sign-in'}</b></a>`}
       ${s?.signed_in && html`<a class="who" href="#/airlock" title=${`Signed in by ${s.method === 'key' ? 'access key' : s.method}`}>${s.method === 'key' ? 'signed in' : String(s.name || s.user || '').split('@')[0]}</a>`}
     </span></header>`;
 }

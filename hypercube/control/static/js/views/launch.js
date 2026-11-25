@@ -113,7 +113,7 @@ export function LaunchView({ query }) {
   const pickPreset = (name) => { const p = name.startsWith('archive:') ? (presets.archive || []).find((x) => x.label === name.slice(8)) : presets.saved.find((x) => x.name === name); if (!p) return; setDirty(true); setForm((f) => ({ ...f, label: f.label || p.label, agent: { ...f.agent, ...p.agent } })); };
 
   return html`<div class="launch">
-    <header class="page-head"><div><h1 class="stencil">Launch bay</h1><p class="page-sub">One campaign: a subject, the rooms it enters, and the terms. Nothing starts until you seal it.</p></div></header>
+    <header class="page-head"><div><h1 class="stencil">Launch bay</h1><p class="page-sub">One campaign: a subject, the rooms it enters, and the terms. Nothing starts until you seal it. <a class="link" href="#/guide">How to run series that can be compared</a></p></div></header>
     <div class="launch-grid">
     <form class="launch-form" onSubmit=${(e) => e.preventDefault()}>
       <${Plate} title="Subject" meta="who goes in">

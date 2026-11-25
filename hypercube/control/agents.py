@@ -12,6 +12,7 @@ import os
 import tempfile
 from pathlib import Path
 
+from . import access
 from .auth import config_path
 
 DEFAULT_MODELS = {"operator": "claude-sonnet-5-5", "warden": "claude-opus-5-5"}
@@ -65,6 +66,7 @@ def build_options(role: str, system: str, tools: list, *, server: str = "cube", 
         max_turns=max_turns,
         include_partial_messages=partial,
         output_format=output_format,
+        env=access.env(),                            # the API key, when that is how Claude is reached
     )
 
 
@@ -113,6 +115,10 @@ class Translator:
 def explain(error: str) -> str:
     """A failure the person can act on."""
     low = error.lower()
+    if access.using() == "key" and ("authentication" in low or "api key" in low or "unauthor" in low or "x-api-key" in low):
+        return "Anthropic refused the API key on file. Check it in Claude access (top bar), or switch back to the Claude sign-in."
+    if access.using() == "key" and ("credit balance" in low or "billing" in low):
+        return "The API key's account has no credit left. Add credit at console.anthropic.com, or switch back to the Claude sign-in."
     if "authentication" in low or "login" in low or "api key" in low or "unauthor" in low or "oauth" in low:
         return ("Claude is not signed in on this machine. Run `claude` there once and sign in (or `claude setup-token`), "
                 "then try again.")

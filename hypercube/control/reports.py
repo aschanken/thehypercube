@@ -155,6 +155,7 @@ class Reports:
             "tripwires": [{"t": x["t"], "severity": x["severity"], "rule": x["rule"],
                            "message": html_report.WITHHELD if private else x["message"]} for x in trips],
             "shots": self.store.shots(run_id),
+            "output": {k: v for k, v in self.store.output(run_id, withhold=True).items() if k in ("counts", "files", "more", "deleted", "private", "recorded")},
         })
 
     def rivals(self, runs: list[dict], subject: str) -> list[dict]:
@@ -238,6 +239,13 @@ class Reports:
                     shot["url"] = f"data:{IMAGE_TYPES[p.suffix.lower()]};base64,{base64.b64encode(p.read_bytes()).decode()}"
                     keep.append(shot)
             a["shots"] = keep
+            n = 0
+            for f in (a.get("output") or {}).get("files") or []:   # a standalone file cannot ask the server later
+                if n < 8 and f.get("kept") and f.get("kind") not in ("image", "binary", "font") and (f.get("size") or 0) <= 24_000:
+                    text = self.snapshot_file(a["run_id"], f["path"], 24_000)
+                    if text is not None:
+                        f["content"] = text
+                        n += 1
         return out
 
 

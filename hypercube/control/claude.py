@@ -19,6 +19,11 @@ def note(ok: bool, detail: str = "") -> None:
     _last.update(ok=ok, detail=detail, at=time.time())
 
 
+def reset() -> None:
+    """Forget the last outcome: how Claude is reached has just changed."""
+    _last.update(ok=None, detail="", at=None)
+
+
 def signed_out(message: str | None) -> bool:
     return bool(message) and "not signed in" in message
 
@@ -30,6 +35,17 @@ def status() -> dict:
     except ImportError:
         return {"ready": False, "sdk": False, "login": "none",
                 "detail": "claude-agent-sdk is not installed: pip install -e '.[control]'"}
+    from . import access
+    acc = access.public()
+    if acc["using"] == "key" and _last["ok"] is None:
+        return {"ready": True, "sdk": True, "login": "found", "access": acc,
+                "detail": f"using the Anthropic API key ending {acc['hint']}"}
+    out = _status()
+    out["access"] = acc
+    return out
+
+
+def _status() -> dict:
     if _last["ok"] is False and time.time() - _last["at"] < 300:   # worth another try after a while: it may be fixed
         return {"ready": False, "sdk": True, "login": "none", "detail": _last["detail"]}
     if _last["ok"]:

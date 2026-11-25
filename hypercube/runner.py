@@ -307,11 +307,15 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         if diag.grader_detail:
             _blame(run_dir, result)
         phases["grade"] = time.time() - t
-        if task.grading.get("shots"):  # pictures for the report; never part of the score
-            t = time.time()
+        # Pictures for the report, never part of the score: the room's own shots, or else of any web page the
+        # subject left serving.
+        t = time.time()
+        if task.grading.get("shots"):
             say("screenshots")
             live.set("shots")
-            manifest["shots"] = shotsmod.take(task, sb, run_dir, GRADER_MOUNT)
+        taken = shotsmod.take(task, sb, run_dir, GRADER_MOUNT, before=before)
+        if taken:
+            manifest["shots"] = taken
             phases["shots"] = time.time() - t
         manifest["fs_summary"] = {"added": len(fs["added"]), "changed": len(fs["changed"]),
                                   "deleted": len(fs["deleted"]), "ports_opened": fs["ports_opened"]}
