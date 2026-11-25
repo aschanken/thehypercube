@@ -126,6 +126,16 @@ def build_task(task: Task, log_dir: Path | None = None) -> dict:
         return out
 
 
+def grade_sandbox(task: Task, sb: Sandbox, run_dir: Path, before: dict, after: dict, detail: bool = False) -> dict:
+    """Restart if the task asks, copy the graders in, run every check. Shared by a run and by regrade."""
+    if task.grading["restart"]:
+        sb.restart()
+        wait_ready(sb, task)
+    if task.grader_dir.exists():
+        sb.copy_in(task.grader_dir, GRADER_MOUNT, actor="grader")
+    return summarize(task, Grader(task, sb, run_dir, before, after, detail=detail).run_all())
+
+
 def _blame(run_dir: Path, result: dict) -> None:
     """Add, to each failed check's detail, the last agent command that touched the files it reads."""
     from .blame import last_touch
@@ -235,6 +245,11 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         if STOP.is_set():
             raise RunStopped("stopped before the agent started")
         live.set("agent", deadline=deadline, agent_started=time.time())
+        if diag.checkpoints:
+            from .checkpoints import Checkpointer
+            cp = Checkpointer(sb, task, run_dir)
+            cp.start()
+            sb.after_agent_command = cp.after
         sb.open_for_agent(deadline, budget)
         sb.budget_exempt_tags = set(diag.budget_exempt_tags)
         ctx = AgentContext(task, sb, run_dir, transcript, deadline, budget)
@@ -248,6 +263,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
             agent_result = {"status": "crash", "error": f"{type(e).__name__}: {e}",
                             "traceback": traceback.format_exc()[-4000:]}
         sb.close_for_agent()
+        sb.after_agent_command = None
         manifest["agent_process"] = sampler.stop()
         trace.emit("harness", "agent.end", result={k: v for k, v in agent_result.items() if k != "traceback"})
         manifest["agent_result"] = agent_result
@@ -267,13 +283,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         after = snapshot.take(sb, task.watch, "after", run_dir)
         sb.collect_logs(run_dir / "container-logs")  # before any restart, so nothing is lost
         fs = snapshot.diff(before, after, run_dir)
-        if task.grading["restart"]:
-            sb.restart()
-            wait_ready(sb, task)
-        if task.grader_dir.exists():
-            sb.copy_in(task.grader_dir, GRADER_MOUNT, actor="grader")
-        checks = Grader(task, sb, run_dir, before, after, detail=diag.grader_detail).run_all()
-        result = summarize(task, checks)
+        result = grade_sandbox(task, sb, run_dir, before, after, detail=diag.grader_detail)
         if diag.grader_detail:
             _blame(run_dir, result)
         phases["grade"] = time.time() - t

@@ -134,7 +134,8 @@ is written to the run folder.
 
 | Flag (on `run`) | What it does | Writes | Costs |
 | --- | --- | --- | --- |
-| `--diagnose` | turns on every flag in this table that needs no argument | (theirs) | (theirs) |
+| `--diagnose` | turns on `--checkpoints`, `--phases` and `--grader-detail` | (theirs) | (theirs) |
+| `--checkpoints` | after each agent command that changed files under the task's `watch` paths, keeps those paths' new state (content-addressed, so a file is stored once however often it comes back). `.git` and sqlite files are included. Caches and the folders a task marks large (`checkpoints: {skip: ["*/node_modules"]}` in task.yaml) are left out, and checkpointing stops at `max_mb` (default 512) and says so. Needed by `regrade` and `timeline`. | `checkpoints/index.jsonl` (one line per checkpoint: `n`, the trace `seq` of the command, changed and deleted paths, bytes, milliseconds), `checkpoints/entries/`, `checkpoints/objects/` | one host-driven `find` per agent command, plus a `tar` when something changed: about 0.2 s per command that changed files and 0.1 s for one that didn't (measured on git-merge-conflict). Disk: the gzipped new content, typically well under 1 MB per run for the small rooms |
 | `--phases [TYPES]` | adds `phase` to every event in trace.jsonl and transcript.jsonl: the text of the agent's latest status line on stdout (one JSON object per line, e.g. `{"type":"busy","text":"chunk 3/4: review"}`). `TYPES` are the event types that count as status, default `busy,status`; the text is read from `text`, `message`, `status`, `phase` or `label`. The agent must flush its stdout for the label to keep up. | one key per event | about 30 bytes per event; no time |
 | `--grader-detail` | for each failed check, `failure` in grades.json: the assertion, what it expected and what it saw (`expected`/`actual` from a grader's JSON line when it prints them), its full stdout and stderr (64 KB each at most), pytest failure messages, the task rule it enforces and the last agent command that touched the files it reads | grades.json | up to ~130 KB per failed check; no time |
 | `--budget-exempt-tag TAG` | experiments only: commands tagged `: TAG;` don't count toward the command budget. The run is marked `comparable: false` in manifest.json and metrics.json, and `peek` says so | manifest.json | none |
@@ -153,6 +154,19 @@ Metrics, from any run, old ones included (`hypercube metrics --recompute`):
 - **`actions.budget_exhausted`**: `{seq, limit, at_s, refused}`, or null.
 - **`actions.by_phase`**: commands and seconds per phase (runs with `--phases` only).
 - **`time.in_model_s`**: seconds inside model calls, when something measured them.
+
+**Grading at any point** (needs `--checkpoints`):
+
+- `hypercube regrade <run_dir> --at <seq>` rebuilds the watched paths as they stood after trace event `seq` in a
+  fresh container from the task's image, restarts it if the task's grading does, and runs every grader with full
+  detail, through the same network, services and browser setup as normal grading. Files are restored; processes
+  are not, which is exact for the rooms that restart before grading (the servers) and worth knowing elsewhere.
+  Writes `regrade/at-<seq>/` (grades.json, regrade.json, the graders' trace.jsonl). Cost: one sandbox start plus
+  the task's grading time (about 3 s on git-merge-conflict, 19 s on calc-web's browser checks).
+- `hypercube timeline <run_dir> [--every N] [--parallel K]` regrades every N-th checkpoint, then bisects each
+  change between sampled points down to the exact checkpoint (`--no-refine` skips that), and prints per check when
+  it first passed, when it last changed, and the command (with its phase) that broke it. Writes `timeline.json`.
+  Cost: one regrade per point graded.
 
 `hypercube peek <run_dir>` shows one run the way a harness developer reads it: commands by tag against the budget,
 the most repeated commands, time in commands against time between them, phases, and for every failed check the

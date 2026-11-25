@@ -49,6 +49,15 @@
     },
     "env": {"type": "object", "additionalProperties": {"type": "string"}},
     "watch": {"type": "array", "items": {"type": "string"}},
+    "checkpoints": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "For runs with --checkpoints: folders too large to copy after every command, and a size cap.",
+      "properties": {
+        "skip": {"type": "array", "items": {"type": "string"}, "description": "find -path patterns, e.g. */node_modules"},
+        "max_mb": {"type": "number", "minimum": 1}
+      }
+    },
     "report": {
       "type": "object", "additionalProperties": false,
       "properties": {"private_output": {"type": "boolean"}}

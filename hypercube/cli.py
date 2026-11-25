@@ -40,6 +40,7 @@ def _adapter(a):
 def _diagnostics(a) -> runner.Diagnostics:
     phases = a.phases or ("busy,status" if a.diagnose else None)
     return runner.Diagnostics(
+        checkpoints=a.checkpoints or a.diagnose,
         phase_types=[x.strip() for x in phases.split(",") if x.strip()] if phases else None,
         grader_detail=a.grader_detail or a.diagnose,
         budget_exempt_tags=list(a.budget_exempt_tag or []),
@@ -51,6 +52,27 @@ def cmd_peek(a):
     for d in a.run_dirs:
         print(peek.render(Path(d), show_output=a.output))
         print()
+
+
+def cmd_regrade(a):
+    from . import regrade
+    if a.at is None and a.checkpoint is None:
+        sys.exit("give --at <seq> (a trace.jsonl seq) or --checkpoint <n>")
+    r = regrade.regrade(Path(a.run_dir), seq=a.at, n=a.checkpoint, keep=a.keep)
+    i = r["info"]
+    print(f"at seq {i['at_seq']} (checkpoint {i['checkpoint']}" + (f", phase \"{i['phase']}\"" if i["phase"] else "")
+          + f"): {'PASS' if i['passed'] else 'FAIL'} score {i['score']} in {i['seconds']}s")
+    for cid, c in i["checks"].items():
+        print(f"  {'skip' if c['skipped'] else ('pass' if c['passed'] else 'FAIL'):<4}  {cid}  {c['score']}")
+    for n in i["notes"]:
+        print("note:", n)
+    print("->", r["dir"])
+
+
+def cmd_timeline(a):
+    from . import timeline
+    data = timeline.build(Path(a.run_dir), every=a.every, refine=not a.no_refine, parallel=a.parallel)
+    print(timeline.render(data))
 
 
 def cmd_run(a):
@@ -227,7 +249,9 @@ def main(argv=None):
             r.add_argument("--campaign", help="an id tying these runs to one launch (set by the control room)")
             d = r.add_argument_group("harness diagnostics (all off by default; README, \"Harness diagnostics\")")
             d.add_argument("--diagnose", action="store_true",
-                           help="turn on --phases and --grader-detail together")
+                           help="turn on --checkpoints, --phases and --grader-detail together")
+            d.add_argument("--checkpoints", action="store_true",
+                           help="after each command that changed files, keep the changed paths (for regrade and timeline)")
             d.add_argument("--phases", nargs="?", const="busy,status", metavar="TYPES",
                            help="label every trace event with the agent's latest status line; TYPES are the stdout "
                                 "event types that count as status (default busy,status)")
@@ -284,6 +308,19 @@ def main(argv=None):
     sv.add_argument("--install-service", action="store_true",
                     help="install and start it as a systemd user service, with this shell's PATH and HC_* settings")
     sv.set_defaults(fn=cmd_serve)
+    rg = sub.add_parser("regrade", help="grade a run as it stood after a given command (needs --checkpoints)")
+    rg.add_argument("run_dir")
+    rg.add_argument("--at", type=int, metavar="SEQ", help="the trace.jsonl seq to grade the state after")
+    rg.add_argument("--checkpoint", type=int, metavar="N", help="or a checkpoint number from checkpoints/index.jsonl")
+    rg.add_argument("--keep", action="store_true", help="keep the container for inspection")
+    rg.set_defaults(fn=cmd_regrade)
+    tl = sub.add_parser("timeline", help="grade a run at every N-th checkpoint: when each check first passed, last "
+                                         "changed, and what broke it")
+    tl.add_argument("run_dir")
+    tl.add_argument("--every", type=int, default=1, metavar="N", help="grade every N-th checkpoint (default 1)")
+    tl.add_argument("--no-refine", action="store_true", help="don't narrow changes down between sampled points")
+    tl.add_argument("--parallel", type=int, default=1, help="regrades at once")
+    tl.set_defaults(fn=cmd_timeline)
     pk = sub.add_parser("peek", help="what a harness developer wants from one run: budget by tag, repeats, model "
                                      "calls, phases, and why each failed check failed")
     pk.add_argument("run_dirs", nargs="+")
