@@ -757,6 +757,52 @@ def test_a_page_left_serving_is_photographed_even_where_the_room_lists_no_shots(
     assert [(s["file"], s["url"], s["auto"]) for s in specs] == [("port-8080.png", "http://{ip}:8080/", True)]   # not loopback, not JSON, not there before
 
 
+def test_subject_parts_are_read_from_command_and_label():
+    from hypercube.control import subjects
+    pi = 'cd {workdir} && pi -p "$(cat {prompt_file})" --model anthropic/claude-haiku-4-5'
+    ll = "LOCALLAD_ROOT=/x /home/a/run-locallad.sh {prompt_file}"
+    d = subjects.derive("pi-haiku-3", {"adapter": "command", "command": pi})
+    assert (d["harness"], d["model"], d["setup"], d["trial"]) == ("pi", "claude-haiku-4-5", [], False)
+    assert subjects.derive("smoke2-haiku", {"adapter": "command", "command": pi})["trial"]
+    d = subjects.derive("locallad-r2-bonsai-2.5", {"adapter": "command", "command": ll})
+    assert (d["harness"], d["model"]) == ("locallad", "bonsai-2.5")          # the round is not part of the name
+    d = subjects.derive("locallad-hauhau-code-remote", {"adapter": "command", "command": ll.replace("locallad.sh", "locallad-remote.sh")})
+    assert (d["model"], d["setup"]) == ("hauhau-code", ["remote"])
+    assert subjects.derive("validate", {"adapter": "noop"})["baseline"]
+    same = [subjects.key(subjects.derive(l, {"adapter": "command", "command": ll})) for l in ("locallad-hauhau-code", "locallad-r2-hauhau-code")]
+    assert same[0] == same[1] == "locallad/hauhau-code"
+    with pytest.raises(ValueError):
+        subjects.clean({"harness": "pi", "model": ""})
+
+
+def test_subjects_series_names_and_launch_naming(client, tmp_path):
+    c, auth = client
+    c.post("/api/login", json={"key": auth.key})
+    for i, (label, cid) in enumerate([("pi-alpha", None), ("pi-alpha-2", "c-1"), ("pi-alpha-2", "c-1")]):
+        make_run(tmp_path / "runs", f"s{i}", label=label, campaign=cid, passed=bool(i))
+    subs = {s["key"]: s for s in c.get("/api/subjects").json()}
+    s = subs["pi/haiku"]                       # make_run's command is `pi ... --model haiku`
+    assert {"pi-alpha", "pi-alpha-2"} <= set(s["labels"]) and s["guessed"]
+    one = next(x for x in s["series"] if x["campaign"] == "c-1")
+    assert one["rooms"]["fix-failing-tests"]["n"] == 2 and one["number"] >= 1
+    assert all(r["who"]["key"] for r in c.get("/api/runs").json())
+    # correcting a label moves its runs to another subject, and can be undone
+    rows = c.put("/api/subjects/names/pi-alpha-2", json={"harness": "pi", "model": "sonnet", "setup": "low effort"}).json()
+    assert next(r for r in rows if r["label"] == "pi-alpha-2")["name"] == "pi / sonnet / low effort"
+    assert "pi/sonnet/low-effort" in {s["key"] for s in c.get("/api/subjects").json()}
+    assert c.put("/api/subjects/names/pi-alpha-2", json={"harness": "", "model": "x"}).status_code == 422
+    c.delete("/api/subjects/names/pi-alpha-2")
+    assert "pi/sonnet/low-effort" not in {s["key"] for s in c.get("/api/subjects").json()}
+    # a launch needs no label when the parts are given or the command names them
+    base = {"tasks": ["fix-failing-tests"], "agent": {"adapter": "command", "command": "./a.sh {prompt_file}"}}
+    v = c.post("/api/campaigns/validate", json={**base, "subject": {"harness": "mine", "model": "m1", "setup": ["remote"]}}).json()
+    assert v["ok"] and v["config"]["label"] == "mine-m1-remote"
+    v = c.post("/api/campaigns/validate", json={**base, "agent": {"adapter": "command", "command": "pi -p {prompt_file} --model x/haiku"}}).json()
+    assert v["ok"] and v["config"]["subject"]["harness"] == "pi" and v["read"]["model"] == "haiku"
+    v = c.post("/api/campaigns/validate", json={**base, "subject": {"harness": "mine"}}).json()
+    assert not v["ok"] and "subject.model" in v["fields"]
+
+
 def test_a_report_shows_each_attempts_console_and_an_export_carries_it(tmp_path):
     from hypercube.control import server
     from hypercube.control.reports import Reports

@@ -24,6 +24,9 @@ from .store import Store
 IDLE_SECONDS = 30 * 60
 FIELDS = {
     "label": "Name for this subject in the archive (letters, digits, . - _). Reusing a label adds to that subject's history.",
+    "subject.harness": "The program that drives the model, e.g. pi, claude, locallad. Usually read from the command; set it only when asked or when the reading would be wrong.",
+    "subject.model": "The model being tested, e.g. haiku, deepseek-flash. Set together with subject.harness.",
+    "subject.setup": "Optional list of short notes on what else is different, e.g. [\"low effort\"]. Never a counter or a date: a campaign is the series.",
     "tasks": "List of room ids to run, or [\"all\"].",
     "repeat": "Attempts per room, 1 to 20.",
     "parallel": "Rooms occupied at once, 1 to 4. Resource figures are cleanest at 1.",
@@ -76,7 +79,7 @@ The form's fields:
 
 
 def blank_form() -> dict:
-    return {"label": "", "tasks": [], "repeat": 1, "parallel": 1, "order": "listed",
+    return {"label": "", "subject": {"harness": "", "model": "", "setup": []}, "tasks": [], "repeat": 1, "parallel": 1, "order": "listed",
             "agent": {"adapter": None, "command": "", "raw_prompt": False, "endpoint": "", "model": "",
                       "api_key_env": "", "max_steps": 200},
             "limits": {"timeout_minutes": None, "max_commands": None}, "resources": {"cpus": None, "memory": None},

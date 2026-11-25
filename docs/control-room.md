@@ -311,6 +311,33 @@ Checked on every action of a live run, and again by the Warden afterwards. None 
 
 Tripwires watch subjects only: the reference solution legitimately runs from `/hc/`.
 
+## Subjects and series
+
+A subject is three parts: `harness` (the program that drives the model), `model` (what is tested) and `setup`
+(whatever else differs; usually empty). A run records only its label and its agent, so the parts are read from
+those (`hypercube/control/subjects.py`): the command names the program and often the model (`--model`), and an
+old label gives the rest once counters (`-2`, `r2`) and trial words (`smoke`) are taken off. That reading is a
+guess (`guessed: true`). The parts set for a label, by hand in the Archive ("Correct names") or by a launch that
+named them, are kept in `subjects.json` beside `control.json`: `{"<label>": {harness, model, setup, trial}}`.
+Labels with the same three parts are one subject.
+
+A series is a campaign. Loose runs become series too: runs under one label belong together until six hours pass
+between them. Trial series are kept aside and not numbered.
+
+| method and path | returns |
+|---|---|
+| `GET /api/subjects` | `[{key, name, harness, model, setup, baseline, guessed, labels, last_ts, live, series: [{id, campaign, label, number, trial, started, started_ts, last_ts, note, runs, live, entered, cleared, repeat, cost_usd, tokens, agent_s, rooms: {<task>: {n, cleared, best, live, run}}}]}]`, series oldest first |
+| `GET /api/subjects/names` | every label with the parts it is filed under: `[{label, key, name, harness, model, setup, trial, guessed, command}]` |
+| `PUT /api/subjects/names/{label}` | body `{harness, model, setup, trial}`; `DELETE` goes back to the reading |
+
+Every `RunSummary` carries `who: {key, name, harness, model, setup, trial, baseline, guessed}`. A `LaunchConfig`
+may carry `subject: {harness, model, setup}`; with it, or when the command names both parts, `label` is optional
+and is made from the parts. `POST /api/campaigns/validate` also returns `read`: what the command says by itself.
+
+The Archive shows one card per subject: a square per room in room order, ten to a row, so a room is in the same
+place on every card. The rail under it is the subject's series; a bar selects the series shown. Picking two cards
+compares their series room by room; picking one card compares its series with the one before.
+
 ## Claude access
 
 The Operator and the Warden reach Claude through the Claude Agent SDK. By default that uses the Claude Code

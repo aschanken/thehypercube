@@ -23,9 +23,13 @@ press launch.
 **From a terminal on the machine** (this is the one for scripts and for other Claude sessions):
 
 ```
-hypercube campaign start --label pi-sonnet --agent command \
+hypercube campaign start all \
   --agent-cmd 'pi -p "$(cat {prompt_file})" --model sonnet' \
-  --repeat 3 --notes "after the prompt change" all
+  --repeat 3 --notes "after the prompt change"
+
+# when the command does not name the program or the model, say so:
+hypercube campaign start all --harness locallad --model bonsai-2.5 --setup remote \
+  --agent-cmd './run-locallad.sh {prompt_file}' --repeat 3
 ```
 
 `all` runs every room; name rooms instead to run a few (`calc-web nginx-proxy`). Add `--wait` to block until it
@@ -35,7 +39,7 @@ ends and print the result. `hypercube campaign list` and `hypercube campaign sta
 
 ```
 curl -s -X POST {BASE}/api/campaigns -H 'content-type: application/json' -d '{
-  "label": "pi-sonnet", "tasks": ["all"], "repeat": 3,
+  "subject": {"harness": "pi", "model": "sonnet", "setup": []}, "tasks": ["all"], "repeat": 3,
   "agent": {"adapter": "command", "command": "pi -p \"$(cat {prompt_file})\" --model sonnet"},
   "notes": "after the prompt change"
 }'
@@ -46,8 +50,12 @@ The answer carries the campaign's `id`; `GET {BASE}/api/campaigns/<id>` follows 
 
 ## Making series comparable
 
-1. **Keep the label the same for the same subject.** `pi-sonnet` today and `pi-sonnet` next week are two series
-   of one subject. Do not put a counter or a date in the label: the campaign already has both.
+1. **Name the subject by its three parts, not by one mashed label.** *Harness* is the program that drives the
+   model (`pi`, `claude`, `locallad`), *model* is what is being tested (`haiku`, `bonsai-2.5`), *setup* is
+   whatever else is different (`remote`, `low effort`) and is usually empty. The control room reads harness and
+   model from the agent command when it names them, so often there is nothing to type. Give them yourself with
+   `--harness`, `--model` and `--setup` when the command does not say. Never put a counter, a round or a date in
+   a name (`-2`, `r2`, `-nov`): the series is the campaign, and it numbers itself.
 2. **Change one thing per series**, and say what in `--notes`. The notes are shown beside the series everywhere.
 3. **Run the same rooms.** `all` is the safe choice. A series that skipped rooms can only be compared on the
    rooms both ran.

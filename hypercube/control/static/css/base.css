@@ -65,6 +65,8 @@ code, pre, time { font-family: var(--f-mono); font-size: .92em; }
   .topbar { gap: var(--s-2); }
   .brand span, .who, .livechip b { display: none; } .livechip { white-space: nowrap; padding: 0 8px; }
   .topbar nav a { white-space: nowrap; }
+  .topbar nav { min-width: 0; flex: 1; overflow-x: auto; scrollbar-width: none; } .topbar-right { flex: none; gap: 2px; margin-left: 0; }
+  .livechip.is-idle span { display: none; } .livechip.is-idle { padding: 0 4px; }
   .topbar nav a { padding: 0 7px; font-size: var(--t-11); letter-spacing: .04em; }
   .topbar nav a.is-here::after { left: 7px; right: 7px; }
   .stencil { font-size: var(--t-28); }
