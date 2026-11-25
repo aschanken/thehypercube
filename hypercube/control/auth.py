@@ -26,8 +26,9 @@ def config_path() -> Path:
 
 
 class Auth:
-    def __init__(self, path: Path | None = None, new_key: bool = False):
+    def __init__(self, path: Path | None = None, new_key: bool = False, open: bool = False):
         self.path = Path(path or config_path())
+        self.open = open   # no sign-in at all: for a server only its owner can reach (loopback, their own tailnet)
         cfg = {}
         try:
             cfg = json.loads(self.path.read_text())
@@ -92,4 +93,6 @@ class Auth:
         user = self.cookie_user(cookies.get(COOKIE))
         if user:
             return {"user": user, "name": user, "method": "key"}
+        if self.open:
+            return {"user": "owner", "name": "owner", "method": "open"}
         return None

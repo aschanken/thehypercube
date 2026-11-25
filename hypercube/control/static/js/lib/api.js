@@ -6,14 +6,16 @@ import { fixtureApi } from './fixtures.js';
 const params = new URLSearchParams(location.search);
 export const FIXTURES = params.has('fixtures');
 
+// Every address is relative to the page, so the control room works at / or under any path (/hypercube/).
+const rel = (path) => (typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') ? path.slice(1) : path);
 const get = async (path) => {
-  const r = await fetch(path, { credentials: 'same-origin' });
+  const r = await fetch(rel(path), { credentials: 'same-origin' });
   if (r.status === 401) { location.hash = '#/airlock'; throw new Error('signed out'); }
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}: ${path}`);
   return r.json();
 };
 const send = async (method, path, body) => {
-  const r = await fetch(path, { method, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: body == null ? undefined : JSON.stringify(body) });
+  const r = await fetch(rel(path), { method, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: body == null ? undefined : JSON.stringify(body) });
   if (!r.ok) {
     const j = await r.json().catch(() => ({})), d = j.detail;
     const e = new Error((typeof d === 'string' ? d : d?.message) || j.error || j.message || `${r.status} ${r.statusText}`);
@@ -47,7 +49,7 @@ function runStream(id, { replay = false, speed = 1, start = 0, at = () => 0 }, o
   const url = (from) => `/api/runs/${encodeURIComponent(id)}/live${qs({ replay: replay ? 1 : 0, speed: replay ? speed : null, start: replay && from > 0 ? Math.floor(from) : null })}`;
   const open = (from) => {
     clearTimeout(timer); es?.close(); caught = false;
-    es = new EventSource(url(from), { withCredentials: true });
+    es = new EventSource(rel(url(from)), { withCredentials: true });
     RUN_EVENTS.forEach((t) => es.addEventListener(t, (e) => {
       const d = JSON.parse(e.data);
       if (t === 'hello') { tries = 0; caught = false; }
@@ -73,7 +75,7 @@ function runStream(id, { replay = false, speed = 1, start = 0, at = () => 0 }, o
 }
 function sse(url, types, onBatch) {
   const pump = framePump(onBatch);
-  const es = new EventSource(url, { withCredentials: true });      // the browser reconnects this one by itself
+  const es = new EventSource(rel(url), { withCredentials: true });      // the browser reconnects this one by itself
   types.forEach((t) => es.addEventListener(t, (e) => pump.push(t, JSON.parse(e.data))));
   es.onerror = () => pump.push('_lost', {});
   return { close() { es.close(); pump.close(); } };
@@ -105,17 +107,18 @@ const realApi = {
   writeReport: (body) => send('POST', '/api/reports', body),
   report: (key) => get(`/api/reports/${encodeURIComponent(key)}`),
   reportUrl: (key) => `report/index.html?key=${encodeURIComponent(key)}`,
-  exportUrl: (key) => `/api/reports/${encodeURIComponent(key)}/export`,
+  exportUrl: (key) => `api/reports/${encodeURIComponent(key)}/export`,
+  resolve: rel,      // addresses the server hands out (screenshots) start with /api/
   logout: () => send('POST', '/api/logout'),
   savePreset: (name, body) => send('PUT', `/api/presets/${encodeURIComponent(name)}`, body),
-  operatorEnd: (sid) => fetch(`/api/operator/${sid}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {}),
+  operatorEnd: (sid) => fetch(`api/operator/${sid}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {}),
   login: (key) => send('POST', '/api/login', { key }),
   stream: (onBatch) => sse('/api/stream', ['hello', 'campaign', 'run', 'pulse', 'report'], onBatch),
   runLive: (id, opts, onBatch) => runStream(id, opts || {}, onBatch),
   // the intercom: POST /api/operator/{sid} with {text, form}; an event stream that ends with `done`
   operator(sid, text, form, onEvent) {
     const ctl = new AbortController();
-    fetch(`/api/operator/${sid}`, { method: 'POST', credentials: 'same-origin', signal: ctl.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, form }) })
+    fetch(`api/operator/${sid}`, { method: 'POST', credentials: 'same-origin', signal: ctl.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, form }) })
       .then(async (r) => {
         if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
         const rd = r.body.getReader(), dec = new TextDecoder();

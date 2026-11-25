@@ -154,10 +154,15 @@ def cmd_serve(a):
         from .control import service
         from .control.auth import Auth
         runs = Path(a.runs) if a.runs else server.default_runs_dir()
-        print("\n".join(service.install(a.port, runs)))
-        print(f"sign in:  http://127.0.0.1:{a.port}/login?key={Auth(new_key=a.new_key).key}")
+        base = server.clean_base(a.base_path)
+        print("\n".join(service.install(a.port, runs, no_auth=a.no_auth, base_path=base)))
+        if a.no_auth:
+            print(f"open:     http://127.0.0.1:{a.port}{base}/   (no sign-in)")
+        else:
+            print(f"sign in:  http://127.0.0.1:{a.port}{base}/login?key={Auth(new_key=a.new_key).key}")
         return
-    server.serve(host=a.host, port=a.port, runs_dir=Path(a.runs) if a.runs else None, new_key=a.new_key)
+    server.serve(host=a.host, port=a.port, runs_dir=Path(a.runs) if a.runs else None, new_key=a.new_key,
+                 no_auth=a.no_auth, base_path=a.base_path)
 
 
 def main(argv=None):
@@ -224,6 +229,9 @@ def main(argv=None):
     sv.add_argument("--port", type=int, default=7480)
     sv.add_argument("--runs")
     sv.add_argument("--new-key", action="store_true", help="replace the access key and print a fresh login link")
+    sv.add_argument("--no-auth", action="store_true",
+                    help="no sign-in: for a server only you can reach (loopback, your own tailnet). Loopback hosts only")
+    sv.add_argument("--base-path", default="", help="serve under a path, e.g. /hypercube, behind `tailscale serve --set-path`")
     sv.add_argument("--install-service", action="store_true",
                     help="install and start it as a systemd user service, with this shell's PATH and HC_* settings")
     sv.set_defaults(fn=cmd_serve)

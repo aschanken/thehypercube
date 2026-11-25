@@ -39,12 +39,42 @@ PLACEHOLDER = """<!doctype html><meta charset="utf-8"><title>TheHypercube</title
 <p>The API is at <a style="color:#9ab" href="/api/session">/api/session</a>.</p>"""
 
 
+class StripPrefix:
+    """Lets the control room live under a path (`/hypercube`) behind a proxy, whether or not the proxy removes
+    the prefix before passing requests on."""
+
+    def __init__(self, app, prefix: str = ""):
+        self.app, self.prefix = app, prefix.rstrip("/")
+
+    async def __call__(self, scope, receive, send):
+        if self.prefix and scope["type"] == "http":
+            path = scope["path"]
+            if path == self.prefix:   # the page addresses everything relative to itself, so it needs the slash
+                query = scope.get("query_string") or b""
+                await send({"type": "http.response.start", "status": 307,
+                            "headers": [(b"location", (self.prefix + "/").encode() + (b"?" + query if query else b""))]})
+                await send({"type": "http.response.body", "body": b""})
+                return
+            if path.startswith(self.prefix + "/"):
+                rest = path[len(self.prefix):] or "/"
+                scope = {**scope, "path": rest, "raw_path": rest.encode()}
+        await self.app(scope, receive, send)
+
+
+def clean_base(base: str | None) -> str:
+    base = "/" + (base or "").strip().strip("/")
+    if base != "/" and not re.fullmatch(r"(/[A-Za-z0-9._~-]+)+", base):
+        raise ValueError(f"not a usable path: {base!r}")
+    return "" if base == "/" else base
+
+
 def sse(event: dict) -> bytes:
     return f"event: {event['type']}\ndata: {json.dumps(event, ensure_ascii=False, default=str)}\n\n".encode()
 
 
 def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth: Auth | None = None,
-               presets_path: Path | None = None, operator_brain=sdk_brain, warden_brain=wardenmod.sdk_brain) -> FastAPI:
+               presets_path: Path | None = None, operator_brain=sdk_brain, warden_brain=wardenmod.sdk_brain,
+               base_path: str = "") -> FastAPI:
     store = Store(runs_dir, tasks_dir)
     auth = auth or Auth()
     campaigns = Campaigns(store)
@@ -101,8 +131,9 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     async def gate(request: Request, call_next):
         path = request.url.path
         if request.method in ("POST", "PUT", "DELETE", "PATCH"):
-            origin = request.headers.get("origin")  # a page on another site must not drive the cube with our cookie
-            if origin and urlsplit(origin).netloc != request.headers.get("host"):
+            origin = request.headers.get("origin")  # a page on another site must not drive the cube
+            ours = {request.headers.get("host"), request.headers.get("x-forwarded-host")}   # a proxy may pass either
+            if origin and urlsplit(origin).netloc not in ours:
                 return JSONResponse({"error": "cross-site request refused"}, status_code=403)
         if path.startswith("/api/") and path not in OPEN_PATHS and not who(request):
             return JSONResponse({"error": "sign in first"}, status_code=401)
@@ -141,8 +172,8 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     @app.get("/login")
     async def login_link(key: str = ""):
         if not auth.key_ok(key):
-            return RedirectResponse("/?login=failed", status_code=303)
-        return _signed_in(RedirectResponse("/", status_code=303))
+            return RedirectResponse("./?login=failed", status_code=303)   # relative: the room may live under a path
+        return _signed_in(RedirectResponse("./", status_code=303))
 
     @app.post("/api/login")
     async def login(request: Request):
@@ -438,10 +469,13 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
         target = (STATIC / path).resolve()
         if path and target.is_file() and STATIC.resolve() in target.parents:
             return FileResponse(target)
-        if (STATIC / "index.html").is_file():   # client-side routes all load the one page
+        if path:   # views are #/hash routes of the one page, so any other path is a mistake, not a view
+            raise HTTPException(404)
+        if (STATIC / "index.html").is_file():
             return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
         return HTMLResponse(PLACEHOLDER)
 
+    app.add_middleware(StripPrefix, prefix=clean_base(base_path))
     return app
 
 
@@ -457,16 +491,33 @@ def export_html(template: str, report: dict) -> str:
     return DATA_SLOT.sub(lambda m: m.group(1) + wardenmod.as_json(report) + m.group(3), template, count=1)
 
 
-def serve(host: str = "127.0.0.1", port: int = 7480, runs_dir: Path | None = None, new_key: bool = False) -> None:
+def serve(host: str = "127.0.0.1", port: int = 7480, runs_dir: Path | None = None, new_key: bool = False,
+          no_auth: bool = False, base_path: str = "") -> None:
+    import ipaddress
+
     import uvicorn
 
-    auth = Auth(new_key=new_key)
-    app = create_app(runs_dir, auth=auth)
+    base = clean_base(base_path)
+    if no_auth:
+        try:
+            loopback = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            loopback = host == "localhost"
+        if not loopback:
+            raise SystemExit("--no-auth only works on a loopback address: with no sign-in, anything that can reach "
+                             f"the port is in. Keep --host 127.0.0.1 and publish it with `tailscale serve`, not {host}.")
+    auth = Auth(new_key=new_key, open=no_auth)
+    app = create_app(runs_dir, auth=auth, base_path=base)
     shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
     print(f"TheHypercube control room {__version__}")
     print(f"  runs:   {app.state.store.runs_dir}")
-    print(f"  open:   http://{shown}:{port}/login?key={auth.key}")
-    print(f"  tailnet: `tailscale serve --bg {port}` publishes it to your tailnet over HTTPS; your Tailscale login signs you in")
+    if no_auth:
+        print(f"  open:   http://{shown}:{port}{base}/   (no sign-in: whoever can reach this address is in)")
+    else:
+        print(f"  open:   http://{shown}:{port}{base}/login?key={auth.key}")
+    where = f" --set-path {base}" if base else ""
+    print(f"  tailnet: `tailscale serve --bg{where} {port}` publishes it to your tailnet over HTTPS"
+          + ("" if no_auth else "; your Tailscale login signs you in"))
     if os.environ.get("HC_REDACT"):
         print("  masking HC_REDACT strings everywhere")
     uvicorn.run(app, host=host, port=port, log_level="warning", access_log=False,

@@ -24,13 +24,23 @@ tailscale serve --bg 7480             # optional: https://<machine>.<tailnet>.ts
 
 ## Login
 
-Two ways in, either one is enough:
+Three ways in:
 
 - **Tailscale identity.** Behind `tailscale serve`, Tailscale adds `Tailscale-User-Login` to every request. A
   request that arrives from loopback with a login in `allowed_logins` (or any login when the list is empty)
   is signed in. Requests from anywhere else never get to use that header.
 - **Access key.** The first start writes a random key to `~/.config/hypercube/control.json` and prints a
   login link (`/login?key=...`). Opening it sets an HttpOnly session cookie (30 days).
+
+- **No sign-in at all** (`--no-auth`). For a server only its owner can reach: it binds loopback, and the only
+  other way in is your own tailnet. Everyone who can reach the address is in, as `owner`. The server refuses
+  to start with `--no-auth` on any address that is not loopback. Requests from another site's pages are still
+  refused (the `Origin` check), so a web page you happen to visit cannot drive the cube.
+
+**Under a path.** `--base-path /hypercube` serves the control room at `/hypercube/` so the root of the host
+stays free for something else: `tailscale serve --bg --set-path /hypercube 7480`. The interface addresses
+everything relative to its own page, and the server answers with or without the prefix, so it does not matter
+whether the proxy in front removes it.
 
 The server binds 127.0.0.1 unless `--host` says otherwise. The Operator and the Warden use the Claude Agent SDK,
 which uses the Claude Code login on that machine (or `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN`).
@@ -45,6 +55,7 @@ Docker. Run it again after changing those. Secrets the agents need, such as API 
 
 ```
 hypercube serve --install-service        # write, enable and start the service; prints the sign-in link
+                                         # add --no-auth and --base-path /hypercube to have the service use them
 loginctl enable-linger $USER             # keep it running while you are logged out
 tailscale serve --bg 7480                # publish it to your tailnet over HTTPS
 ```

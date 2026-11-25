@@ -479,7 +479,7 @@ def test_report_page_is_built_self_contained_and_has_one_data_slot():
     assert not re.search(r"url\((?![\"']?data:)", page)
     assert 'type="module"' not in page and not re.search(r"^\s*(import|export)\s", page, flags=re.M)
     # the one request it may make is relative, and only when the data slot is empty
-    assert page.count("fetch(") == 1 and "`/api/reports/${" in page
+    assert page.count("fetch(") == 1 and "`../api/reports/${" in page
     assert len(page.encode()) < 460 * 1024
 
 
@@ -501,3 +501,33 @@ def test_mask_covers_gits_local_identity():
         assert mask(f"git said (got '{cut}') and stopped") == "git said (got '[email]') and stopped", cut
     for keep in ("npm install react@18.3.1 left-pad@latest", "pip install x@git+https://example.com/x.git", "see foo@bar"):
         assert mask(keep) == keep
+
+
+def test_lives_under_a_path_and_can_run_without_sign_in(tmp_path):
+    from hypercube.control import server, service
+    runs = tmp_path / "runs"
+    make_run(runs, "fix-failing-tests-command-1")
+    gated = TestClient(create_app(runs, auth=Auth(tmp_path / "a.json"), presets_path=tmp_path / "p.json", base_path="/hypercube/"))
+    assert gated.get("/hypercube/api/runs").status_code == 401 and gated.get("/api/runs").status_code == 401
+    key = gated.app.state.auth.key
+    hop = gated.get("/hypercube/login", params={"key": key}, follow_redirects=False)
+    assert hop.status_code == 303 and hop.headers["location"] == "./"       # relative, so it lands on /hypercube/
+    assert len(gated.get("/hypercube/api/runs").json()) == 1 and len(gated.get("/api/runs").json()) == 1   # proxy may strip the prefix
+    slash = gated.get("/hypercube", follow_redirects=False)
+    assert slash.status_code == 307 and slash.headers["location"] == "/hypercube/"
+    assert "text/html" in gated.get("/hypercube/").headers["content-type"]
+    assert gated.get("/hypercubed/api/runs").status_code == 404
+    with pytest.raises(ValueError):
+        server.clean_base("/has space")
+    assert server.clean_base("hypercube/") == "/hypercube" and server.clean_base("/") == ""
+
+    open_ = TestClient(create_app(runs, auth=Auth(tmp_path / "b.json", open=True), presets_path=tmp_path / "p.json"))
+    me = open_.get("/api/session").json()
+    assert me["signed_in"] is True and me["method"] == "open" and len(open_.get("/api/runs").json()) == 1
+    assert open_.post("/api/campaigns/validate", json={}, headers={"origin": "https://evil.example"}).status_code == 403
+    ok = open_.post("/api/campaigns/validate", json={}, headers={"origin": "https://box.tail.ts.net", "x-forwarded-host": "box.tail.ts.net"})
+    assert ok.status_code == 200 and ok.json()["ok"] is False                 # through a proxy: let in, then judged on its merits
+    with pytest.raises(SystemExit):
+        server.serve(host="0.0.0.0", no_auth=True)                           # never open to a whole network
+    unit = service.unit_text("/v/python", 7480, tmp_path, tmp_path, {"PATH": "/usr/bin"}, no_auth=True, base_path="/hypercube")
+    assert "serve --port 7480 --runs" in unit and unit.count(" --no-auth --base-path /hypercube\n") == 1

@@ -61,7 +61,7 @@ function Feed({ store }) {
       ${!items.length && html`<li class="fr fr--phase"><span>Nothing has happened yet</span></li>`}</ol>`}
     ${tab === 'files' && html`<ul class="filelist">${files.length ? files.map((f) => html`<li><${Icon} name="file" /><code>${f.path}</code><span class="filelist-n">${f.writes ? html`<b class="is-write">${f.writes} written</b>` : ''}${f.reads ? html`<b>${f.reads} read</b>` : ''}</span><span class="dim">${bytes(f.bytes)} · ${clockStr(f.last)}</span></li>`) : html`<li class="quiet">No files touched yet.</li>`}</ul>`}
     ${tab === 'trip' && html`<ul class="triplist">${store.tripwires.length ? store.tripwires.map((w) => html`<li class=${`is-${w.severity}`}><${Icon} name="warn" /><div><b>${w.rule}</b> <span class="dim">at ${clockStr(w.t)} · ${w.severity}</span><p>${w.message}</p></div></li>`) : html`<li class="quiet">No tripwire has fired. Tripwires never change a score; they mark things worth a look.</li>`}</ul>`}
-    ${tab === 'shots' && html`<div class="shots">${store.shots.map((s) => html`<figure><img src=${s.url} alt=${s.title} /><figcaption>${s.title}</figcaption></figure>`)}</div>`}
+    ${tab === 'shots' && html`<div class="shots">${store.shots.map((s) => html`<figure><img src=${api.resolve ? api.resolve(s.url) : s.url} alt=${s.title} /><figcaption>${s.title}</figcaption></figure>`)}</div>`}
   </section>`;
 }
 
