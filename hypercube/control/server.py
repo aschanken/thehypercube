@@ -77,7 +77,7 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
                presets_path: Path | None = None, operator_brain=sdk_brain, warden_brain=wardenmod.sdk_brain,
                base_path: str = "") -> FastAPI:
     base = clean_base(base_path)
-    store = Store(runs_dir, tasks_dir)
+    store = Store(runs_dir, tasks_dir, Path(presets_path).parent / "subjects.json" if presets_path else None)
     auth = auth or Auth()
     campaigns = Campaigns(store)
     presets = Presets(presets_path)
@@ -257,6 +257,30 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     async def labels():
         return await bg(store.labels)
 
+    @app.get("/api/subjects")
+    async def subjects_():
+        def work():
+            notes = {c["id"]: (c.get("config") or {}).get("notes") for c in campaigns.list()}
+            return store.subjects(notes)
+        return await bg(work)
+
+    @app.get("/api/subjects/names")
+    async def subject_names():
+        return await bg(store.names_table)
+
+    @app.put("/api/subjects/names/{label}")
+    async def subject_name_put(label: str, request: Request):
+        try:
+            store.names.put(label, await request.json())
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        return await bg(store.names_table)
+
+    @app.delete("/api/subjects/names/{label}")
+    async def subject_name_drop(label: str):
+        store.names.drop(label)
+        return await bg(store.names_table)
+
     @app.get("/api/forecast")
     async def forecast_(tasks: str = "", label: str | None = None, repeat: int = 1, parallel: int = 1):
         ids = store.task_ids() if tasks in ("", "all") else [t for t in tasks.split(",") if t]
@@ -275,10 +299,14 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     async def campaign_validate(request: Request):
         from .campaigns import validate
         body = await request.json()
+        from . import subjects as subjectsmod
+        agent = body.get("agent") if isinstance(body, dict) and isinstance(body.get("agent"), dict) else {}
+        got = subjectsmod.derive(str(body.get("label") or "") if isinstance(body, dict) else "", agent)
+        read = {k: (None if got[k] == "unknown" else got[k]) for k in ("harness", "model", "setup")}
         try:
-            return {"ok": True, "config": validate(body, store.task_ids()), "fields": {}}
+            return {"ok": True, "config": validate(body, store.task_ids()), "fields": {}, "read": read}
         except ConfigError as e:
-            return {"ok": False, "config": None, "fields": e.errors}
+            return {"ok": False, "config": None, "fields": e.errors, "read": read}
 
     @app.get("/api/campaigns/{cid}")
     async def campaign_get(cid: str):

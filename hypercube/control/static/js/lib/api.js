@@ -95,6 +95,10 @@ const realApi = {
     return out;
   },
   labels: () => get('/api/labels'),
+  subjects: () => get('/api/subjects'),
+  subjectNames: () => get('/api/subjects/names'),
+  setSubjectName: (label, body) => send('PUT', `/api/subjects/names/${encodeURIComponent(label)}`, body),
+  dropSubjectName: (label) => send('DELETE', `/api/subjects/names/${encodeURIComponent(label)}`),
   campaigns: () => get('/api/campaigns'),
   campaign: (id) => get(`/api/campaigns/${id}`),
   launch: (cfg) => send('POST', '/api/campaigns', cfg),

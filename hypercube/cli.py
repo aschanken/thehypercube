@@ -233,7 +233,9 @@ def cmd_campaign(a):
         agent.update(command=a.agent_cmd, raw_prompt=a.raw_prompt)
     elif a.agent == "openai-tools":
         agent.update(endpoint=a.endpoint, model=a.model, **({"max_steps": a.max_steps} if a.max_steps else {}))
-    cfg = {"label": a.label, "tasks": a.tasks or ["all"], "repeat": a.repeat, "parallel": a.parallel,
+    if not a.label and not (a.harness and a.model):
+        sys.exit("give --label, or --harness and --model")
+    cfg = {"label": a.label or "", "subject": {"harness": a.harness, "model": a.model, "setup": a.setup or []}, "tasks": a.tasks or ["all"], "repeat": a.repeat, "parallel": a.parallel,
            "order": "shuffled" if a.shuffle else "listed", "agent": agent, "notes": a.notes or "",
            "limits": {"timeout_minutes": a.timeout, "max_commands": a.max_commands},
            "warden": {"enabled": not a.no_report}}
@@ -354,12 +356,14 @@ def main(argv=None):
     cps = cp.add_subparsers(dest="action", required=True)
     st = cps.add_parser("start", help="queue a campaign")
     st.add_argument("tasks", nargs="*", help="room ids, or `all` (the default)")
-    st.add_argument("--label", required=True, help="names the subject; keep it the same across series of one subject")
+    st.add_argument("--label", help="a nickname for the subject; optional when --harness and --model are given")
+    st.add_argument("--harness", help="the program that drives the model (pi, claude, ...); read from the command when left out")
+    st.add_argument("--setup", action="append", metavar="NOTE", help="what else is different this time, e.g. 'low effort'; repeatable")
     st.add_argument("--agent", default="command", choices=["noop", "reference", "command", "openai-tools"])
     st.add_argument("--agent-cmd", help="command template for --agent command")
     st.add_argument("--raw-prompt", action="store_true")
     st.add_argument("--endpoint")
-    st.add_argument("--model")
+    st.add_argument("--model", help="the model being tested; with --harness it names the subject")
     st.add_argument("--max-steps", type=int)
     st.add_argument("--repeat", type=int, default=1, help="attempts per room")
     st.add_argument("--parallel", type=int, default=1)

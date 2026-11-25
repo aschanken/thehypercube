@@ -216,8 +216,9 @@ from a terminal. Finished runs can be replayed at up to 64x. See [docs/control-r
 for the API and the event streams.
 
 A series meant to be compared with another is started as a campaign, from the launch form or from a terminal:
-`hypercube campaign start all --label my-agent --agent-cmd './agent.sh' --repeat 3` (then `campaign list`,
-`campaign status <id>`). The control room's Guide page says how to make series comparable.
+`hypercube campaign start all --harness my-agent --model some-model --agent-cmd './agent.sh' --repeat 3` (then
+`campaign list`, `campaign status <id>`). A subject is named by harness, model and setup, read from the command
+when it names them; the series is the campaign. The control room's Guide page says how to make series comparable.
 
 Each run page and report has an Output section: the files the subject left, opened in place, and pictures of
 any page it built. The Operator and the Warden use the machine's Claude Code sign-in; an Anthropic API key can be

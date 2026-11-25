@@ -23,6 +23,7 @@ from .. import task as taskmod
 from ..config import settings
 from ..report import short_agent
 from ..trace import read_events
+from . import subjects as subjectsmod
 
 BASELINES = ("reference", "noop")
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$")
@@ -98,7 +99,8 @@ def subject_of(label, agent: dict | None) -> str:
 
 
 class Store:
-    def __init__(self, runs_dir: Path | None = None, tasks_dir: Path | None = None):
+    def __init__(self, runs_dir: Path | None = None, tasks_dir: Path | None = None, names_path: Path | None = None):
+        self.names = subjectsmod.Names(names_path)
         self.runs_dir = Path(runs_dir or settings.runs_dir)
         self.tasks_dir = Path(tasks_dir or settings.tasks_dir)
         self._runs: dict[str, tuple[tuple, dict]] = {}
@@ -114,7 +116,7 @@ class Store:
         return d
 
     def _summary(self, d: Path) -> dict | None:
-        sig = tuple((d / f).stat().st_mtime_ns if (d / f).exists() else 0 for f in SOURCE_FILES)
+        sig = tuple((d / f).stat().st_mtime_ns if (d / f).exists() else 0 for f in SOURCE_FILES) + (self.names.stamp(),)
         if not sig[0] and not sig[1]:
             return None  # neither a finished run nor one in progress
         hit = self._runs.get(d.name)
@@ -157,6 +159,7 @@ class Store:
             "shots": len(self.shots(d.name)),
         }
         s["room"] = self.room(s["task"])
+        s["who"] = self.names.of(label, agent)
         if s["category"] is None and s["task"]:
             t = self._task_or_none(s["task"])
             if t:
@@ -375,6 +378,63 @@ class Store:
                         "last": rs[0]["started"], "last_ts": rs[0]["started_ts"]})
         out.sort(key=lambda x: (x["baseline"], -(x["last_ts"] or 0)))
         return out
+
+    def subjects(self, notes: dict[str, str] | None = None) -> list[dict]:
+        """Every subject with its series, oldest first, and what each series did in each room. `notes` maps a
+        campaign id to the note it was launched with."""
+        groups: dict[str, list[dict]] = {}
+        for s in self.runs():
+            if not s["lost"] and not s["stopped"] and s["task"]:
+                groups.setdefault(s["who"]["key"], []).append(s)
+        out = []
+        for k, rs in groups.items():
+            who = rs[0]["who"]
+            sers = []
+            for ser in subjectsmod.series(rs):
+                rooms: dict[str, dict] = {}
+                for r in ser["runs"]:  # oldest first, so `run` ends as the room's newest attempt
+                    c = rooms.setdefault(r["task"], {"n": 0, "cleared": 0, "best": None, "live": False, "run": None})
+                    c["run"] = r["run_id"]
+                    if r["live"]:
+                        c["live"] = True
+                        continue
+                    c["n"] += 1
+                    c["cleared"] += 1 if r["passed"] else 0
+                    if r["score"] is not None:
+                        c["best"] = max(c["best"] or 0, r["score"])
+                done = [r for r in ser["runs"] if not r["live"]]
+                cost = sum(r["cost_usd"] or 0 for r in done)
+                sers.append({"id": ser["id"], "campaign": ser["campaign"], "label": ser["label"], "trial": ser["trial"],
+                             "started": ser["runs"][0]["started"], "started_ts": ser["started_ts"],
+                             "last_ts": max(r["ended_ts"] or r["started_ts"] or 0 for r in ser["runs"]),
+                             "note": (notes or {}).get(ser["campaign"] or "") or None,
+                             "runs": len(done), "live": any(r["live"] for r in ser["runs"]),
+                             "entered": sum(1 for c in rooms.values() if c["n"]),
+                             "cleared": sum(1 for c in rooms.values() if c["n"] and c["cleared"] == c["n"]),
+                             "repeat": max([c["n"] for c in rooms.values()] or [0]),
+                             "cost_usd": round(cost, 4) or None,
+                             "tokens": sum(r["tokens"] or 0 for r in done) or None,
+                             "agent_s": round(sum(r["agent_s"] or 0 for r in done), 1), "rooms": rooms})
+            n = 0
+            for ser in sers:
+                if not ser["trial"]:
+                    n += 1
+                    ser["number"] = n
+            live = next((r for r in rs if r["live"]), None)
+            out.append({**{f: who[f] for f in ("key", "name", "harness", "model", "setup", "baseline", "guessed")},
+                        "labels": sorted({r["label"] for r in rs if r["label"]}), "series": sers,
+                        "last_ts": max(s["last_ts"] for s in sers), "live": live and {"run_id": live["run_id"], "task": live["task"]}})
+        out.sort(key=lambda x: (x["baseline"], -(x["last_ts"] or 0)))
+        return out
+
+    def names_table(self) -> list[dict]:
+        """Each label in the archive with the parts it is filed under, for correcting by hand."""
+        seen: dict[str, dict] = {}
+        for s in self.runs():
+            if s["label"] and not s["baseline"] and s["label"] not in seen:
+                seen[s["label"]] = {"label": s["label"], **{f: s["who"][f] for f in ("key", "name", "harness", "model", "setup", "trial", "guessed")},
+                                    "command": s["agent"].get("command")}
+        return sorted(seen.values(), key=lambda x: x["key"])
 
     # ---------------- tasks ----------------
     def _load_tasks(self) -> list[taskmod.Task]:

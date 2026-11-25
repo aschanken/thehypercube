@@ -9,7 +9,7 @@ import { usd, compact } from '../lib/fmt.js';
 import { claudeState } from './airlock.js';
 import { play } from '../lib/sound.js';
 
-const BLANK = () => ({ label: '', tasks: [], repeat: 1, parallel: 1, order: 'listed',
+const BLANK = () => ({ label: '', subject: { harness: '', model: '', setup: '' }, tasks: [], repeat: 1, parallel: 1, order: 'listed',
   agent: { adapter: 'command', command: '', raw_prompt: false, endpoint: null, model: null, api_key_env: 'HC_AGENT_API_KEY', max_steps: 200 },
   limits: { timeout_minutes: null, max_commands: null }, resources: { cpus: null, memory: null }, keep: false, warden: { enabled: true }, notes: '' });
 const getPath = (o, p) => p.split('.').reduce((a, k) => a?.[k], o);
@@ -89,7 +89,7 @@ export function LaunchView({ query }) {
   const list = rooms.value;
   const [form, setForm] = useState(() => { const f = BLANK(); if (query.room) f.tasks = [query.room]; return f; });
   const [latches, setLatches] = useState({}), [problems, setProblems] = useState({}), [forecast, setForecast] = useState(null), [state, setState] = useState('open'), [queued, setQueued] = useState(null), [presets, setPresets] = useState({ saved: [], archive: [] });
-  const [dirty, setDirty] = useState(false), [sealError, setSealError] = useState(null);
+  const [dirty, setDirty] = useState(false), [sealError, setSealError] = useState(null), [read, setRead] = useState({});
   const set = (p, v) => { setDirty(true); setForm((f) => setPath(f, p, v)); };
   const unlatch = (p) => { setLatches((l) => { const c = { ...l }; delete c[p]; return c; }); play('latch'); };
   useEffect(() => { api.presets().then((p) => setPresets(Array.isArray(p) ? { saved: p, archive: [] } : p)).catch(() => {}); }, []);
@@ -102,9 +102,10 @@ export function LaunchView({ query }) {
     setDirty(true); setProblems(e.problems || {}); if (e.forecast) setForecast(e.forecast);
   };
   const all = form.tasks[0] === 'all', chosen = all ? list.map((r) => r.id) : form.tasks;
-  useEffect(() => { const t = setTimeout(() => { api.forecast({ tasks: chosen, label: form.label, repeat: form.repeat }).then(setForecast).catch(() => {}); api.validate?.(form).then((v) => setProblems(v.fields || {})).catch(() => {}); }, 250); return () => clearTimeout(t); }, [JSON.stringify(form)]);
+  useEffect(() => { const t = setTimeout(() => { api.forecast({ tasks: chosen, label: form.label, repeat: form.repeat }).then(setForecast).catch(() => {}); api.validate?.(form).then((v) => { setProblems(v.fields || {}); setRead(v.read || {}); }).catch(() => {}); }, 250); return () => clearTimeout(t); }, [JSON.stringify(form)]);
   const toggle = (id) => set('tasks', chosen.includes(id) ? chosen.filter((x) => x !== id) : list.map((r) => r.id).filter((x) => x === id || chosen.includes(x)));
-  const ready = !Object.keys(problems).length && form.label && chosen.length;
+  const sj = form.subject || {}, named = form.label || ((sj.harness || read.harness) && (sj.model || read.model));
+  const ready = !Object.keys(problems).length && named && chosen.length;
   const seal = async () => { setState('sealing'); setSealError(null); try { const c = await api.launch(form); setQueued(c); setState('sealed'); setTimeout(() => setState('open'), 2500); } catch (e) { setState('open'); setDirty(true); if (e.fields) setProblems(e.fields); setSealError(e.fields ? 'The server refused this form. The fields at fault are marked.' : `The campaign did not start: ${e.message || e}`); } };
   const shownProblems = dirty ? Object.entries(problems) : [];
   const goField = (p) => { const el = document.getElementById(`f-${p}`) || document.querySelector(`[data-path="${p}"]`); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.focus?.({ preventScroll: true }); };
@@ -118,7 +119,12 @@ export function LaunchView({ query }) {
     <form class="launch-form" onSubmit=${(e) => e.preventDefault()}>
       <${Plate} title="Subject" meta="who goes in">
         <div class="fields">
-          <${Field} path="label" label="Name in the archive" hint="required" ...${F}><input class="input" id="f-label" placeholder="pi-haiku-4" value=${form.label} onInput=${(e) => set('label', e.target.value)} /><//>
+          <div class="field field--wide subject3"><div class="subject3-row">
+            <${Field} path="subject.harness" label="Harness" hint=${!sj.harness && read.harness ? 'read from the command' : 'the program'} ...${F}><input class="input input--code" id="f-subject.harness" placeholder=${read.harness || 'pi'} value=${sj.harness || ''} onInput=${(e) => set('subject.harness', e.target.value)} /><//>
+            <${Field} path="subject.model" label="Model" hint=${!sj.model && read.model ? 'read from the command' : 'what is tested'} ...${F}><input class="input input--code" id="f-subject.model" placeholder=${read.model || 'haiku'} value=${sj.model || ''} onInput=${(e) => set('subject.model', e.target.value)} /><//>
+            <${Field} path="subject.setup" label="Setup" hint="optional" ...${F}><input class="input input--code" id="f-subject.setup" placeholder=${(read.setup || []).join(', ') || 'what is different this time'} value=${Array.isArray(sj.setup) ? sj.setup.join(', ') : sj.setup || ''} onInput=${(e) => set('subject.setup', e.target.value)} /><//></div>
+            <p class="subject3-say">${named ? html`Filed as <b>${[sj.harness || read.harness, sj.model || read.model, (Array.isArray(sj.setup) ? sj.setup.join(', ') : sj.setup) || (read.setup || []).join(', ')].filter(Boolean).join(' / ') || form.label}</b>. The series numbers itself, so no counter or date belongs here.` : 'Harness and model are read from the command when it names them. Type them when it does not.'}</p></div>
+          <${Field} path="label" label="Nickname" hint="optional" ...${F}><input class="input" id="f-label" placeholder="made from the three parts" value=${form.label} onInput=${(e) => set('label', e.target.value)} /><//>
           <div class="field"><div class="field-head"><label class="label" for="f-preset">Start from a saved subject</label></div><label class="select select--block"><select id="f-preset" onChange=${(e) => pickPreset(e.target.value)}><option value="">choose…</option>${presets.saved.length ? html`<optgroup label="Saved by hand">${presets.saved.map((p) => html`<option value=${p.name}>${p.name}</option>`)}</optgroup>` : ''}${presets.archive?.length ? html`<optgroup label="Seen in the archive">${presets.archive.map((p) => html`<option value=${`archive:${p.label}`}>${p.label} · ${p.agent.adapter}</option>`)}</optgroup>` : ''}</select></label></div>
           <${Field} path="agent.adapter" label="Adapter" wide ...${F}><${Seg} label="Adapter" value=${ad} onChange=${(v) => set('agent.adapter', v)} options=${[{ value: 'command', label: 'command (any CLI)' }, { value: 'openai-tools', label: 'openai-tools' }, { value: 'reference', label: 'reference' }, { value: 'noop', label: 'noop' }]} /><//>
           ${ad === 'command' && html`
