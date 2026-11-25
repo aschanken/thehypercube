@@ -177,6 +177,14 @@ per task and per check, with each side's run count, and flags any difference no 
 spread (the larger sample sd of the two sides) as "within noise"; with one run on a side it says it can't tell.
 Runs marked not comparable are left out unless `--include-not-comparable`.
 
+**In the HTML report** (`hypercube report --html`): a run that recorded any of this gets, in its drill-down,
+the command budget as a ledger (the agent's own commands solid, the harness's tagged bookkeeping hatched, refused
+commands past a wall), the most repeated commands, phase bands on the clock and dividers in the replay, model calls
+by tag and model time against command time, each failed check's rule, expected and actual and last touch, and,
+with timeline.json, a trap record of every check across the checkpoints. Repeated runs add a "How sure is it"
+section (pass rates, per-check pass rates, spread of minutes, model calls and commands), and the comparison
+gains a per-check signal-or-noise table. Runs without these records render as before.
+
 **Trying it without a model**: `tests/stubs/stub_engine.py` is a scripted OpenAI-compatible server and
 `tests/stubs/stub_agent.py` a minimal agent that tags its calls and prints status lines. With every flag on:
 

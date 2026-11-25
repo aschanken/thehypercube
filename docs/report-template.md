@@ -18,6 +18,15 @@ limits that to the labels named (`--versus ''` for none), `--baselines` adds the
 do-nothing agent, and `--title` sets the heading. It reads `metrics.json`, `grades.json` and `trace.jsonl`
 from each run folder, so it must run where the runs are.
 
+**Harness diagnostics.** A run made with tagged commands, `--phases`, `--model-log` or `--grader-detail` gets more
+in its drill-down: the command budget by tag (the harness's bookkeeping hatched, the agent's own work solid), the
+most repeated commands, model calls by tag, model time against command time, phase names on the clock and the
+replay, and for each failed check the rule it enforces, expected against actual and the last command that touched
+its files. After `hypercube timeline <run>` it also gets a trap record: every check at every graded checkpoint, and
+the command that broke it. A task run more than once gets a "How sure is it" section (pass rate, per-check pass
+rate, spread of minutes, model calls and commands), and the comparison says which differences are within the
+run-to-run spread. Each part appears only when the run recorded it; nothing is estimated.
+
 **Screenshots.** Put images in `runs/<run id>/shots/` (`.png`, `.webp` or `.jpg`, under 600 KB each) and the
 report shows them in a "What it built" section and in that run's drill-down, with the same task from the
 other agents beside them. An optional `shots/shots.json`, a list of `{"file", "title", "caption"}`, orders
@@ -85,22 +94,25 @@ Every block takes an optional `title`, `caption` (one line under the title) and 
 | `callout` | a boxed finding | `tone`, `heading`, `text` |
 | `stats` | figure tiles inside a section | `items`: like `figures` (`label`, `value`, `format`, `unit`, `note`, `tone`, `meter` 0 to 1) |
 | `kv` | labelled facts | `items`: `k`, `v`, `format`, `sub`, `mono` |
-| `table` | sortable, filterable rows | `columns`: `key`, `label`, `type` (`text`, `num`, `status`, `score`, `bar`, `tags`), `format`, `unit`, `sub` (key of a second line), `lead`, `hint`; `rows`: objects by key plus `detail`; `facets`: row keys to offer as filter chips; `sort`: `{key, dir}`; `search` |
+| `table` | sortable, filterable rows | `columns`: `key`, `label`, `type` (`text`, `num`, `status`, `score`, `bar`, `tags`), `format`, `unit`, `sub` (key of a second line), `lead`, `hint`, `mono` (a command line: monospace, wraps anywhere); `rows`: objects by key plus `detail`; `facets`: row keys to offer as filter chips; `sort`: `{key, dir}`; `search` |
 | `matrix` | rows × columns of scored cells | `cols`: `[{label}]`; `rows`: `label`, `sub`, `cells`: `[{value 0 to 1, tone, label, detail, tip, facts}]` or `null` for no data |
 | `bars` | one bar per item, or grouped | `items`: `label`, `sub`, `value`, `tone`, `detail`; or `series: [names]` with `values: {name: n}` per item; `format`, `unit` |
 | `stack` | each row split into named parts | `items`: `label`, `values: {part: n}`; `parts` (order), `normalize`, `format` |
 | `compare` | two values per row on one scale | `a`, `b` (names), `items`: `label`, `a`, `b`; `better`: `lower` or `higher`; `format` |
-| `tape` | lanes on a shared clock | `lanes`: `label`, `end`, `ticks: [{t, dur, kind, label}]`, `flags: [{t, kind}]`, `detail` |
+| `tape` | lanes on a shared clock | `lanes`: `label`, `end`, `ticks: [{t, dur, kind, label, phase}]`, `flags: [{t, kind}]`, `detail`; a lane with `bands: [{t0, t1, label}]` instead draws named stretches of the clock (phases) |
 | `line` | trend over ordered x | `x`: labels, `series: [{name, values}]`, `format`, `unit` |
 | `scatter` | two measures per point | `points`: `x`, `y`, `label`, `series` or `tone`, `detail`; `x`/`y`: `{label, format}` |
 | `gallery` | screenshots and other images; each opens full size | `items`: `src` (a `data:` URI, from `reportkit.image_uri(path)`), `title`, `caption`, `label`, `width`, `height`; `min` (column width), `height` (thumbnail height) |
-| `checks` | pass and fail list | `items`: `label`, `state`, `text`, `required`, `right` |
-| `log` | steps that open to show output | `steps`: `t`, `kind`, `cmd`, `exit`, `dur`, `out` |
+| `checks` | pass and fail list | `items`: `label`, `state`, `text`, `required`, `right`; a failed item can open up with `rule` (and `ruleLabel`), `expected`, `actual`, `tests: [{test, message}]` and `touch: {seq, phase, cmd, how}` (the last command that touched its files) |
+| `log` | steps that open to show output | `steps`: `t`, `kind`, `cmd`, `exit`, `dur`, `out`, `phase` (a heading appears where it changes), `tag` (marks overhead: a chip and a hatched marker) |
+| `ledger` | a budget as a block of rooms, one per unit allowed | `used`, `limit`, `unit`, `exempt`, `refused`; `cells`: part names in the order spent (left out, or over 320 slots, it draws one bar); `parts`: `name`, `sub`, `hatch` (overhead, drawn hatched), `value`, `facts: [[word, value]]`; `stamps: [{tone, label, text}]` |
+| `strip` | checks against ordered checkpoints | `cols`: `tick`, `label`, `phase`, `facts`; `rows`: `label`, `title`, `final`, `cells` (`pass`, `fail` or `skip` per column), `broke` (column indexes); `events: [{tone, text, cmd}]`; `colLabel`, `failKey`, `passKey`, `brokeKey` |
+| `range` | repeated measurements per item on one scale | `items`: `label`, `sub`, `series`, `min`, `max`, `median`, `sd`, `n`, `values` (one dot each), `detail`; `format`, `unit` |
 | `code` | preformatted text | `text` |
 | `grid` | blocks side by side | `cols`, `blocks` |
 
 Choosing a chart: a ranking is `bars`; parts of a whole are `stack`; before and after, or A against B, is
-`compare`; many things against many is `matrix`; anything over time is `line` or `tape`. Never put two
+`compare`; many things against many is `matrix`; anything over time is `line` or `tape`; the same thing measured several times is `range`. Never put two
 different scales on one chart; use a `grid` of two.
 
 ## Changing the look

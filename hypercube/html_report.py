@@ -18,7 +18,9 @@ from pathlib import Path
 
 from . import metrics as metricsmod
 from . import reportkit
+from . import report as reportmod
 from .report import short_agent, who
+from .tags import UNTAGGED, command_tag
 from .trace import read_events
 
 KIND_ORDER = ["explore", "edit", "edit_in_mixed", "run", "test", "install", "build", "vcs", "service", "network", "other"]
@@ -102,12 +104,154 @@ def _steps(run_dir: Path, actor: str, private: bool = False) -> list[dict]:
             out.append({"t": max(0, round(t - (d.get("duration") or 0), 2)) if t is not None else None,
                         "kind": metricsmod.command_kind(cmd), "cmd": f"{metricsmod.command_kind(cmd)} command (withheld)" if private else _clip(cmd, 1400),
                         "exit": d.get("exit_code"), "dur": d.get("duration"), "out": WITHHELD if private and text else _clip(text, 1600)})
+            if command_tag(cmd) != UNTAGGED:
+                out[-1]["tag"] = command_tag(cmd)   # the harness's own bookkeeping, marked `: tag;`
         elif e["kind"] == "file.write":
             out.append({"t": t, "kind": "edit", "cmd": "write (withheld)" if private else f"write {d.get('path')}", "exit": 0, "dur": None,
                         "out": f"{d.get('bytes', 0):,} bytes written"})
         elif e["kind"] == "file.read":
             out.append({"t": t, "kind": "explore", "cmd": "read (withheld)" if private else f"read {d.get('path')}", "exit": 0, "dur": None, "out": ""})
+        else:
+            continue
+        if e.get("phase"):   # only runs made with --phases carry it
+            out[-1]["phase"] = e["phase"]
     return sorted(out, key=lambda s: (s["t"] is None, s["t"] or 0))
+
+
+def _phase_bands(run_dir: Path) -> list[dict]:
+    """The stretches of the run each phase label covered, from the `phase` key on trace events (--phases)."""
+    events = read_events(run_dir / "trace.jsonl")
+    start = next((e["ts"] for e in events if e["kind"] == "agent.start"), None)
+    if start is None:
+        return []
+    stop = next((e["ts"] for e in events if e["kind"] == "agent.end"), None)
+    bands, cur = [], None
+    for e in events:
+        if e["ts"] < start or (stop is not None and e["ts"] > stop):
+            continue
+        ph = e.get("phase") or None
+        if ph != (cur or {}).get("label"):
+            if cur:
+                cur["t1"] = round(e["ts"] - start, 2)
+            cur = {"t0": round(e["ts"] - start, 2), "label": ph} if ph else None
+            if cur:
+                bands.append(cur)
+        last = e["ts"]
+    if cur:
+        cur["t1"] = round((stop if stop is not None else last) - start, 2)
+    return bands
+
+
+def _val(v, n: int = 700) -> str:
+    """What a grader expected or saw, as text."""
+    if not isinstance(v, str):
+        v = json.dumps(v, default=str)
+    return _clip(v, n)
+
+
+def _line(s, n: int = 300) -> str:
+    s = " ".join(str(s if s is not None else "").split())
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def _task_rules(task_id: str | None) -> dict:
+    try:
+        from .task import load
+        return {c["id"]: c["rule"] for c in load(task_id).grading["checks"] if c.get("rule")} if task_id else {}
+    except Exception:  # the task may have changed or gone since the run
+        return {}
+
+
+def _forensics(ch: dict, rules: dict, private: bool) -> dict:
+    """For a failed check graded with --grader-detail: the rule it enforces, what the grader expected and saw,
+    and the last command that touched its files. Nothing when the grader kept no detail."""
+    f = ch.get("failure")
+    if not isinstance(f, dict) or ch.get("passed") or ch.get("skipped"):
+        return {}
+    out = {}
+    rule = f.get("rule") or rules.get(ch["id"])
+    if rule:
+        out["rule"], out["ruleLabel"] = rule, "Rule in the prompt that it enforces"
+    for k in ("expected", "actual"):
+        if f.get(k) is not None:
+            out[k] = WITHHELD if private else _val(f[k])
+    tests = [{"test": str(x.get("test")), "message": "" if private else _line(x.get("message"), 200)} for x in (f.get("failures") or [])[:5] if isinstance(x, dict)]
+    if tests:
+        out["tests"] = tests
+    lt = f.get("last_touch")
+    if isinstance(lt, dict) and lt.get("seq") is not None:
+        how = str(lt.get("how") or "")
+        out["touch"] = {"seq": lt["seq"], "phase": lt.get("phase"), "cmd": "(command withheld)" if private else _clip(str(lt.get("cmd") or ""), 600),
+                        "how": "exact, from the checkpoints" if how == "checkpoints" else how}
+    return out
+
+
+def _ledger(m: dict, man: dict, steps: list[dict]) -> dict | None:
+    """The command budget, split by tag: untagged commands are the agent's own work, tagged ones the harness's bookkeeping."""
+    a, o = m.get("actions") or {}, m.get("outcome") or {}
+    by_tag = a.get("by_tag") or {}
+    if not by_tag:
+        return None
+    total, exempt = a.get("total") or 0, a.get("exempt") or 0
+    limit = _g(man, "limits", "max_commands")
+    exempt_tags = list(_g(man, "diagnostics", "budget_exempt_tags", default=[]) or [])
+    parts = []
+    for tag, row in by_tag.items():
+        harness = tag != UNTAGGED
+        facts = [["commands", f"{row.get('commands', 0):,}"]]
+        if total:
+            facts.append(["of all commands", f"{row.get('commands', 0) / total:.0%}"])
+        facts += [["failed", str(row.get("failed", 0))], ["in commands", f"{row.get('seconds', 0):.1f}s"]]
+        parts.append({"name": tag, "hatch": harness, "value": row.get("commands", 0), "facts": facts,
+                      "sub": ("harness bookkeeping" + (", exempt from the budget" if tag in exempt_tags else "")) if harness else "untagged: the agent's own work"})
+    # One cell per counted command, in the order they ran. Left out when the trace and the count disagree.
+    cells = [s.get("tag", UNTAGGED) for s in steps if s.get("tag") not in exempt_tags]
+    if len(cells) != total - exempt or any(c not in by_tag for c in cells):
+        cells = None
+    stamps = []
+    ex = a.get("budget_exhausted")
+    if ex:
+        refused = ex.get("refused")
+        stamps.append({"tone": "bad", "label": "Budget spent",
+                       "text": f"after trace seq {ex.get('seq')}" + (f", {ex['at_s']:g}s in" if isinstance(ex.get("at_s"), (int, float)) else "")
+                               + (f"; {refused} later command{'s' if refused != 1 else ''} refused" if refused is not None else "; later commands were refused") + "."})
+    if not o.get("comparable", True):
+        stamps.append({"tone": "warn", "label": "Not comparable",
+                       "text": ("Commands tagged " + ", ".join(exempt_tags) + " did not count against the budget" if exempt_tags else "Some commands did not count against the budget")
+                               + ", so this run is left out of comparisons."})
+    harness_n = sum(p["value"] for p in parts if p["hatch"])
+    return {"type": "ledger", "title": "Command budget", "used": total - exempt, "limit": limit, "unit": "commands", "exempt": exempt or None,
+            "refused": (ex or {}).get("refused") or None, "cells": cells, "parts": parts, "stamps": stamps,
+            "caption": ("One cell per command the room allows, filled in the order they ran. " if cells and limit else "")
+                       + (f"Solid is the agent's own work; hatched is the harness's bookkeeping ({harness_n} of {total})." if harness_n else "Every command was the agent's own work; none was tagged as harness bookkeeping.")}
+
+
+def _trap_record(run_dir: Path, titles: dict, private: bool) -> dict | None:
+    """timeline.json (from `hypercube timeline`) as a strip: each check at each graded checkpoint, and what broke it."""
+    try:
+        tl = json.loads((run_dir / "timeline.json").read_text())
+        points, checks = tl["points"], tl["checks"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not points or not checks:
+        return None
+    col = {p["n"]: i for i, p in enumerate(points)}
+    cols = [{"tick": p.get("seq"), "label": f"checkpoint {p.get('n')}, trace seq {p.get('seq')}", "phase": p.get("phase"),
+             "facts": [["score here", f"{p['score']:g}"]] if isinstance(p.get("score"), (int, float)) else []} for p in points]
+    rows, events = [], []
+    for cid, c in checks.items():
+        rows.append({"label": cid, "title": titles.get(cid) or cid, "final": c.get("final") if c.get("final") in ("pass", "fail") else "skip",
+                     "cells": [p.get("checks", {}).get(cid, "skip") for p in points],
+                     "broke": [col[b["n"]] for b in c.get("broke") or [] if b.get("n") in col]})
+        for b in c.get("broke") or []:
+            events.append({"tone": "bad", "cmd": "(command withheld)" if private else (_clip(str(b["cmd"]), 600) if b.get("cmd") else None),
+                           "text": f"`{cid}` broke at trace seq {b.get('seq')}" + ("" if b.get("exact") else " (or just before)")
+                                   + (f", during **{b['phase']}**" if b.get("phase") else "") + "."})
+    return {"type": "strip", "title": "Trap record", "cols": cols, "rows": rows, "events": events, "colLabel": "trace seq",
+            "failKey": "armed: the check fails here", "passKey": "disarmed: it passes", "brokeKey": "the checkpoint where it broke",
+            "caption": "Every check, regraded at checkpoints along the run. Read across to see when a trap was disarmed, and whether it stayed that way.",
+            "note": f"Graded {tl.get('graded')} of {tl.get('checkpoints')} checkpoints (every {tl.get('every')}"
+                    + (", then each change narrowed to the exact checkpoint)." if tl.get("refined") else ").") + " From timeline.json."}
 
 
 def _shots(run_dir: Path, label: str | None = None) -> list[dict]:
@@ -144,6 +288,7 @@ def _run_detail(m: dict, group: str) -> dict:
     private = _private(m)
     steps = _steps(run_dir, actor, private)
     flaky = o.get("flaky_checks") or {}
+    rules = None
     total_w = sum(ch.get("weight") or 0 for ch in grades.get("checks") or [])
     checks = []
     for ch in grades.get("checks") or []:
@@ -152,6 +297,22 @@ def _run_detail(m: dict, group: str) -> dict:
         right = f"{ch.get('score', 0) * w:g} of {w:g} pts" if w else ("gate" if ch.get("required") else "")
         checks.append({"label": ch.get("title") or ch["id"], "state": state, "required": bool(ch.get("required")),
                        "right": right, "text": WITHHELD if private and ch.get("detail") else _clip(str(ch.get("detail") or ""), 420)})
+        if isinstance(ch.get("failure"), dict):
+            rules = rules if rules is not None else _task_rules(m.get("task"))
+            checks[-1].update(_forensics(ch, rules, private))
+            if checks[-1].get("actual") == checks[-1]["text"]:
+                checks[-1]["text"] = ""   # the grader's one-line detail is the same sentence
+    man = {}
+    try:
+        man = json.loads((run_dir / "manifest.json").read_text())
+    except (OSError, ValueError):
+        pass
+    # The harness diagnostics (budget by tag, model calls, phases) are shown only for runs that recorded some:
+    # a run with nothing but untagged commands and no model log reads as it always did.
+    tagged = any(tag != UNTAGGED for tag in a.get("by_tag") or {})
+    comparable = o.get("comparable", True)
+    rich = bool(tagged or a.get("by_phase") or a.get("budget_exhausted") or a.get("exempt") or not comparable
+                or md.get("by_model_tag") or t.get("in_model_s") is not None)
     blocks: list[dict] = []
     if not o.get("passed") and not _is_baseline(m):
         why = FAILURE_WORDS.get(o.get("failure_class"), o.get("failure_class") or "failed")
@@ -160,6 +321,9 @@ def _run_detail(m: dict, group: str) -> dict:
         blocks.append({"type": "callout", "tone": "bad", "heading": f"Why it failed: {why}",
                        "text": (f"Required check{'s' if len(req) > 1 else ''} not met: " + ", ".join(f"`{r}`" for r in req) + ". " if req else "")
                        + (f"Points lost on {lost}." if lost else "")})
+    if not comparable:
+        blocks.append({"type": "callout", "tone": "warn", "heading": "Not comparable with other runs",
+                       "text": "Some of its commands were exempt from the command budget, so it had more room than a run held to the full budget."})
     budget = t.get("budget_s")
     blocks.append({"type": "kv", "items": [
         {"k": "Score", "v": o.get("score"), "format": "score", "sub": f"pass mark {grades['pass_threshold']:g}" if grades.get("pass_threshold") else None},
@@ -176,12 +340,57 @@ def _run_detail(m: dict, group: str) -> dict:
         blocks.append({"type": "gallery", "title": "What it built", "caption": "Select a picture to see it full size.", "items": shots, "min": 240, "height": 210})
     if checks:
         blocks.append({"type": "checks", "title": "Grader checks", "items": checks})
+    record = _trap_record(run_dir, {ch["id"]: ch.get("title") for ch in grades.get("checks") or []}, private)
+    if record:
+        blocks.append(record)
+    if rich:
+        ledger = _ledger(m, man, steps)
+        if ledger:
+            blocks.append(ledger)
+        if a.get("top_repeats"):
+            blocks.append({"type": "table", "title": "Most repeated identical commands", "search": False,
+                           "caption": "The same command line, run more than once." + (" A tag marks the harness's bookkeeping." if tagged else ""),
+                           "columns": [{"key": "count", "label": "Times", "type": "num", "format": "int", "unit": "×"}, {"key": "tag", "label": "Tag", "type": "tags"},
+                                       {"key": "cmd", "label": "Command", "mono": True}],
+                           "rows": [{"count": r.get("count"), "tag": [r["tag"]] if r.get("tag") and r["tag"] != UNTAGGED else [],
+                                     "cmd": f"{metricsmod.command_kind(r.get('cmd') or '')} command (withheld)" if private else _line(r.get("cmd"), 300)}
+                                    for r in a["top_repeats"]]})
     if steps:
-        ticks = [{"t": s["t"], "dur": s["dur"], "kind": s["kind"], "label": s["cmd"][:160]} for s in steps if s["t"] is not None]
+        bands = _phase_bands(run_dir) if any(s.get("phase") for s in steps) else []
+        ticks = [{"t": s["t"], "dur": s["dur"], "kind": s["kind"], "label": s["cmd"][:160], **({"phase": s["phase"]} if s.get("phase") else {})}
+                 for s in steps if s["t"] is not None]
         flags = [{"t": t.get(k), "kind": name} for k, name in (("first_write_s", "first edit"), ("first_test_pass_s", "first passing test"))]
-        blocks.append({"type": "tape", "title": "The run on a clock", "caption": "Each tick is one action, coloured by kind.",
-                       "lanes": [{"label": "actions", "end": t.get("agent_s"), "ticks": ticks, "flags": flags}]})
-        blocks.append({"type": "log", "title": f"Replay · {len(steps)} actions", "caption": "Open a line to read its output.", "steps": steps})
+        lanes = [{"label": "actions", "end": t.get("agent_s"), "ticks": ticks, "flags": flags}]
+        if bands:
+            lanes.insert(0, {"label": "phase", "bands": bands, "value": ""})
+        blocks.append({"type": "tape", "title": "The run on a clock", "lanes": lanes,
+                       "caption": "Each tick is one action, coloured by kind." + (" The phases above are the agent's own status lines." if bands else "")})
+        if a.get("by_phase"):
+            blocks.append({"type": "bars", "title": "Commands by phase", "format": "int", "measure": "commands",
+                           "items": [{"label": ph, "key": False, "value": row.get("commands"), "note": f"· {row.get('seconds', 0):.1f}s in commands"}
+                                     for ph, row in a["by_phase"].items()]})
+        blocks.append({"type": "log", "title": f"Replay · {len(steps)} actions", "steps": steps,
+                       "caption": "Open a line to read its output." + (" A hatched marker and a tag mean the harness's own bookkeeping." if tagged else "")})
+    if md.get("by_model_tag"):
+        rows = [{"tag": tag, **{k: row.get(k) for k in ("calls", "tokens_in", "tokens_out", "seconds", "errors")}} for tag, row in md["by_model_tag"].items()]
+        blocks.append({"type": "table", "title": "Model calls by tag", "search": False,
+                       "caption": f"{md.get('calls')} calls recorded by the model log" + (f", {md['errors']} of them errors." if md.get("errors") else "."),
+                       "columns": [{"key": "tag", "label": "Tag", "lead": True}, {"key": "calls", "label": "Calls", "type": "num", "format": "int"},
+                                   {"key": "tokens_in", "label": "Tokens in", "type": "num", "format": "tokens"},
+                                   {"key": "tokens_out", "label": "Tokens out", "type": "num", "format": "tokens"},
+                                   {"key": "seconds", "label": "Time", "type": "num", "format": "dur"}]
+                                  + ([{"key": "errors", "label": "Errors", "type": "num", "format": "int"}] if any(r.get("errors") for r in rows) else []),
+                       "rows": rows})
+    if rich:
+        measured = t.get("in_model_s") is not None
+        calls = f"{md['calls']} calls" + (f", {md.get('errors')} errors" if md.get("errors") else "") if md.get("calls") is not None else None
+        blocks.append({"type": "bars", "title": "Model time against command time", "format": "dur", "measure": "time",
+                       "items": [{"label": "In model calls", "key": False, "color": "model thinking", "value": t.get("in_model_s"), "sub": calls if measured else None,
+                                  "note": None if measured else "not measured"},
+                                 {"label": "In commands", "key": False, "color": "running commands", "value": t.get("in_commands_s")},
+                                 {"label": "Between commands", "key": False, "color": "between commands", "value": t.get("between_commands_s")}],
+                       "note": None if measured else "Time in model calls was not measured for this run (record it with --model-log). "
+                                                     "The time between commands is its upper bound."})
     res = [(name, r) for name, r in (m.get("resources") or {}).items() if isinstance(r, dict) and name != "agent_host_process" and r.get("samples")]
     host = _g(m, "resources", "agent_host_process") or {}
     extra = [{"k": "Thinking between commands", "v": t.get("between_commands_s"), "format": "dur"},
@@ -366,9 +575,18 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
             blocks.append({"type": "grid", "cols": 2, "blocks": [
                 mk(("time", "agent_s"), "dur", "Time per task", f"{subject} against {rival}; the last column is {subject} as a multiple of {rival}."),
                 mk(("actions", "total"), "int", "Actions per task", "How many commands, reads and writes each needed.")]})
+        blocks += _noise_blocks(mets, subject, [w for w in order[1:] if w in agents], per)
         sections.append({"id": "agents", "title": "Agents side by side", "nav": "Compare",
                          "lede": "The same tasks for every agent in this report" + (", with the reference solution and the do-nothing agent as the ceiling and the floor." if any(_is_baseline(by_who[w][0]) for w in order) else "."),
                          "blocks": blocks})
+
+    # ---- how sure: repeated runs of the same task
+    sure = _spread_blocks(by_who, [w for w in order if w in agents], per, dkey)
+    if sure:
+        sections.append({"id": "spread", "title": "How sure is it", "nav": "Repeats",
+                         "lede": "Where a task was run more than once: how often it passed, which checks held every time, and how far the runs "
+                                 "spread. One run is an anecdote; the spread says how much a difference has to be before it means anything.",
+                         "blocks": sure})
 
     # ---- where the time went
     lanes, think = [], []
@@ -450,11 +668,110 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
             "meta": meta, "figures": figures, "sections": sections, "details": details, "emblem": "tesseract",
             "colors": {"model thinking": 7, "running commands": 4, "explore": 1, "edit": 2, "edit (inside a mixed command)": 5, "run": 3, "test": 6, "install": 4,
                        "build": 7, "vcs": 8, "service": 5, "network": 8, "other": "muted", "first edit": 2, "first passing test": "good",
-                       "output": 2, "input": 3, "cache write": 7, "cache read": "muted",
+                       "output": 2, "input": 3, "cache write": 7, "cache read": "muted", UNTAGGED: "accent", "between commands": "muted",
                        **{w: ("muted" if "noop" in w else 3) for w in order if _is_baseline(by_who[w][0])},
                        **{w: slot for w, slot in zip([w for w in order if w in agents], (1, 2, 7, 5, 4, 8, 6, 3))}},
             "footer": "TheHypercube · built from the run folders by hypercube report --html",
             "generated": "generated " + datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
+
+
+def _spread_blocks(by_who: dict, agents: list[str], per: dict, dkey) -> list[dict]:
+    """Pass rate, per-check pass rate and the spread of minutes, model calls and commands, for every task an agent
+    ran more than once. Empty when nothing was repeated."""
+    rows, ranges, matrices = [], {"minutes": [], "model_calls": [], "commands": []}, []
+    agg = {(r["who"], r["task"]): r for w in agents for r in reportmod.aggregate(by_who[w])}
+    repeated = sorted({t for (w, t), r in agg.items() if r["runs"] > 1})
+    values = {"minutes": lambda m: (_g(m, "time", "agent_s") or 0) / 60, "model_calls": reportmod.model_calls, "commands": lambda m: _g(m, "actions", "total")}
+    for t in repeated:
+        cols = [w for w in agents if (w, t) in agg]
+        for w in cols:
+            r = agg[(w, t)]
+            if r["runs"] < 2:
+                continue
+            rows.append({"task": t, "who": w, "detail": dkey(w, t), "key": False, "runs": r["runs"], "pass": r["pass_rate"],
+                         "_tone": "good" if r["pass_rate"] == 1 else "warn" if r["pass_rate"] else "bad",
+                         "passed": f"{round(r['pass_rate'] * r['runs'])} of {r['runs']}", "score": r["score_mean"], "sd": r["score_sd"],
+                         "left": r["not_comparable"] or None})
+            for name, sp in r["spread"].items():
+                if sp:
+                    xs = [x for x in (values[name](m) for m in per[(w, t)]) if isinstance(x, (int, float)) and not isinstance(x, bool)]
+                    ranges[name].append({"label": t if len(repeated) > 1 else w, "sub": w if len(repeated) > 1 else f"{sp['n']} runs", "series": w,
+                                         "detail": dkey(w, t), **sp, "values": [round(x, 3) for x in xs]})
+        ids = list(dict.fromkeys(cid for w in cols for cid in agg[(w, t)]["checks"] or {}))
+        if ids:
+            mrows = []
+            for cid in ids:
+                cells = []
+                for w in cols:
+                    c = (agg[(w, t)]["checks"] or {}).get(cid)
+                    cells.append(None if not c or not c["n"] else {
+                        "value": c["rate"], "label": f"{c['passed']}/{c['n']}", "tone": "pass" if c["passed"] == c["n"] else "warn" if c["passed"] else "fail",
+                        "tip": f"passed in {c['passed']} of the {c['n']} run{'s' if c['n'] != 1 else ''} that graded it"})
+                mrows.append({"label": cid, "key": False, "cells": cells})
+            matrices.append({"type": "matrix", "title": f"Which traps held · {t}", "cols": [{"label": w} for w in cols], "rows": mrows,
+                             "caption": "Each grader check, and the runs it passed in, out of the runs that graded it."})
+    if not rows:
+        return []
+    cols = [{"key": "task", "label": "Task", "lead": True, "sub": "who"}, {"key": "runs", "label": "Runs", "type": "num", "format": "int"},
+            {"key": "pass", "label": "Pass rate", "type": "score", "format": "pct"}, {"key": "passed", "label": "Passed"},
+            {"key": "score", "label": "Mean score", "type": "num", "format": "score"},
+            {"key": "sd", "label": "Score sd", "type": "num", "format": "score", "hint": "Sample standard deviation of the score across the runs"}]
+    if any(r["left"] for r in rows):
+        cols.append({"key": "left", "label": "Not comparable", "type": "num", "format": "int", "hint": "Runs with budget-exempt commands"})
+    blocks = [{"type": "table", "title": "Pass rate over repeated runs", "search": False, "columns": cols, "rows": rows}] + matrices
+    titles = {"minutes": ("Minutes per run", None), "model_calls": ("Model calls per run", "int"), "commands": ("Commands per run", "int")}
+    charts = [{"type": "range", "title": titles[k][0], "format": titles[k][1], "items": v} for k, v in ranges.items() if v]
+    if charts:
+        charts[0]["caption"] = "The bar runs from the least to the most, a dot is one run, the tick is the median."
+        blocks.append({"type": "grid", "cols": len(charts), "blocks": charts})
+    if not ranges["model_calls"]:
+        blocks.append({"type": "text", "text": "Model calls were not recorded for these runs, so their spread is not shown."})
+    return blocks
+
+
+def _noise_blocks(mets: list[dict], subject: str, rivals: list[str], per: dict) -> list[dict]:
+    """The subject against each other agent, per task and per check, with every difference weighed against the
+    run-to-run spread. Only where a task was run more than once on either side: with one run each there is no spread."""
+    out = []
+    pct = lambda x: "–" if x is None else f"{x:.0%}"  # noqa: E731
+    runs = lambda n: f"{n} run{'s' if n != 1 else ''}"  # noqa: E731
+
+    def verdict(delta, flag):
+        if delta == 0:
+            return {"tone": "muted", "label": "no difference", "sort": 0}
+        if flag.startswith("within noise"):
+            return {"tone": "muted", "label": flag.replace("within noise", "noise"), "sort": 0}
+        if flag.startswith("beyond"):
+            return {"tone": "good" if (delta or 0) > 0 else "bad", "label": flag, "sort": 2 if (delta or 0) > 0 else -2}
+        return {"tone": "muted" if flag == "missing" else "warn", "label": "no runs on one side" if flag == "missing" else flag, "sort": 1}
+
+    for rival in rivals:
+        if not any(len(per.get((w, t), [])) > 1 for w in (subject, rival) for t in {m["task"] for m in mets}):
+            continue
+        data = reportmod.compare_mets(mets, rival, subject)
+        rows = []
+        for r in data["tasks"]:
+            if not (r["n_a"] and r["n_b"]) or max(r["n_a"], r["n_b"]) < 2:
+                continue
+            delta = lambda d: "–" if d is None else "same" if d == 0 else f"{d * 100:+.0f} pts"  # noqa: E731
+            rows.append({"what": r["task"], "kind": "task: did the run pass", "a": pct(r["pass_a"]), "an": runs(r["n_a"]), "b": pct(r["pass_b"]), "bn": runs(r["n_b"]),
+                         "delta": delta(r["pass_delta"]), "verdict": verdict(r["pass_delta"], r["pass_flag"])})
+            for c in r["checks"]:
+                rows.append({"what": c["check"], "kind": f"check in {r['task']}", "a": pct(c["pass_a"]), "an": runs(c["n_a"]), "b": pct(c["pass_b"]), "bn": runs(c["n_b"]),
+                             "delta": delta(c["delta"]), "verdict": verdict(c["delta"], c["flag"])})
+        if not rows:
+            continue
+        left = data["left_out_not_comparable"]
+        out.append({"type": "table", "title": f"Signal or noise · {subject} against {rival}", "search": False,
+                    "caption": "Pass rates over every run of each side. A difference no bigger than the run-to-run spread is noise, whatever its size.",
+                    "columns": [{"key": "what", "label": "Task or check", "lead": True, "sub": "kind"},
+                                {"key": "verdict", "label": "Reading", "type": "status", "hint": "Spread is the larger of the two sides' standard deviations over their runs"},
+                                {"key": "a", "label": rival, "sub": "an"}, {"key": "b", "label": subject, "sub": "bn"},
+                                {"key": "delta", "label": "Difference", "hint": f"{subject} minus {rival}, in percentage points"}],
+                    "rows": rows,
+                    "note": (f"{len(left)} run{'s' if len(left) != 1 else ''} left out as not comparable (budget-exempt commands). " if left else "")
+                            + "Spread is the larger of the two sides' sample standard deviations."})
+    return out
 
 
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}")

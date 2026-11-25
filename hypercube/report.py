@@ -203,7 +203,11 @@ def _noise(pa, pb, na: int, nb: int, values_a: list, values_b: list) -> tuple[fl
 
 def compare_data(runs_dir: Path, a: str, b: str, include_not_comparable: bool = False) -> dict:
     """Per task and per check, A against B, with run counts and a noise flag on every difference."""
-    mets = all_metrics(runs_dir, include_baselines=True)
+    return compare_mets(all_metrics(runs_dir, include_baselines=True), a, b, include_not_comparable)
+
+
+def compare_mets(mets: list[dict], a: str, b: str, include_not_comparable: bool = False) -> dict:
+    """compare_data for metrics already loaded (the HTML report has them in hand)."""
     skipped = [m["run_id"] for m in mets if who(m) in (a, b) and not m["outcome"].get("comparable", True)]
     if not include_not_comparable:
         mets = [m for m in mets if m["outcome"].get("comparable", True)]
