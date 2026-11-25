@@ -93,6 +93,8 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `GET /api/runs/{id}/console` | what the run's console is: `{available, mode: "recorded"\|"reenacted", cols, rows, live, duration, lead, markers, capped, bytes, url}`, or `{available: false, reason}`. `recorded` is the agent's own terminal from a console-mode run. `reenacted` is a screen rebuilt from the command log of a run that had no terminal; it is built once, the first time it is asked for, and is always labelled as a reconstruction. `lead` is the seconds between the tape's zero and the recording's |
 | `GET /api/runs/{id}/console.cast` | the recording, asciicast v3, with secrets masked |
 | `GET /api/runs/{id}/console/stream` | SSE for a console run in progress: a header `{cols, rows, time, init}` with the screen so far, then `[time, "o", data]` as it is written, then `event: done` |
+| `GET /api/runs/{id}/field?against=local\|commercial\|all` | this attempt against the other graded attempts in its room; default is its own class. See "Local or commercial, and the field" |
+| `GET /api/classes` · `PUT /api/classes/{subject key}` | every subject with its class and why; `{"class": "local"\|"commercial"\|null}` corrects one by hand (`null` returns it to what the runs say) |
 | `GET /api/runs/{id}/output?withhold=0\|1` | what the run left: `{files: [{path, state: "added"\|"changed", size, kind, kept, named, plus, minus}], counts: {added, changed, deleted}, deleted: [path], ports, shots: [Shot], shots_note, private}`. Files the room names in `report.outputs` come first (`named`). `kind` is how the file can be looked at: `page`, `image`, `table`, `markdown`, `json`, `text` or `binary`. `kept` says whether the file itself was kept (large files and dependency folders are not). A private room, when withheld, gives counts only |
 | `GET /api/runs/{id}/output/files/{path}?diff=0\|1` | one file the subject added or changed, or its diff. Text is masked like everything else. Served boxed in: `Content-Security-Policy: sandbox allow-scripts` with nothing loadable from outside the run's own files, so a page a subject wrote can be opened and used without being able to reach the control room |
 | `GET /api/labels` | `[{label, agent, runs, tasks, passes, pass_rate, mean_score, tokens, cost_usd, last}]` |
@@ -337,6 +339,44 @@ and is made from the parts. `POST /api/campaigns/validate` also returns `read`: 
 The Archive shows one card per subject: a square per room in room order, ten to a row, so a room is in the same
 place on every card. The rail under it is the subject's series; a bar selects the series shown. Picking two cards
 compares their series room by room; picking one card compares its series with the one before.
+
+## Local or commercial, and the field
+
+Every run summary carries `provider: {class: "local" | "commercial" | null, why, guessed, set}`: where its model
+ran. `local` is a machine of yours (llama.cpp, Ollama, LM Studio, a box on the LAN or the tailnet); `commercial`
+is somebody's paid API (Anthropic, OpenAI, OpenRouter, DeepSeek). It is read from the run
+(`hypercube/control/classify.py`), most certain evidence first:
+
+1. a hand correction for the subject, in `classes.json` beside `control.json` (`{"<harness/model/setup>": class}`,
+   `HC_CONTROL_CLASSES` moves it), set by pressing the class tag on a run page
+2. the address the model was reached at: the adapter's endpoint, the model recorder's upstream (`--model-log`), or
+   a URL in the agent command. Loopback, private, tailnet and dotless hosts are local; any other host is commercial
+3. a provider named in the command (`--provider ollama`, `--model deepseek/...`)
+4. the model's name: one sold only as a service (claude, gpt, gemini) is commercial; a weights file or a
+   quantisation tag (`.gguf`, `q4_k_m`) is local
+5. an open-weights family name, or a harness named for local models, with nothing else to go on: local, marked
+   `guessed`, shown as `LOCAL ?`
+
+Nothing found gives no class, and the run stands in neither field. To make a class certain for new runs, name
+the endpoint or the provider in the agent command, or run with `--model-log <upstream>`.
+
+**The field** (`GET /api/runs/{id}/field`, drawn by `static/js/components/field.js` under a run's verdict) sets
+one graded attempt against the other graded attempts of its class in the same room. Baselines, stopped and lost
+runs, and trial series (smoke tests) are never in a field. The answer:
+
+| field | meaning |
+|---|---|
+| `provider`, `who`, `against`, `counts` | this run's class and subject, which field is shown, and how many graded attempts the room has per class |
+| `standing` | `{rank, of, tied, cleared, subjects}`. Order: cleared before sealed, then score, then time |
+| `runs` | the field in that order: `{run_id, subject, class, passed, score, agent_s, commands, tokens, cost_usd, me, kin, traps}`; `kin` marks other attempts by the same subject |
+| `measures` | one per measure: `{key, title, unit, better, value, n, beat, lost, tied, rank, min, max, median, q1, q3, best, basis, points}` |
+| `missing` | measures left out because this attempt, or all but one of the field, did not record them |
+| `traps` | per trap: this attempt's state, and how many of the field it fired on and how many disarmed it |
+
+The measures are score, time in the room, commands, misfires (the share of commands that failed), tokens and
+cost. Effort is compared between like outcomes: when this attempt cleared the room, `basis` is `"cleared"` and it
+is measured only against the others that cleared it, because failing fast is not being fast. Quartiles are given
+from four attempts up. Nothing is estimated: a figure a run did not record is absent.
 
 ## Claude access
 

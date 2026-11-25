@@ -232,20 +232,21 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
 
     @app.get("/api/classes")
     async def classes():
-        """Every label with the class its runs were given, and why."""
+        """Every subject with the class its runs were given, and why."""
         seen = {}
         for s in await bg(store.runs, baselines=False):
-            seen.setdefault(s["label"] or s["subject"], {**s["provider"], "label": s["label"] or s["subject"], "runs": 0})["runs"] += 1
-        return sorted(seen.values(), key=lambda x: x["label"])
+            seen.setdefault(s["who"]["key"], {**s["provider"], "key": s["who"]["key"], "name": s["who"]["name"], "runs": 0})["runs"] += 1
+        return sorted(seen.values(), key=lambda x: x["key"])
 
-    @app.put("/api/classes/{label}")
-    async def set_class(label: str, body: dict = Body(...)):
-        """Correct a label's class by hand: {"class": "local" | "commercial" | null}. null returns it to what the run says."""
+    @app.put("/api/classes/{key:path}")
+    async def set_class(key: str, body: dict = Body(...)):
+        """Correct a subject's class by hand: {"class": "local" | "commercial" | null}; null returns it to what the
+        runs themselves say. The key is the subject's (harness/model/setup)."""
         try:
-            await bg(store.classes.put, label, body.get("class"))
+            await bg(store.classes.put, key, body.get("class"))
         except ValueError as e:
             raise HTTPException(422, str(e))
-        return {"label": label, "class": body.get("class")}
+        return {"key": key, "class": body.get("class")}
 
     @app.get("/api/runs/{run_id}/steps")
     async def steps(run_id: str, withhold: bool = False):

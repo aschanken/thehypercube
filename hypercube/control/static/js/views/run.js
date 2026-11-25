@@ -134,7 +134,7 @@ export function RunView({ id, query }) {
     </header>
     ${store.link === 'lost' && html`<div class="banner banner--warn" role="alert"><${Lamp} state="fail" pulse /> <b>Stream lost.</b> Reconnecting (try ${store.lostTries}). The clock and gauges are holding their last values; ${replay ? 'the replay resumes where it stopped.' : 'the run itself carries on in the sandbox.'}</div>`}
     <${Verdict} store=${store} />
-    ${!replay && store.result && !store.voided && !run.baseline && html`<${Field} key=${run.run_id} runId=${run.run_id} label=${run.label || run.subject} />`}
+    ${!replay && store.result && !store.voided && !run.baseline && html`<${Field} key=${run.run_id} runId=${run.run_id} />`}
     <section class="instruments" aria-label="Instruments">
       <div class="panel panel--clock"><${Clock} store=${store} /></div>
       <div class="panel panel--counters"><${Counters} store=${store} /></div>

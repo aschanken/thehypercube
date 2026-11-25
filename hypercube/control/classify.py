@@ -3,7 +3,7 @@ tailnet) or `commercial` (somebody's paid API: Anthropic, OpenAI, OpenRouter, De
 
 The class is read from the run, most certain evidence first:
 
-  1. a hand correction for the run's label (classes.json beside control.json, `Classes.put`)
+  1. a hand correction for the run's subject (classes.json beside control.json, `Classes.put`)
   2. the address the model was reached at: the adapter's endpoint, the model recorder's upstream, or a URL in the
      agent command. A loopback, private, tailnet or dotless host is local; any other host is commercial.
   3. a provider named in the agent command (`--provider openrouter`, `ollama run ...`)
@@ -109,7 +109,8 @@ def classify(agent: dict | None, label: str | None = None, model: str | None = N
     if m := re.search(r"(?:^|[\s/])(" + "|".join(map(re.escape, COMMERCIAL_PROVIDERS)) + r")/", named, re.I):
         return out("commercial", f"the model is addressed through {m.group(1)}")
     if m := WEIGHTS.search(hay):
-        return out("local", f"the model name carries a weights tag ({m.group(0).strip('-_/ .')})")
+        word = next((w for w in re.split(r"[\s/]+", hay) if m.group(0).strip("-_/ .").lower() in w.lower()), m.group(0))
+        return out("local", f"{word.strip('.')} is a weights file's name")
     if m := SERVICE_MODEL.search(hay):
         return out("commercial", f"{m.group(1)} is only sold as a service")
     if m := OPEN_FAMILY.search(hay):
@@ -126,7 +127,8 @@ def classify(agent: dict | None, label: str | None = None, model: str | None = N
 
 
 class Classes:
-    """Hand corrections, by label: {"<label>": "local" | "commercial"} in classes.json beside control.json."""
+    """Hand corrections, by subject key (harness/model/setup, as subjects.py spells it):
+    {"<key>": "local" | "commercial"} in classes.json beside control.json."""
 
     def __init__(self, path: Path | None = None):
         self.path = Path(path or os.environ.get("HC_CONTROL_CLASSES") or config_path().with_name("classes.json"))
@@ -144,21 +146,22 @@ class Classes:
             return {}
         return {str(k): v for k, v in raw.items() if v in CLASSES} if isinstance(raw, dict) else {}
 
-    def put(self, label: str, cls: str | None) -> dict:
+    def put(self, key: str, cls: str | None) -> dict:
         if cls is not None and cls not in CLASSES:
             raise ValueError(f"a class is one of {', '.join(CLASSES)}")
         cur = self.all()
-        cur.pop(label, None)
+        cur.pop(key, None)
         if cls:
-            cur[label] = cls
+            cur[key] = cls
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(cur, indent=1, sort_keys=True))
         tmp.replace(self.path)
         return cur
 
-    def of(self, label: str | None, agent: dict | None, model: str | None = None, upstream: str | None = None) -> dict:
-        fixed = self.all().get(label or "")
+    def of(self, key: str | None, label: str | None, agent: dict | None, model: str | None = None,
+           upstream: str | None = None) -> dict:
+        fixed = self.all().get(key or "")
         found = classify(agent, label, model, upstream)
         if fixed:
             return {"class": fixed, "why": "set by hand", "guessed": False, "set": True, "found": found["class"]}

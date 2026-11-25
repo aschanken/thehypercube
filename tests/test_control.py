@@ -823,3 +823,85 @@ def test_a_report_shows_each_attempts_console_and_an_export_carries_it(tmp_path)
     a["console"]["bytes"] = 10**7                                                      # too long to carry
     left = reports.export_images({"attempts": [a]})["attempts"][0]["console"]
     assert left.get("left_out") is True and "cast" not in left
+
+
+# ---------------- local or commercial, and the field ----------------
+def test_a_run_is_filed_local_or_commercial_from_its_own_record():
+    from hypercube.control.classify import classify, host_class
+    pi = "cd {workdir} && pi -p --mode json --model %s -e /home/x/.pi"
+    cmd = lambda c: {"adapter": "command", "command": c}  # noqa: E731
+    assert host_class("http://localhost:8091/v1") == host_class("http://100.101.2.3:8080") == host_class("http://d3sktop:1234") == "local"
+    assert host_class("https://d3sktop.example.ts.net/v1") == "local" and host_class("https://api.deepseek.com/v1") == "commercial"
+    # the address beats everything: an open-weights model on a hosted endpoint is commercial
+    assert classify({"adapter": "openai-tools", "endpoint": "https://openrouter.ai/api/v1", "model": "google/gemma-4"})["class"] == "commercial"
+    assert classify({"adapter": "openai-tools", "endpoint": "http://127.0.0.1:8091/v1", "model": "claude-like"})["class"] == "local"
+    assert classify(cmd("agent {prompt_file}"), upstream="http://192.168.1.20:8080")["class"] == "local"
+    assert classify(cmd(pi % "claude-bridge/claude-haiku-5-5"), "pi-haiku-3") == {"class": "commercial", "why": "claude is only sold as a service", "guessed": False}
+    assert classify(cmd(pi % "deepseek/deepseek-flash"), "pi-deepseek-flash-1")["class"] == "commercial"
+    assert classify(cmd("cd {workdir} && pi -p --provider ollama --model whatever"))["class"] == "local"
+    assert classify(cmd("OPENAI_BASE_URL=http://localhost:11434/v1 codex exec {prompt_file}"))["class"] == "local"
+    got = classify(cmd("ROOT=/x /home/x/run-locallad.sh {prompt_file} {workdir}"), "locallad-r2-ud-q4ks")
+    assert got["class"] == "local" and not got["guessed"]            # a quantisation tag is a weights file
+    got = classify(cmd("ROOT=/x /home/x/run-locallad.sh {prompt_file} {workdir}"), "locallad-hauhau-code")
+    assert got["class"] == "local" and got["guessed"]                # only the harness's name to go on: say so
+    assert classify(cmd(pi % "qwen3-coder"), "pi-qwen")["guessed"] is True
+    assert classify(cmd("agentx {prompt_file}"), "mystery")["class"] is None
+    assert classify({"adapter": "reference"})["class"] is None
+
+
+def test_the_field_ranks_an_attempt_among_its_own_class_and_a_correction_moves_it(tmp_path, monkeypatch):
+    from hypercube.control.field import field
+    monkeypatch.setenv("HC_CONTROL_CLASSES", str(tmp_path / "classes.json"))
+    monkeypatch.setenv("HC_CONTROL_SUBJECTS", str(tmp_path / "subjects.json"))
+    runs = tmp_path / "runs"
+
+    def run(run_id, label, command, passed, score, agent_s, tokens, fail_rate=0.0):
+        d = make_run(runs, run_id, label=label, passed=passed)
+        man = json.loads((d / "manifest.json").read_text())
+        man["agent"] = {"adapter": "command", "command": command}
+        man["result"] = {"passed": passed, "score": score}
+        (d / "manifest.json").write_text(json.dumps(man))
+        (d / "metrics.json").write_text(json.dumps({"outcome": {"failure_class": "pass" if passed else "partial"},
+            "time": {"agent_s": agent_s, "budget_s": 600}, "actions": {"exec": 5, "total": 6, "fail_rate": fail_rate},
+            "model": {"total_tokens": tokens, "cost_usd": 0}}))
+
+    haiku, llama = "pi -p --model claude-haiku-5-5", "pi -p --provider ollama --model gemma-4"
+    run("c1", "pi-haiku", haiku, True, 1.0, 20, 9000)
+    run("c2", "pi-haiku", haiku, True, 1.0, 40, 5000)
+    run("l1", "pi-gemma", llama, True, 1.0, 90, 30000)
+    run("l2", "pi-gemma", llama, True, 1.0, 60, 50000, fail_rate=0.5)
+    run("l3", "pi-gemma", llama, False, 0.2, 10, 1000)             # failed fast: must not count as the fastest
+    run("l4", "smoke-gemma", llama, False, 0.2, 5, 10)              # a trial: not part of the field
+    make_run(runs, "ref", label=None, adapter="reference")
+    store = Store(runs)
+    f = field(store, "l1")
+    assert f["provider"]["class"] == "local" and f["against"] == "local"
+    assert f["counts"] == {"local": 3, "commercial": 2, "unclassed": 0, "all": 5, "trials_left_out": 1}
+    assert [r["run_id"] for r in f["runs"]] == ["l2", "l1", "l3"] and f["standing"]["rank"] == 2 and f["standing"]["cleared"] == 2
+    by = {m["key"]: m for m in f["measures"]}
+    assert by["score"]["beat"] == 1 and by["score"]["tied"] == 1 and by["score"]["basis"] == "all"
+    assert by["time"]["basis"] == "cleared" and by["time"]["n"] == 2 and by["time"]["lost"] == 1   # l3's 10 s is not in the pool
+    assert by["tokens"]["beat"] == 1 and by["misfires"]["beat"] == 1
+    assert "Cost" in f["missing"]                                                                   # nobody recorded a cost: left out by name
+    assert f["traps"][0]["fired"] == 3 and f["traps"][0]["disarmed"] == 2 and f["traps"][0]["state"] == "disarmed"
+    assert all(r["kin"] for r in f["runs"]) and f["runs"][1]["me"]
+    # standing among the other class, as a visitor
+    v = field(store, "l1", "commercial")
+    assert v["against"] == "commercial" and {r["run_id"] for r in v["runs"]} == {"c1", "c2", "l1"} and v["standing"]["rank"] == 3
+    assert field(store, "l1", "all")["standing"]["of"] == 5
+    # a baseline has no field; a trial still sees the field it would have stood in
+    assert field(store, "ref")["graded"] is False and field(store, "ref")["runs"] == []
+    assert field(store, "l4")["standing"]["of"] == 4
+    # a hand correction moves every run of that subject, and shows at once
+    app = create_app(runs, auth=Auth(tmp_path / "control.json", open=True), presets_path=tmp_path / "p.json")
+    c = TestClient(app)
+    key = c.get("/api/runs/c1").json()["summary"]["who"]["key"]
+    assert c.get("/api/runs/c1/field").json()["counts"]["commercial"] == 2
+    assert c.put(f"/api/classes/{key}", json={"class": "nonsense"}).status_code == 422
+    assert c.put(f"/api/classes/{key}", json={"class": "local"}).status_code == 200
+    got = c.get("/api/runs/c1/field").json()
+    assert got["provider"] == {"class": "local", "why": "set by hand", "guessed": False, "set": True, "found": "commercial"}
+    assert got["counts"]["local"] == 5 and got["standing"]["of"] == 5
+    assert {x["key"]: x["class"] for x in c.get("/api/classes").json()}[key] == "local"
+    assert c.put(f"/api/classes/{key}", json={"class": None}).status_code == 200
+    assert c.get("/api/runs/c1/field").json()["provider"]["class"] == "commercial"

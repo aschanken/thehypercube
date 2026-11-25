@@ -13,7 +13,7 @@ MEASURES = (
     ("score", "Score", "score", "high", "outscored", lambda s: s.get("score")),
     ("time", "Time in the room", "s", "low", "faster than", lambda s: s.get("agent_s")),
     ("commands", "Commands", "count", "low", "fewer commands than", lambda s: s.get("commands")),
-    ("misfires", "Commands that failed", "share", "low", "fewer misfires than", lambda s: s.get("fail_rate")),
+    ("misfires", "Misfires", "share", "low", "fewer misfires than", lambda s: s.get("fail_rate")),
     ("tokens", "Tokens", "tokens", "low", "leaner than", lambda s: s.get("tokens") or None),
     ("cost", "Cost", "usd", "low", "cheaper than", lambda s: s.get("cost_usd") or None),
 )
@@ -22,6 +22,14 @@ RESOURCE = {"time", "commands", "misfires", "tokens", "cost"}   # only fair betw
 
 def graded(s: dict) -> bool:
     return not (s["live"] or s["lost"] or s["stopped"] or s["baseline"]) and s.get("score") is not None
+
+
+def name(s: dict) -> str:
+    return (s.get("who") or {}).get("name") or s["subject"]
+
+
+def key(s: dict) -> str:
+    return (s.get("who") or {}).get("key") or s["subject"]
 
 
 def order(s: dict) -> tuple:
@@ -53,20 +61,24 @@ def measure(key, title, unit, better, verb, get, me: dict, rows: list[dict]) -> 
             "n": len(pool), "beat": beat, "lost": lost, "tied": len(others) - beat - lost, "rank": lost + 1,
             "min": min(vals), "max": max(vals), "median": quantile(vals, .5),
             "q1": quantile(vals, .25) if len(vals) >= 4 else None, "q3": quantile(vals, .75) if len(vals) >= 4 else None,
-            "best": {"run_id": best["run_id"], "subject": best["subject"], "value": get(best)},
+            "best": {"run_id": best["run_id"], "subject": name(best), "value": get(best)},
             "points": [{"run_id": r["run_id"], "value": get(r)} for r in pool]}
 
 
 def field(store, run_id: str, against: str | None = None) -> dict:
     me = store.summary(run_id)
     cls = (me.get("provider") or {}).get("class")
-    room = [s for s in store.runs(task=me["task"]) if graded(s)]
+    every = [s for s in store.runs(task=me["task"]) if graded(s)]
+    # smoke tests and trial runs are not part of anybody's record; this attempt always is, whatever it was
+    room = [s for s in every if not (s.get("who") or {}).get("trial") or s["run_id"] == run_id]
     counts = {c: sum(1 for s in room if (s.get("provider") or {}).get("class") == c) for c in CLASSES}
     counts["unclassed"] = sum(1 for s in room if not (s.get("provider") or {}).get("class"))
     counts["all"] = len(room)
+    counts["trials_left_out"] = len(every) - len(room)
     against = against if against in (*CLASSES, "all") else (cls or "all")
     t = store._task_or_none(me["task"])
     out = {"run_id": run_id, "task": me["task"], "room": me["room"], "title": me["title"], "provider": me.get("provider"),
+           "who": {"key": key(me), "name": name(me)},
            "against": against, "counts": counts, "graded": graded(me), "budget_s": me.get("budget_s"),
            "pass_threshold": t.grading["pass_threshold"] if t else None, "runs": [], "measures": [], "missing": [],
            "traps": [], "standing": None}
@@ -79,11 +91,11 @@ def field(store, run_id: str, against: str | None = None) -> dict:
     rank = next(i for i, s in enumerate(rows) if s["run_id"] == run_id) + 1
     same = sum(1 for s in rows if order(s)[:3] == order(me)[:3])
     out["standing"] = {"rank": rank, "of": len(rows), "tied": same - 1, "cleared": sum(1 for s in rows if s["passed"]),
-                       "subjects": len({s["subject"] for s in rows})}
-    out["runs"] = [{"run_id": s["run_id"], "subject": s["subject"], "class": (s.get("provider") or {}).get("class"),
+                       "subjects": len({key(s) for s in rows})}
+    out["runs"] = [{"run_id": s["run_id"], "subject": name(s), "label": s["label"], "class": (s.get("provider") or {}).get("class"),
                     "passed": bool(s["passed"]), "score": s["score"], "agent_s": s["agent_s"], "commands": s["commands"],
                     "tokens": s["tokens"], "cost_usd": s["cost_usd"], "failure_class": s["failure_class"],
-                    "started": s["started"], "me": s["run_id"] == run_id, "kin": s["subject"] == me["subject"],
+                    "started": s["started"], "me": s["run_id"] == run_id, "kin": key(s) == key(me),
                     "traps": s["traps"]} for s in rows]
     for spec in MEASURES:
         m = measure(*spec, me, rows)

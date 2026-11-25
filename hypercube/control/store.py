@@ -164,7 +164,8 @@ class Store:
         s["room"] = self.room(s["task"])
         s["who"] = self.names.of(label, agent)
         # local or commercial, read off the same parts: the model's name, and wherever the model was reached
-        s["provider"] = self.classes.of(label, agent, s["who"].get("model"), (man.get("diagnostics") or {}).get("model_log"))
+        s["provider"] = self.classes.of(s["who"]["key"], label, agent, None if s["who"]["guessed"] else s["who"].get("model"),
+                                           (man.get("diagnostics") or {}).get("model_log"))
         if s["category"] is None and s["task"]:
             t = self._task_or_none(s["task"])
             if t:
