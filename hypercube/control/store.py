@@ -23,7 +23,7 @@ from ..trace import read_events
 BASELINES = ("reference", "noop")
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$")
 IMAGE_TYPES = {".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
-SOURCE_FILES = ("manifest.json", "live.json", "metrics.json", "grades.json")
+SOURCE_FILES = ("manifest.json", "live.json", "metrics.json", "grades.json", "shots")  # shots: pictures can be added later
 
 
 class NotFound(KeyError):
@@ -134,7 +134,7 @@ class Store:
                        "failed": sum(1 for c in checks if not c.get("passed") and not c.get("skipped")),
                        "skipped": sum(1 for c in checks if c.get("skipped"))},
             "traps": {c["id"]: "shrouded" if c.get("skipped") else "disarmed" if c.get("passed") else "sprung" for c in checks},
-            "shots": (d / "shots").is_dir(),
+            "shots": len(self.shots(d.name)),
         }
         s["room"] = self.room(s["task"])
         if s["category"] is None and s["task"]:
@@ -181,7 +181,8 @@ class Store:
         s = self.summary(run_id)
         met = metricsmod.load(d) if (d / "manifest.json").exists() else None
         return mask({"summary": s, "manifest": _read(d / "manifest.json"), "metrics": met,
-                     "grades": _read(d / "grades.json"), "shots": self.shots(run_id)})
+                     "grades": _read(d / "grades.json"), "shots": self.shots(run_id),
+                     "shots_note": self.shots_note(run_id)})
 
     def actor(self, run_id: str) -> str:
         s = self.summary(run_id)
@@ -223,9 +224,31 @@ class Store:
         meta += [{"file": p.name, "title": p.stem.replace("-", " ").replace("_", " ")} for p in sorted(d.iterdir())
                  if p.suffix.lower() in IMAGE_TYPES and p.name not in listed]
         return [{"file": x["file"], "title": x.get("title"), "caption": x.get("caption"), "width": x.get("width"),
-                 "height": x.get("height"), "url": f"/api/runs/{run_id}/shots/{x['file']}"}
+                 "height": x.get("height"), "url": f"/api/runs/{run_id}/shots/{x['file']}",
+                 **({"rebuilt": x["rebuilt"]} if x.get("rebuilt") else {})}
                 for x in meta if isinstance(x, dict) and (d / str(x.get("file"))).is_file()
                 and Path(str(x.get("file"))).suffix.lower() in IMAGE_TYPES]
+
+    def shots_note(self, run_id: str) -> str | None:
+        """Why a run of a room with pictures has none, in a sentence, when that is on record."""
+        d = self.run_dir(run_id)
+        if self.shots(run_id):
+            return None
+        note = _read(d / "shots" / "rebuild.json") or {}
+        text = note.get("detail")
+        if not text:
+            failed = [x for x in (_read(d / "manifest.json") or {}).get("shots") or [] if not x.get("ok")]
+            text = failed[0].get("detail") if failed else None
+        if not text:
+            return None
+        text = str(text).strip().splitlines()[0]
+        if "ERR_CONNECTION_REFUSED" in text:
+            return "nothing was listening where the app should be"
+        if "Timeout" in text and ("click" in text or "fill" in text):
+            return "the page was missing a control that the photograph's steps press"
+        if "Timeout" in text:
+            return "the page never showed what the photograph waits for"
+        return mask(text)[:240]
 
     def shot_path(self, run_id: str, name: str) -> Path:
         p = self.run_dir(run_id) / "shots" / Path(name).name
@@ -331,8 +354,13 @@ class Store:
         if not t:
             raise NotFound(task_id)
         runs = self.runs()
-        return {**self._task_summary(t, runs), "prompt": t.prompt,
-                "runs": [r for r in runs if r["task"] == t.id]}
+        mine = [r for r in runs if r["task"] == t.id]
+        out = {**self._task_summary(t, runs), "prompt": t.prompt, "runs": mine}
+        if t.grading.get("shots"):  # what each attempt built, and where there is no picture, why
+            out["shots"] = {r["run_id"]: self.shots(r["run_id"]) for r in mine if r["shots"]}
+            out["shots_notes"] = {r["run_id"]: n for r in mine if not r["shots"] and not r["live"]
+                                  for n in [self.shots_note(r["run_id"])] if n}
+        return out
 
     def task_ids(self) -> list[str]:
         return [t.id for t in self._load_tasks() if t.status == "ready"]

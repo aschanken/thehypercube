@@ -394,7 +394,7 @@ function tapeSVG(tape, { span, laneH = 3, probes = true, minW = 3.2 } = {}) {
       <h3 class="wr-label">The tape <span>${a.steps ?? a.commands} actions in ${mins(a.agent_s)}${a.private ? ' · private room: kinds, timing and exit codes only' : ''}${o.runHref ? ` · <a target="_top" href="${esc(o.runHref(a.run_id))}">replay this attempt</a>` : ''}</span></h3>
       ${tapeBlock(a, span, moments)}
       ${rivals.length ? `<div class="wr-parallels"><p class="wr-label">The same room in other realities</p>${rivals.map((p) => `<div class="wr-par"><span class="wr-par-who"><i class="wr-lamp is-${p.passed ? 'pass' : 'fail'}"></i>${esc(p.who)}</span><span class="wr-par-tape">${p.tape ? tapeSVG(p.tape, { span, laneH: 2, probes: false }) : `<i class="wr-par-bar" style="width:${Math.min(100, (p.agent_s / span) * 100)}%"></i>`}</span><span class="wr-par-num">${f2(p.score)} · ${clock(p.agent_s)}</span></div>`).join('')}</div>` : ''}
-      ${a.shots && a.shots.length ? `<div class="wr-shots">${a.shots.map((sh) => `<figure><img src="${esc(o.resolve(sh.url))}" alt="${esc(sh.name || sh.file)}" loading="lazy"><figcaption>${esc(sh.name || sh.file)}</figcaption></figure>`).join('')}</div>` : ''}
+      ${a.shots && a.shots.length ? `<h3 class="wr-label">What it built <span>photographed as the traps fired; never scored${a.shots.some((sh) => sh.rebuilt) ? ' · taken afterwards, of the room rebuilt from the exact files this attempt left' : ''}</span></h3><div class="wr-shots">${a.shots.map((sh) => `<figure><img src="${esc(o.resolve(sh.url))}" alt="${esc(sh.title || sh.name || sh.file)}" loading="lazy"><figcaption><b>${esc(sh.title || sh.name || sh.file)}</b>${sh.caption ? ` ${esc(sh.caption)}` : ''}</figcaption></figure>`).join('')}</div>` : ''}
     </section>`;
   }
 

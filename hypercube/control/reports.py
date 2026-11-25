@@ -51,6 +51,11 @@ class Reports:
         got = _read(self.path(key) / "report.json")
         if got is None:
             raise NotFound(key)
+        for a in got.get("attempts") or []:  # pictures can be taken after a report is filed (`hypercube shots`)
+            try:
+                a["shots"] = self.store.shots(a["run_id"]) or a.get("shots") or []
+            except (NotFound, KeyError):
+                pass
         return got
 
     def save(self, key: str, report: dict) -> None:

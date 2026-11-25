@@ -1,6 +1,6 @@
 // Room dossier: one task. Its brief, its traps, and every subject's attempt stacked as parallel timelines.
 // Room world (light).
-import { html, cx, useState, useMemo } from '../lib/h.js';
+import { html, cx, useState, useMemo, useEffect } from '../lib/h.js';
 import { api } from '../lib/api.js';
 import { liveRuns, rooms } from '../lib/store.js';
 import { md } from '../lib/md.js';
@@ -28,15 +28,53 @@ function Timelines({ runs, tapes, budget }) {
   </div>`;
 }
 
+// What each attempt built: every attempt's photographs, cleared or not, and for the ones with none, why.
+function Built({ t }) {
+  const [show, setShow] = useState('all'), [open, setOpen] = useState(null), [more, setMore] = useState(false);
+  const shots = t.shots || {}, notes = t.shots_notes || {};
+  const src = (u) => (api.resolve ? api.resolve(u) : u);
+  const all = t.runs.filter((r) => !r.live && (shots[r.run_id]?.length || notes[r.run_id]));
+  const seen = all.filter((r) => shots[r.run_id]?.length && (show === 'all' || (show === 'pass') === !!r.passed));
+  const blind = all.filter((r) => !shots[r.run_id]?.length && r.agent?.adapter !== 'noop');
+  const rows = more ? seen : seen.slice(0, 6);
+  const flat = rows.flatMap((r) => shots[r.run_id].map((x) => ({ ...x, run: r })));
+  const at = open == null ? -1 : flat.findIndex((x) => x.run.run_id === open.run && x.file === open.file), cur = flat[at];
+  useEffect(() => {
+    if (!cur) return undefined;
+    const key = (e) => { if (e.key === 'Escape') setOpen(null); const n = flat[at + (e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0)]; if (n && n !== cur) setOpen({ run: n.run.run_id, file: n.file }); };
+    addEventListener('keydown', key); return () => removeEventListener('keydown', key);
+  }, [at, flat.length]);
+  const n = all.filter((r) => shots[r.run_id]?.length).length;
+  return html`<section class="panel built" aria-label="What each attempt built">
+    <header class="panel-head"><h2 class="label">What they built</h2><span class="quiet">${n ? `${plural(n, 'attempt')} photographed at grading · never scored` : 'photographed at grading, never scored'}</span>
+      ${n > 1 && html`<${Seg} small label="Show" value=${show} options=${[{ value: 'all', label: 'every attempt' }, { value: 'pass', label: 'cleared' }, { value: 'fail', label: 'sealed' }]} onChange=${setShow} />`}</header>
+    ${!n && html`<p class="quiet">No attempt in this room has been photographed yet. Every new attempt is, as its traps fire.</p>`}
+    ${n > 0 && !seen.length && html`<p class="quiet">No ${show === 'pass' ? 'cleared' : 'sealed'} attempt has photographs.</p>`}
+    <ol class="exhibits">${rows.map((r) => html`<li key=${r.run_id} class=${cx('exhibit', r.passed ? 'is-pass' : 'is-fail')}>
+      <header class="exhibit-head"><${Outcome} run=${r} /><a href=${`#/run/${r.run_id}`}><b>${r.label}</b></a><span class="exhibit-meta">${ago(r.started)}${isBase(r) ? ' · baseline' : ''}${shots[r.run_id].some((x) => x.rebuilt) ? html` · <span title="This attempt ended without photographs. These were taken afterwards, of the room rebuilt from the exact files the attempt left.">photographed afterwards</span>` : ''}</span></header>
+      <div class="exhibit-frames">${shots[r.run_id].map((x) => html`<figure key=${x.file}>
+        <button type="button" class="exhibit-open" onClick=${() => setOpen({ run: r.run_id, file: x.file })} aria-label=${`Enlarge: ${x.title || x.file}, by ${r.label}`}><img loading="lazy" src=${src(x.url)} width=${x.width} height=${x.height} alt=${`${x.title || x.file}, by ${r.label}`} /></button>
+        <figcaption>${x.title || x.file}</figcaption></figure>`)}</div></li>`)}</ol>
+    ${seen.length > rows.length && html`<button type="button" class="link built-more" onClick=${() => setMore(true)}>Show the other ${plural(seen.length - rows.length, 'attempt')}</button>`}
+    ${blind.length > 0 && html`<details class="built-blind"><summary>${plural(blind.length, 'attempt')} without a photograph</summary><ul>${blind.map((r) => html`<li key=${r.run_id}><a href=${`#/run/${r.run_id}`}><b>${r.label}</b></a> <span class="dim">${ago(r.started)}</span><span>${notes[r.run_id]}</span></li>`)}</ul></details>`}
+    ${cur && html`<div class="lightbox" role="dialog" aria-modal="true" aria-label=${`${cur.title || cur.file}, by ${cur.run.label}`} onClick=${(e) => { if (e.target === e.currentTarget) setOpen(null); }}>
+      <figure><img src=${src(cur.url)} alt=${`${cur.title || cur.file}, by ${cur.run.label}`} />
+        <figcaption><span><b>${cur.run.label}</b> · ${cur.title || cur.file}${cur.caption ? html`<i>${cur.caption}</i>` : ''}</span>
+          <span class="lightbox-ctl"><span class="dim">${at + 1} / ${flat.length}</span>
+            <button type="button" class="link" disabled=${at <= 0} onClick=${() => setOpen({ run: flat[at - 1].run.run_id, file: flat[at - 1].file })}>Previous</button>
+            <button type="button" class="link" disabled=${at >= flat.length - 1} onClick=${() => setOpen({ run: flat[at + 1].run.run_id, file: flat[at + 1].file })}>Next</button>
+            <a class="link" href=${`#/run/${cur.run.run_id}`}>Open the attempt</a>
+            <button type="button" class="link" onClick=${() => setOpen(null)} ref=${(el) => el && el.focus()}>Close</button></span></figcaption></figure></div>`}
+  </section>`;
+}
+
 export function RoomView({ id }) {
   const st = useAsync(async () => {
     const t = await api.task(id), tapes = await api.tapes(t.runs.map((r) => r.run_id));
-    const shown = hasShots(t) ? t.runs.filter((r) => r.passed && !isBase(r) && !voided(r)).slice(0, 3) : [];
-    const shots = (await Promise.all(shown.map((r) => api.run(r.run_id).then((d) => (d.shots.length ? { ...d.shots[d.shots.length - 1], run: r } : null)).catch(() => null)))).filter(Boolean);
-    return { t, tapes, shots };
+    return { t, tapes };
   }, [id]);
   const [whole, setWhole] = useState(false);
-  return html`<div class="chamber roomview"><${Async} state=${st} what="Opening the dossier">${({ t, tapes, shots }) => {
+  return html`<div class="chamber roomview"><${Async} state=${st} what="Opening the dossier">${({ t, tapes }) => {
     const subj = t.runs.filter((r) => !isBase(r) && !r.live), live = liveRuns.value.find((r) => r.task === id);
     const ref = t.runs.find((r) => r.agent.adapter === 'reference'), noop = t.runs.find((r) => r.agent.adapter === 'noop');
     const best = subj.filter((r) => r.passed).sort((a, b) => a.agent_s - b.agent_s).slice(0, 3);
@@ -69,12 +107,10 @@ export function RoomView({ id }) {
       </section>
     </div>
     <section class="panel" aria-label="Attempts"><${Timelines} runs=${t.runs} tapes=${tapes} budget=${t.limits.timeout_minutes * 60} /></section>
-    <div class="dossier-grid dossier-grid--low">
+    <div class="dossier-low">
       <section class="panel" aria-label="Best times"><header class="panel-head"><h2 class="label">Best times</h2><span class="quiet">cleared attempts only</span></header>
         ${best.length ? html`<ol class="podium">${best.map((r, i) => html`<li><span class="podium-n">${i + 1}</span><a href=${`#/run/${r.run_id}`}><b>${r.label}</b></a><span class="podium-t">${clockStr(r.agent_s)}</span><span class="dim">${r.commands} commands · ${usd(r.cost_usd)}</span></li>`)}</ol>` : html`<p class="quiet">No subject has cleared this room yet.</p>`}
       </section>
-      <section class="panel" aria-label="What subjects built"><header class="panel-head"><h2 class="label">What they built</h2><span class="quiet">${hasShots(t) ? 'photographed at grading, never scored' : 'this room has nothing to photograph'}</span></header>
-        ${shots.length ? html`<div class="shots">${shots.map((x) => html`<figure><a href=${`#/run/${x.run.run_id}`}><img loading="lazy" src=${api.resolve ? api.resolve(x.url) : x.url} alt=${`${x.title}, by ${x.run.label}`} /></a><figcaption><b>${x.run.label}</b> ${x.title}</figcaption></figure>`)}</div>` : html`<p class="quiet">${hasShots(t) ? 'No cleared attempt to show yet.' : `Rooms with a page to look at (${rooms.value.filter(hasShots).map((r) => r.designation).join(' and ') || 'none yet'}) keep screenshots here.`}</p>`}
-      </section>
-    </div>`; }}<//></div>`;
+    </div>
+    ${hasShots(t) && html`<${Built} t=${t} />`}`; }}<//></div>`;
 }

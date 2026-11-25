@@ -127,6 +127,16 @@ def cmd_replay(a):
     print(report.replay(Path(a.run_dir), show_output=not a.no_output))
 
 
+def cmd_shots(a):
+    from . import reshoot
+    problem = None if a.dry_run else dk.available()
+    if problem:
+        sys.exit(f"docker: {problem}")
+    notes = reshoot.run(Path(a.runs or settings.runs_dir), a.run_ids or None, a.task, a.force, a.retry, a.dry_run)
+    if not a.dry_run:
+        print(f"{sum(1 for n in notes if n['ok'])} of {len(notes)} runs photographed")
+
+
 def cmd_doctor(a):
     problem = dk.available()
     print("docker:", "ok" if not problem else problem)
@@ -196,6 +206,14 @@ def main(argv=None):
             r.add_argument("--shuffle", action="store_true", help="run the tasks in a random order")
             r.add_argument("--campaign", help="an id tying these runs to one launch (set by the control room)")
         r.set_defaults(fn=fn)
+    sh = sub.add_parser("shots", help="take the screenshots of finished runs that have none, from the files they left")
+    sh.add_argument("run_ids", nargs="*", help="runs to photograph (default: every finished run without screenshots)")
+    sh.add_argument("--task", help="only runs of this room")
+    sh.add_argument("--runs")
+    sh.add_argument("--force", action="store_true", help="retake even where screenshots exist")
+    sh.add_argument("--retry", action="store_true", help="try again the runs that could not be photographed before")
+    sh.add_argument("--dry-run", action="store_true", help="say what would be tried, and what cannot be and why")
+    sh.set_defaults(fn=cmd_shots)
     rp = sub.add_parser("report", help="results table across runs")
     rp.add_argument("--runs")
     rp.add_argument("--format", choices=["text", "md", "json", "csv"], default="text")
