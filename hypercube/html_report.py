@@ -460,8 +460,8 @@ def eval_spec(mets: list[dict], subject: str | None = None, title: str | None = 
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}")
 # git's "unable to auto-detect email address (got 'user@host.(none)')": not a real address, but it names a
 # local account and machine, so it is masked like one.
-# The same thing is often quoted cut short, as 'user@host.' with nothing after the dot.
-LOCAL_ID = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.(\(none\)|(?=['\"`)\]\s]|$))")
+# The same thing is often quoted cut short: 'user@host.', 'user@host...' or 'user@host…'.
+LOCAL_ID = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*(\.\(none\)|(\.+|…)(?=['\"`)\]\s,;]|$))")
 SAFE_DOMAINS = ("anthropic.com", "hypercube.local", "example.com", "example.org", "example.net", "users.noreply.github.com")
 
 
@@ -483,6 +483,7 @@ def redact(spec: dict, extra: list[str] | None = None) -> tuple[dict, int]:
         text = EMAIL.sub(one, text)
         text, n = LOCAL_ID.subn("[email]", text)
         count += n
+        text = re.sub(r"\[email\](\.{2,}|…)", "[email]", text)   # an address that was quoted cut short
         for x in extra:
             n = text.count(x)
             if n:
