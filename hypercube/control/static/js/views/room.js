@@ -1,30 +1,58 @@
 // Room dossier: one task. Its brief, its traps, and every subject's attempt stacked as parallel timelines.
 // Room world (light).
-import { html, cx, useState, useMemo, useEffect } from '../lib/h.js';
+import { html, cx, useState, useMemo, useEffect, useRef } from '../lib/h.js';
 import { api } from '../lib/api.js';
 import { liveRuns, rooms } from '../lib/store.js';
 import { md } from '../lib/md.js';
 import { TrapDevice } from '../components/traps.js';
+import { ConsoleDeck } from '../components/console.js';
 import { Numeral, Icon, Btn, Async, useAsync, Tape, Outcome, Lamp, Seg, Empty, Stat } from '../components/ui.js';
 import { clockStr, score, usd, ago, mins, pct, isBase, voided, outcome, plural } from '../lib/fmt.js';
 
 const hasShots = (t) => (Array.isArray(t.ui_shots) ? t.ui_shots.length > 0 : !!t.ui_shots);
 
+// Every attempt on one time scale, beside a console. Running the pointer along an attempt's tape puts that
+// attempt's terminal on the monitor at that moment; the amber line on the tape is where the monitor is.
 function Timelines({ runs, tapes, budget }) {
   const [sort, setSort] = useState('score');
   const subj = runs.filter((r) => !isBase(r));
   const span = Math.max(60, ...subj.map((r) => r.agent_s)) * 1.03;
   const rows = subj.slice().sort(sort === 'score' ? (a, b) => (b.score ?? 2) - (a.score ?? 2) || a.agent_s - b.agent_s : sort === 'time' ? (a, b) => a.agent_s - b.agent_s : (a, b) => b.started.localeCompare(a.started));
+  const [sel, setSel] = useState(null), want = useRef({ id: null, t: null }), clock = useRef(null), cursor = useRef(null), settle = useRef(0);
+  useEffect(() => () => clearTimeout(settle.current), []);
   if (!subj.length) return html`<${Empty} title="No subject has entered this room">Only the baselines have run here. Send one in from the launch bay.<//>`;
+  const on = subj.find((r) => r.run_id === sel) || rows[0];
   const step = span > 1500 ? 600 : span > 600 ? 300 : 120;
+  // the pointer over a tape: seconds on the shared scale, held to the length of that attempt
+  const over = (r) => (e) => {
+    if (e.pointerType === 'touch') return;
+    const box = e.currentTarget.getBoundingClientRect();
+    const t = Math.min(Math.max(1, r.agent_s), Math.max(0, ((e.clientX - box.left) / box.width) * span));
+    want.current = { id: r.run_id, t };
+    if (r.run_id === on.run_id) { clock.current?.seek(t); return; }
+    clearTimeout(settle.current);                                  // crossing rows on the way somewhere else is not a choice
+    settle.current = setTimeout(() => setSel(want.current.id), 90);
+  };
+  const bind = (c) => { clock.current = c; if (c && want.current.id === on.run_id && want.current.t != null) c.seek(want.current.t); };
+  const place = (t) => { if (cursor.current) { cursor.current.style.left = `${Math.min(100, ((t ?? 0) / span) * 100)}%`; cursor.current.hidden = t == null; } };
   return html`<div class="timelines">
     <div class="timelines-head"><span class="label">Parallel timelines</span><span class="quiet">${plural(subj.length, 'attempt')} on one time scale</span>
       <${Seg} small label="Order" value=${sort} options=${[{ value: 'score', label: 'best first' }, { value: 'time', label: 'fastest' }, { value: 'recent', label: 'latest' }]} onChange=${setSort} /></div>
-    <ol class="timelines-list">${rows.map((r, i) => html`<li key=${r.run_id} class=${cx('tl', r.live && 'is-live')}>
-      <a class="tl-who" href=${`#/run/${r.run_id}`}><b>${r.label}</b><span class="dim">${ago(r.started)}</span></a>
-      <a class="tl-tape" href=${`#/run/${r.run_id}?replay=1`} title="Replay this attempt"><${Tape} tape=${tapes[r.run_id]} span=${span} lanes=${3} /></a>
-      <span class="tl-out"><${Outcome} run=${r} /></span><span class="tl-num">${clockStr(r.agent_s)}</span><span class="tl-num">${r.commands} cmd</span><span class="tl-num">${usd(r.cost_usd)}</span></li>`)}</ol>
-    <div class="timelines-axis" aria-hidden="true">${Array.from({ length: Math.floor(span / step) + 1 }, (_, i) => html`<span style=${`left:${((i * step) / span) * 100}%`}>${(i * step) / 60}</span>`)}<em>min</em></div>
+    <div class="timelines-body">
+      <div class="timelines-main">
+        <ol class="timelines-list">${rows.map((r) => html`<li key=${r.run_id} class=${cx('tl', r.live && 'is-live', r.run_id === on.run_id && 'is-on')}>
+          <a class="tl-who" href=${`#/run/${r.run_id}`}><b>${r.label}</b><span class="dim">${ago(r.started)}</span></a>
+          <a class="tl-tape" href=${`#/run/${r.run_id}?replay=1`} title="Replay this attempt" onPointerMove=${over(r)} onPointerEnter=${over(r)} onFocus=${() => setSel(r.run_id)}
+            onClick=${(e) => { if (r.run_id !== on.run_id && matchMedia("(hover: none)").matches) { e.preventDefault(); setSel(r.run_id); } }}>
+            <${Tape} tape=${tapes[r.run_id]} span=${span} lanes=${3} />${r.run_id === on.run_id && html`<i class="tl-cursor" ref=${cursor} hidden aria-hidden="true"></i>`}</a>
+          <span class="tl-out"><${Outcome} run=${r} /></span><span class="tl-num">${clockStr(r.agent_s)}</span><span class="tl-num">${r.commands} cmd</span><span class="tl-num">${usd(r.cost_usd)}</span></li>`)}</ol>
+        <div class="timelines-axis" aria-hidden="true">${Array.from({ length: Math.floor(span / step) + 1 }, (_, i) => html`<span style=${`left:${((i * step) / span) * 100}%`}>${(i * step) / 60}</span>`)}<em>min</em></div>
+        <p class="timelines-hint quiet"><span class="tl-hint-mark" aria-hidden="true"></span>Run the pointer along a tape to see that attempt's console at that moment.</p>
+      </div>
+      <div class="timelines-scope"><${ConsoleDeck} key=${on.run_id} id=${on.run_id} compact heading=${on.label} sub=${ago(on.started)} span=${Math.max(1, on.agent_s || 1)} marks=${tapes[on.run_id]}
+        startAt=${want.current.id === on.run_id ? want.current.t : undefined} bind=${bind} onCursor=${place} />
+        <div class="timelines-scope-who"><span class="label">On the monitor</span><a class="link" href=${`#/run/${on.run_id}`}><b>${on.label}</b></a><${Outcome} run=${on} /></div></div>
+    </div>
   </div>`;
 }
 

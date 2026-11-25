@@ -235,6 +235,82 @@ class Store:
                 pass
         return out
 
+    def console(self, run_id: str) -> dict:
+        """What the mini console needs: whether there is a console, of which kind, and how it lines up with the
+        tape. A console run has a recording. Any other finished run gets one reenacted from its trace, once, and
+        it is always labelled as a reconstruction. `lead` is where the tape's zero falls on the console's clock."""
+        from .. import console as consolemod
+        d = self.run_dir(run_id)
+        s = self.summary(run_id)
+        cast, meta = d / consolemod.CAST, _read(d / consolemod.META)
+        if not cast.exists() or not meta:
+            if s["live"] or not (d / "manifest.json").exists():
+                return {"available": False, "live": bool(s["live"]),
+                        "reason": "This attempt has no terminal of its own. Its console is rebuilt from the log when it ends."}
+            meta = consolemod.reenact(read_events(d / "trace.jsonl"), cast, actor=self.actor(run_id), title=s["task"])
+            if not meta:
+                return {"available": False, "live": False, "reason": "The subject never entered this room, so there is nothing to show."}
+        start = next((e["ts"] for e in read_events(d / "trace.jsonl") if e.get("kind") == "agent.start"), meta["started"])
+        ended = meta.get("ended")
+        markers, t = [], 0.0
+        with cast.open(encoding="utf-8", errors="replace") as fh:
+            next(fh, None)
+            for line in fh:
+                try:
+                    gap, code, data = json.loads(line)
+                except ValueError:
+                    continue
+                t += gap
+                if code == "m":
+                    markers.append({"t": round(t, 3), "label": data})
+        return mask({"available": True, "mode": meta["mode"], "cols": meta["cols"], "rows": meta["rows"],
+                     "live": bool(s["live"]) and ended is None, "duration": round((ended - meta["started"]) if ended else t, 3),
+                     "lead": round(meta["started"] - start, 3), "markers": markers, "capped": bool(meta.get("capped")),
+                     "bytes": cast.stat().st_size, "url": f"/api/runs/{run_id}/console.cast"})
+
+    def console_cast(self, run_id: str) -> str:
+        """The recording itself, masked like everything else that leaves the server."""
+        from .. import console as consolemod
+        self.console(run_id)  # reenacts it first if this run has none
+        p = self.run_dir(run_id) / consolemod.CAST
+        if not p.exists():
+            raise KeyError(run_id)
+        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        out = lines[:1]
+        for line in lines[1:]:
+            try:
+                gap, code, data = json.loads(line)
+            except ValueError:
+                continue
+            out.append(json.dumps([gap, code, mask(data) if code in ("o", "i", "m") else data], ensure_ascii=False))
+        return "\n".join(out) + "\n"
+
+    def console_tail(self, run_id: str, offset: int = 0, t: float = 0.0) -> dict:
+        """A recording from a byte offset on, for following one that is still being written: the output since, timed
+        on the console's own clock (`t` is where that clock stood at `offset`), and whether the terminal has closed."""
+        from .. import console as consolemod
+        d = self.run_dir(run_id)
+        p, meta = d / consolemod.CAST, _read(d / consolemod.META) or {}
+        if not p.exists():
+            raise NotFound(run_id)
+        with p.open("rb") as fh:
+            if offset <= 0:
+                offset = len(fh.readline())               # past the header
+            fh.seek(offset)
+            raw = fh.read()
+        cut = raw.rfind(b"\n") + 1                        # whole lines only; the rest comes next time
+        events = []
+        for line in raw[:cut].decode("utf-8", "replace").splitlines():
+            try:
+                gap, code, data = json.loads(line)
+            except ValueError:
+                continue
+            t += gap
+            if code == "o":
+                events.append([round(t, 4), "o", mask(data)])
+        return {"cols": meta.get("cols") or 120, "rows": meta.get("rows") or 36, "events": events, "offset": offset + cut,
+                "t": round(t, 4), "ended": meta.get("ended") is not None}
+
     def shots(self, run_id: str) -> list[dict]:
         d = self.run_dir(run_id) / "shots"
         if not d.is_dir():

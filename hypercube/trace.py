@@ -26,10 +26,12 @@ class EventLog:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._fh = open(path, "a", encoding="utf-8")
 
-    def emit(self, source: str, kind: str, **data) -> dict:
+    def emit(self, source: str, kind: str, _at: float | None = None, **data) -> dict:
+        """`_at` stamps the event with the time it happened when that is known and is not now (a command the
+        room's own log reported a moment later). `seq` stays the order events were written in."""
         with self._lock:
             self._seq += 1
-            ev = {"ts": round(time.time(), 6), "seq": self._seq, "run": self.run_id,
+            ev = {"ts": round(time.time() if _at is None else _at, 6), "seq": self._seq, "run": self.run_id,
                   "source": source, "kind": kind, "data": data}
             if self.phase is not None:
                 ev["phase"] = self.phase()

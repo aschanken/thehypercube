@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 
 from .. import __version__
 from ..config import settings
@@ -231,6 +231,41 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     @app.get("/api/runs/{run_id}/tape")
     async def tape(run_id: str):
         return await bg(store.tape, run_id)
+
+    @app.get("/api/runs/{run_id}/console")
+    async def console(run_id: str):
+        return await bg(store.console, run_id)
+
+    @app.get("/api/runs/{run_id}/console.cast")
+    async def console_cast(run_id: str):
+        return PlainTextResponse(await bg(store.console_cast, run_id), media_type="application/x-asciicast",
+                                 headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/runs/{run_id}/console/stream")
+    async def console_stream(run_id: str, request: Request):
+        """A console that is still being recorded, as the event stream asciinema's player follows: the screen so
+        far, then each new piece of output, then `done` when the terminal closes."""
+        first = await bg(store.console_tail, run_id)
+
+        async def gen():
+            part = first
+            head = {"cols": part["cols"], "rows": part["rows"], "time": part["t"], "init": "".join(e[2] for e in part["events"])}
+            yield f"data: {json.dumps(head)}\n\n"
+            idle = 0.0
+            while not await request.is_disconnected():
+                if part["ended"]:
+                    yield "event: done\ndata: {}\n\n"
+                    return
+                await asyncio.sleep(0.25)
+                nxt = await bg(store.console_tail, run_id, part["offset"], part["t"])
+                for e in nxt["events"]:
+                    yield f"data: {json.dumps(e)}\n\n"
+                idle = 0.0 if nxt["events"] else idle + 0.25
+                if idle >= 15:
+                    idle = 0.0
+                    yield ": still here\n\n"
+                part = nxt
+        return stream(gen())
 
     @app.get("/api/runs/{run_id}/output")
     async def run_output(run_id: str):
@@ -518,6 +553,7 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     return app
 
 
+PLAYER_VERSION = "3.19.0"
 DATA_SLOT = re.compile(r'(<script[^>]*\bid="report-data"[^>]*>)(.*?)(</script>)', re.S)
 
 
@@ -527,7 +563,13 @@ def export_html(template: str, report: dict) -> str:
     report = mask(report)
     if not DATA_SLOT.search(template):
         raise HTTPException(500, 'the report template has no <script id="report-data"> slot')
-    return DATA_SLOT.sub(lambda m: m.group(1) + wardenmod.as_json(report) + m.group(3), template, count=1)
+    html = DATA_SLOT.sub(lambda m: m.group(1) + wardenmod.as_json(report) + m.group(3), template, count=1)
+    if any((a.get("console") or {}).get("cast") for a in report.get("attempts") or []):
+        # the file carries recordings, so it carries the terminal that plays them too
+        css, js = ((STATIC / "vendor" / f"asciinema-player-{PLAYER_VERSION}{ext}").read_text(encoding="utf-8") for ext in (".css", ".min.js"))
+        if "</script" not in js.lower() and "</style" not in css.lower():
+            html = html.replace("</body>", f"<style>\n{css}\n</style>\n<script>\n{js}\n</script>\n</body>", 1)
+    return html
 
 
 def serve(host: str = "127.0.0.1", port: int = 7480, runs_dir: Path | None = None, new_key: bool = False,

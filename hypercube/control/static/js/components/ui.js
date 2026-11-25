@@ -20,7 +20,7 @@ const P = {
   bell: 'M4 11V7a4 4 0 018 0v4l1.5 1.5h-11zM6.5 14h3', belloff: 'M4 11V7a4 4 0 016-3.5M12 8v3l1.5 1.5H6M6.5 14h3M2 2l12 12',
   warn: 'M8 2l6.5 11.5h-13zM8 6.5v3.5M8 12v.01', send: 'M2 8h10M8 4l4 4-4 4M14 3v10',
   clock: 'M8 4.5V8l2.5 1.5M14 8A6 6 0 112 8a6 6 0 0112 0z', sort: 'M4 3v10M2 11l2 2 2-2M9 4h5M9 8h4M9 12h2',
-  file: 'M4 2h5l3 3v9H4zM9 2v3h3', sun: 'M8 5a3 3 0 100 6 3 3 0 000-6zM8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5L13 13M3 13l1.5-1.5M11.5 4.5L13 3',
+  file: 'M4 2h5l3 3v9H4zM9 2v3h3', expand: 'M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4', sun: 'M8 5a3 3 0 100 6 3 3 0 000-6zM8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5L13 13M3 13l1.5-1.5M11.5 4.5L13 3',
 };
 export const Icon = ({ name, size = 16, class: c }) => html`<svg class=${cx('icon', c)} width=${size} height=${size} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d=${P[name] || P.x} /></svg>`;
 

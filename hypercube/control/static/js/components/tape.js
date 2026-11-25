@@ -27,7 +27,10 @@ export function LiveTape({ store }) {
       const target = Math.max(90, now * 1.12, g ? g.agent_s * 1.06 : 0, ...(store.ended && store.actions.length ? [store.actions[store.actions.length - 1].t * 1.05] : []));
       const v = view.current; v.span += (target - v.span) * (Math.abs(target - v.span) > v.span * 0.5 ? 1 : 0.12);
       const span = v.span, x = (t) => (t / span) * W;
-      const lh = phone ? 7 : 9, gap = 3, top = 14, liveH = 6 * (lh + gap), gy = top + liveH + 12, glh = phone ? 3 : 4, ghostH = 6 * (glh + 2);
+      // lanes grow with the strip: beside the console the tape has room, and uses it
+      const glh = phone ? 3 : 4, ghostH = 6 * (glh + 2), top = 14, room = H - top - 12 - ghostH - 18;
+      const gap = room > 150 ? 5 : 3, lh = Math.max(phone ? 7 : 9, Math.min(26, Math.floor(room / 6) - gap)), liveH = 6 * (lh + gap), gy = top + liveH + 12;
+      if (v.lh !== lh) { v.lh = lh; wrap.current?.style.setProperty('--lane', `${lh + gap}px`); }
       v.geom = { top, lh, gap, span, W };
       ctx.clearRect(0, 0, W, H);
       // minute rules
@@ -58,6 +61,8 @@ export function LiveTape({ store }) {
       for (const w of store.tripwires) { ctx.fillStyle = w.severity === 'alarm' ? col.fail : col.lamp; const X = x(w.t); ctx.fillRect(X, top - 4, 2, liveH + 6); ctx.beginPath(); ctx.moveTo(X - 4, 0); ctx.lineTo(X + 6, 0); ctx.lineTo(X + 1, 7); ctx.fill(); }
       // the head
       if (store.phase === 'agent' || now > 0) { const X = Math.min(W - 1, x(now)); ctx.fillStyle = col.ink; ctx.fillRect(X, 0, 1.5, gy + ghostH); }
+      // the console's cursor: where the screen beside the tape is looking (a finished run, scrubbed by hand)
+      if (store.inspect != null) { const X = Math.max(1, Math.min(W - 1, x(store.inspect))); ctx.fillStyle = col.lamp; ctx.fillRect(X - 1, 0, 2, gy + ghostH); ctx.fillRect(X - 5, 0, 10, 4); ctx.fillStyle = col.ink; ctx.fillRect(X - 1, 4, 2, 2); }
     };
     draw();
     return () => { dead = true; cancelAnimationFrame(raf); ro.disconnect(); };
@@ -70,6 +75,10 @@ export function LiveTape({ store }) {
     for (const a of store.actions) { const d = t < a.t ? a.t - t : t > a.t + (a.dur || 0) ? t - a.t - (a.dur || 0) : 0; const ly = g.top + LANES.indexOf(a.lane) * (g.lh + g.gap); if (d <= bd && my >= ly - 4 && my <= ly + g.lh + 4) { best = a; bd = d; } }
     setTip(best ? { a: best, x: Math.min(mx, g.W - 260), y: my } : null);
   };
+  // dragging along the tape moves the console (when a console is bound to this run)
+  const scrubTo = (e) => { const g = view.current.geom; if (!g || !store.scrub) return; const r = cv.current.getBoundingClientRect(); store.scrub(Math.max(0, ((e.clientX - r.left) / g.W) * g.span)); };
+  const down = (e) => { if (!store.scrub) return; cv.current.setPointerCapture(e.pointerId); scrubTo(e); };
+  const drag = (e) => { hover(e); if (store.scrub && cv.current.hasPointerCapture(e.pointerId)) scrubTo(e); };
   const now = store.now();
   const verdict = ghost && (store.ended || store.phase === 'grade' || store.phase === 'done'
     ? `${ghost.label} needed ${clockStr(ghost.agent_s)}; this run took ${clockStr(now)}`
@@ -78,7 +87,7 @@ export function LiveTape({ store }) {
     <div class="livetape-lanes" aria-hidden="true"><span class="is-probe">probes</span>${LANES.map((l) => html`<span><i class=${`k-${l}`}></i>${LANE_NAME[l]}</span>`)}
       ${ghost && html`<span class="livetape-ghostlabel">ghost</span>`}</div>
     <div class="livetape-strip">
-      <canvas ref=${cv} onMouseMove=${hover} onMouseLeave=${() => setTip(null)} role="img" aria-label=${`Tape of ${store.actions.length} actions so far`}></canvas>
+      <canvas ref=${cv} class=${cx(store.scrub && 'is-scrub')} onPointerMove=${drag} onPointerDown=${down} onMouseLeave=${() => setTip(null)} role="img" aria-label=${`Tape of ${store.actions.length} actions so far`}></canvas>
       ${tip && html`<div class="tape-tip" style=${`left:${Math.max(0, tip.x)}px;top:${tip.y + 14}px`}><b>${clockStr(tip.a.t)}</b> ${LANE_NAME[tip.a.lane]} ${tip.a.dur != null ? `· ${tip.a.dur}s` : '· running'} ${tip.a.exit ? `· exit ${tip.a.exit}` : ''}<code>${tip.a.cmd}</code></div>`}
     </div>
     ${ghost && html`<div class="livetape-foot"><span class=${cx('lamp', ghost.passed ? 'lamp--pass' : 'lamp--fail')}></span><span>Parallel timeline: <b>${ghost.label}</b>, ${ghost.passed ? 'cleared' : 'sealed'} at ${score(ghost.score)}</span><span class="livetape-verdict">${verdict}</span></div>`}

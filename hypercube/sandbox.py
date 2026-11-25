@@ -47,7 +47,9 @@ class Sandbox:
     def __init__(self, run_id: str, image: str, trace: EventLog, *, resources: dict,
                  network_mode: str = "offline", allow_hosts: list[str] | None = None,
                  services: list[dict] | None = None, base_image: str | None = None,
-                 env: dict[str, str] | None = None, run_dir: Path | None = None):
+                 env: dict[str, str] | None = None, run_dir: Path | None = None,
+                 kit_image: str | None = None, agent_allow: list[str] | None = None,
+                 relays: list[dict] | None = None):
         self.run_id = run_id
         self.image = image
         self.trace = trace
@@ -58,6 +60,13 @@ class Sandbox:
         self.base_image = base_image
         self.env = env or {}
         self.run_dir = run_dir
+        # Console mode (console.py): the agent lives in the room. Its kit is an image whose /opt/agent volume is
+        # mounted read-only; `agent_allow` are the hosts of its model line, added to the egress allowlist; `relays`
+        # ({port, host, to_port}) forward a port on the sidecar to one service outside, such as a model server
+        # on the host. All three are empty for every other adapter, and then nothing here differs.
+        self.kit_image = kit_image
+        self.agent_allow = agent_allow or []
+        self.relays = relays or []
         self.name = f"hc-{run_id}"
         self.net = f"hc-net-{run_id}"
         self.sidecars: list[str] = []
@@ -86,16 +95,25 @@ class Sandbox:
             self.sidecars.append(name)
             self.trace.emit("harness", "service.start", name=svc["name"], image=svc["image"])
         env = dict(self.env)
-        if self.network_mode == "proxy":
+        if self.network_mode == "proxy" or self.agent_allow or self.relays:
             self._start_proxy()
+        if self.network_mode == "proxy" or self.agent_allow:
             env.update({"HTTP_PROXY": "http://proxy:3128", "HTTPS_PROXY": "http://proxy:3128",
                         "http_proxy": "http://proxy:3128", "https_proxy": "http://proxy:3128",
-                        "NO_PROXY": "localhost,127.0.0.1," + ",".join(s["name"] for s in self.services)})
+                        "NO_PROXY": ",".join(["localhost", "127.0.0.1", "proxy", "model-host",
+                                              *(s["name"] for s in self.services)])})
+        kit = []
+        if self.kit_image:
+            name = f"{self.name}-kit"
+            dk.docker("create", "--name", name, "--label", "hypercube=1", self.kit_image, "true", timeout=120)
+            self.sidecars.append(name)
+            kit = ["--volumes-from", f"{name}:ro"]
+            self.trace.emit("harness", "kit.mount", image=self.kit_image, at="/opt/agent")
         args = ["run", "-d", "--name", self.name, "--hostname", "sandbox", "--label", "hypercube=1",
                 "--network", self.net, "--network-alias", "sandbox",
                 "--cpus", str(self.resources.get("cpus", 2)),
                 "--memory", str(self.resources.get("memory", "2g")),
-                "--pids-limit", str(self.resources.get("pids", 1024))]
+                "--pids-limit", str(self.resources.get("pids", 1024)), *kit]
         for k, v in env.items():
             args += ["-e", f"{k}={v}"]
         args.append(self.image)
@@ -106,17 +124,22 @@ class Sandbox:
 
     def _start_proxy(self) -> None:
         name = f"{self.name}-proxy"
-        allow = ",".join(self.allow_hosts) or "-"
+        hosts = [*(self.allow_hosts if self.network_mode == "proxy" else []), *self.agent_allow]
+        allow = ",".join(dict.fromkeys(hosts)) or "-"
+        extra = ["--network-alias", "model-host", "--add-host", "host.docker.internal:host-gateway"] if self.relays else []
         dk.docker("run", "-d", "--name", name, "--label", "hypercube=1", "--network", self.net,
-                  "--network-alias", "proxy", "-e", "HC_AUDIT_OFF=1", "--entrypoint", "sleep",
+                  "--network-alias", "proxy", *extra, "-e", "HC_AUDIT_OFF=1", "--entrypoint", "sleep",
                   self.base_image, "infinity", timeout=120)
         dk.docker("network", "connect", "bridge", name, timeout=60)
         proxy_src = (PACKAGE_DIR / "proxy.py").read_bytes()
         self._put_bytes(name, "/hc/proxy.py", proxy_src)
+        relay = [x for r in self.relays for x in ("--relay", f"{r['port']}={r['host']}:{r['to_port']}")]
         dk.docker("exec", "-d", name, "python3", "/hc/proxy.py", "--port", "3128", "--allow", allow,
-                  "--log", "/var/log/hc/network.jsonl", "--run", self.run_id, timeout=30)
+                  "--log", "/var/log/hc/network.jsonl", "--run", self.run_id, *relay, timeout=30)
         self.sidecars.append(name)
-        self.trace.emit("harness", "proxy.start", allow=self.allow_hosts)
+        self.trace.emit("harness", "proxy.start", allow=list(dict.fromkeys(hosts)),
+                        **({"agent_allow": self.agent_allow} if self.agent_allow else {}),
+                        **({"relays": self.relays} if self.relays else {}))
 
     def _inspect_ip(self) -> str | None:
         p = dk.docker("inspect", "-f", "{{json .NetworkSettings.Networks}}", self.name, timeout=30)
@@ -133,6 +156,7 @@ class Sandbox:
         """Copy in-container logs (audit hook, services, proxy) into the run folder."""
         dest.mkdir(parents=True, exist_ok=True)
         for container, src, name in [(self.name, "/var/log/hc/audit.log", "audit.log"),
+                                     (self.name, "/var/log/hc/commands.log", "commands.log"),
                                      (self.name, "/var/log/hc/services.log", "services.log"),
                                      (f"{self.name}-proxy", "/var/log/hc/network.jsonl", "network.jsonl")]:
             if container not in (self.name, *self.sidecars):

@@ -37,6 +37,9 @@ def key_for(campaign: str | None = None, label: str | None = None) -> str:
 RIVAL_MARKS = 400   # per rival per room; enough to recognise a run, small enough to carry several
 
 
+CONSOLE_EXPORT_EACH, CONSOLE_EXPORT_TOTAL = 400_000, 2_500_000   # bytes of recording an exported report will carry
+
+
 class Reports:
     def __init__(self, store: Store):
         self.store = store
@@ -56,6 +59,8 @@ class Reports:
                 a["shots"] = self.store.shots(a["run_id"]) or a.get("shots") or []
             except (NotFound, KeyError):
                 pass
+            if "console" not in a:               # a report filed before attempts had consoles
+                a["console"] = self.console(a["run_id"], bool(a.get("private")))
         return got
 
     def save(self, key: str, report: dict) -> None:
@@ -156,7 +161,22 @@ class Reports:
                            "message": html_report.WITHHELD if private else x["message"]} for x in trips],
             "shots": self.store.shots(run_id),
             "output": {k: v for k, v in self.store.output(run_id, withhold=True).items() if k in ("counts", "files", "more", "deleted", "private", "recorded")},
+            "console": self.console(run_id, private),
         })
+
+    def console(self, run_id: str, private: bool) -> dict | None:
+        """The attempt's console as a report may show it: which kind it is and how it lines up with the tape. The
+        recording itself is fetched (or, in an exported file, embedded) separately. A private room has none here:
+        a terminal is nothing but output."""
+        if private:
+            return {"private": True}
+        try:
+            c = self.store.console(run_id)
+        except (NotFound, KeyError, OSError):
+            return None
+        if not c.get("available") or c.get("live"):
+            return None
+        return {k: c[k] for k in ("mode", "cols", "rows", "duration", "lead", "markers", "capped", "bytes")}
 
     def rivals(self, runs: list[dict], subject: str) -> list[dict]:
         """How every other subject did in the same rooms (their latest attempt at each), baselines included."""
@@ -246,6 +266,23 @@ class Reports:
                     if text is not None:
                         f["content"] = text
                         n += 1
+        budget = CONSOLE_EXPORT_TOTAL                      # recordings ride along while they are small enough to carry
+        for a in out.get("attempts", []):
+            c = a.get("console")
+            if not c or c.get("private"):
+                continue
+            size = c.get("bytes") or 0
+            text = None
+            if size <= min(CONSOLE_EXPORT_EACH, budget):
+                try:
+                    text = self.store.console_cast(a["run_id"])
+                except (NotFound, KeyError, OSError):
+                    text = None
+            if text is None:
+                c["left_out"] = True
+            else:
+                c["cast"] = text
+                budget -= size
         return out
 
 
