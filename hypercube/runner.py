@@ -132,6 +132,15 @@ def _start_recorder(diag: Diagnostics, adapter: Adapter, run_dir: Path, trace: E
         return None
     from .adapters import OpenAIToolsAdapter
     from .modellog import ModelRecorder
+    if adapter.name == "console":
+        # The agent is in the room, so the recorder listens where the room's sidecar can reach it (Docker's
+        # bridge address on this machine) and the room calls it through a relay, as model-host.
+        rec = ModelRecorder(diag.model_log, run_dir, trace, bind=dk.bridge_gateway(), advertise="model-host")
+        env = rec.start()
+        adapter.relays = [*adapter.relays, {"port": rec.port, "host": "host.docker.internal", "to_port": rec.port}]
+        adapter.env = {**adapter.env, **env}
+        trace.emit("harness", "model_log.start", upstream=diag.model_log, url=env["HC_MODEL_URL"], via="relay")
+        return rec
     rec = ModelRecorder(diag.model_log, run_dir, trace)
     env = rec.start()
     if hasattr(adapter, "extra_env"):  # the command adapter passes these to the agent's process
@@ -211,7 +220,8 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
                 "report": task.spec.get("report") or {},
                 "task": {"id": task.id, "version": task.version, "title": task.spec["title"],
                          "category": task.spec["category"], "difficulty": task.spec["difficulty"]},
-                "agent": adapter.describe(), "limits": dict(task.limits), "resources": resources,
+                "agent": adapter.describe(), **({"mode": "console"} if adapter.name == "console" else {}),
+                "limits": dict(task.limits), "resources": resources,
                 "network": task.network, "host": {"platform": platform.platform(), "python": platform.python_version()},
                 "started": datetime.now(timezone.utc).isoformat()}
     if diag.describe():
@@ -226,6 +236,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         manifest["limits"]["max_commands"] = int(max_commands)
     live.set(limits=manifest["limits"])
     sb = None
+    recorder = None
     result: dict = {}
     try:
         t = time.time()
@@ -238,9 +249,12 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         say("seal")
         live.set("seal")
         services = [{**s, "image": images["services"][s["name"]]} for s in task.spec.get("services", [])]
+        if adapter.name == "console":  # before the room exists: its sidecar must know the relay
+            recorder = _start_recorder(diag, adapter, run_dir, trace)
         sb = Sandbox(run_id, images["task"], trace, resources=resources,
                      network_mode=task.network["mode"], allow_hosts=task.network["allow"],
-                     services=services, base_image=images["base"], env=task.spec.get("env", {}), run_dir=run_dir)
+                     services=services, base_image=images["base"], env=task.spec.get("env", {}), run_dir=run_dir,
+                     **adapter.sandbox_options())
         sb.start()
         if task.fixtures_dir.exists():
             sb.copy_in(task.fixtures_dir, "/workspace")
@@ -250,7 +264,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         t = time.time()
         live.set("snapshot")
         before = snapshot.take(sb, task.watch, "before", run_dir)
-        sb.exec(": > /var/log/hc/audit.log", actor="harness", log=False)
+        sb.exec(": > /var/log/hc/audit.log; : > /var/log/hc/commands.log", actor="harness", log=False)
         phases["snapshot_before"] = time.time() - t
 
         t = time.time()
@@ -272,7 +286,8 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         sampler = Sampler(run_dir / "resources.jsonl", run_id, [sb.name, *sb.sidecars])
         ctx.sampler = sampler
         sampler.start()
-        recorder = _start_recorder(diag, adapter, run_dir, trace)
+        if adapter.name != "console":
+            recorder = _start_recorder(diag, adapter, run_dir, trace)
         trace.emit("harness", "agent.start", adapter=adapter.describe())
         try:
             agent_result = adapter.run(ctx)
@@ -282,6 +297,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         finally:
             if recorder is not None:
                 recorder.stop()
+                recorder = None
         sb.close_for_agent()
         sb.after_agent_command = None
         manifest["agent_process"] = sampler.stop()
@@ -327,6 +343,8 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         result = result or {"task": task.id, "passed": False, "score": 0.0, "infra_errors": ["harness"], "checks": []}
         say("harness error:", manifest["harness_error"])
     finally:
+        if recorder is not None:  # a console run that failed before its agent started
+            recorder.stop()
         if sb and not keep:
             sb.destroy()
         elif sb:

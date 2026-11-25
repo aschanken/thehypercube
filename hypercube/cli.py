@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -34,7 +35,9 @@ def cmd_build(a):
 
 def _adapter(a):
     return adapters.make(a.agent, agent_cmd=a.agent_cmd, raw_prompt=a.raw_prompt, endpoint=a.endpoint,
-                         model=a.model, api_key=a.api_key, max_steps=a.max_steps)
+                         model=a.model, api_key=a.api_key, max_steps=a.max_steps, agent_kit=a.agent_kit,
+                         agent_allow=a.agent_allow, agent_relay=a.agent_relay, agent_env=a.agent_env,
+                         console_size=a.console_size)
 
 
 def _diagnostics(a) -> runner.Diagnostics:
@@ -46,6 +49,45 @@ def _diagnostics(a) -> runner.Diagnostics:
         budget_exempt_tags=list(a.budget_exempt_tag or []),
         model_log=a.model_log,
     )
+
+
+def cmd_kit(a):
+    """Build an agent kit: an image whose /opt/agent volume console mode mounts into the room."""
+    import re
+    from . import docker as dk
+    from .config import PACKAGE_DIR
+    name = a.name or re.sub(r"[^a-z0-9]+", "-", Path(a.source).name.lower().split("@")[0] or a.source.lower()).strip("-")
+    tag = f"hypercube/kit-{name}:latest"
+    if a.kind == "dir":
+        src = Path(a.source)
+        if not (src / "bin").is_dir():
+            sys.exit(f"{src}: a kit folder needs a bin/ folder holding the agent's launcher")
+        with dk.staged_context(PACKAGE_DIR / "images" / "kit-dir") as ctx:
+            import shutil
+            shutil.copytree(src, Path(ctx) / "kit", symlinks=True)
+            dk.build(Path(ctx), tag)
+    else:
+        ca = dk.build_ca_bytes()
+        with dk.staged_context(PACKAGE_DIR / "images" / "kit-npm", {"ca/bundle.crt": ca} if ca else None) as ctx:
+            dk.build(Path(ctx), tag, {"PACKAGE": a.source, "NODE_IMAGE": a.node_image})
+    print(f"{tag}\nuse it with: hypercube run <task> --agent console --agent-kit {name} --agent-cmd '...'")
+
+
+def cmd_console(a):
+    """Write a console for a run that had no terminal, from its trace (a reconstruction, labelled as one)."""
+    from . import console
+    from .trace import read_events
+    for d in a.run_dirs:
+        d = Path(d)
+        meta = json.loads((d / console.META).read_text()) if (d / console.META).exists() else {}
+        if (d / console.CAST).exists() and (not a.force or meta.get("mode") != "reenacted"):  # never a recording
+            print(f"{d.name}: has a {meta.get('mode', 'recorded')} console already")
+            continue
+        man = json.loads((d / "manifest.json").read_text()) if (d / "manifest.json").exists() else {}
+        actor = "reference" if (man.get("agent") or {}).get("adapter") == "reference" else "agent"
+        meta = console.reenact(read_events(d / "trace.jsonl"), d / console.CAST, actor=actor,
+                               title=(man.get("task") or {}).get("id"))
+        print(f"{d.name}: " + (f"reenacted, {meta['events']} events" if meta else "no agent in its trace"))
 
 
 def cmd_peek(a):
@@ -232,7 +274,7 @@ def main(argv=None):
         r.add_argument("tasks", nargs="*")
         r.add_argument("--keep", action="store_true", help="keep containers for inspection")
         if name == "run":
-            r.add_argument("--agent", default="noop", choices=["noop", "reference", "command", "openai-tools"])
+            r.add_argument("--agent", default="noop", choices=["noop", "reference", "command", "openai-tools", "console"])
             r.add_argument("--agent-cmd", help="command template for --agent command (see adapters.py)")
             r.add_argument("--raw-prompt", action="store_true", help="don't prepend the sandbox preamble")
             r.add_argument("--endpoint", help="OpenAI-compatible base URL, e.g. http://localhost:8091/v1")
@@ -248,6 +290,12 @@ def main(argv=None):
             r.add_argument("--parallel", type=int, default=1, help="runs at once (resource metrics are cleanest at 1)")
             r.add_argument("--shuffle", action="store_true", help="run the tasks in a random order")
             r.add_argument("--campaign", help="an id tying these runs to one launch (set by the control room)")
+            c = r.add_argument_group("console mode (--agent console: the agent works inside the room; README, \"Console mode\")")
+            c.add_argument("--agent-kit", metavar="NAME", help="the agent's kit, built with `hypercube kit` (or any image with an /opt/agent volume)")
+            c.add_argument("--agent-allow", action="append", metavar="HOSTS", help="hosts the agent's model calls may reach, comma-separated")
+            c.add_argument("--agent-relay", action="append", metavar="PORT", help="forward model-host:PORT in the room to that port on this machine (or PORT=HOST:PORT)")
+            c.add_argument("--agent-env", action="append", metavar="NAME[=VALUE]", help="a variable for the agent process only, such as an API key; a bare NAME is taken from this environment")
+            c.add_argument("--console-size", metavar="COLSxROWS", help="the recorded terminal's size (default 120x36)")
             d = r.add_argument_group("harness diagnostics (all off by default; README, \"Harness diagnostics\")")
             d.add_argument("--diagnose", action="store_true",
                            help="turn on --checkpoints, --phases and --grader-detail together")
@@ -325,6 +373,16 @@ def main(argv=None):
     tl.add_argument("--no-refine", action="store_true", help="don't narrow changes down between sampled points")
     tl.add_argument("--parallel", type=int, default=1, help="regrades at once")
     tl.set_defaults(fn=cmd_timeline)
+    kt = sub.add_parser("kit", help="build an agent kit for console mode, from a folder or an npm package")
+    kt.add_argument("kind", choices=["dir", "npm"])
+    kt.add_argument("source", help="a folder with bin/<launcher>, or an npm package such as @scope/agent@1.2.3")
+    kt.add_argument("--name", help="the kit's name (default: from the source)")
+    kt.add_argument("--node-image", default=os.environ.get("HC_NODE_IMAGE", "node:22-bookworm-slim"))
+    kt.set_defaults(fn=cmd_kit)
+    cn = sub.add_parser("console", help="reenact a console from the trace of a run that had no terminal")
+    cn.add_argument("run_dirs", nargs="+")
+    cn.add_argument("--force", action="store_true", help="rewrite a console that is already there")
+    cn.set_defaults(fn=cmd_console)
     pk = sub.add_parser("peek", help="what a harness developer wants from one run: budget by tag, repeats, model "
                                      "calls, phases, and why each failed check failed")
     pk.add_argument("run_dirs", nargs="+")
