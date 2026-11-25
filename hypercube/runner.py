@@ -126,6 +126,22 @@ def build_task(task: Task, log_dir: Path | None = None) -> dict:
         return out
 
 
+def _start_recorder(diag: Diagnostics, adapter: Adapter, run_dir: Path, trace: EventLog):
+    """--model-log: a host-side pass-through proxy; the agent is pointed at it, its code untouched."""
+    if not diag.model_log:
+        return None
+    from .adapters import OpenAIToolsAdapter
+    from .modellog import ModelRecorder
+    rec = ModelRecorder(diag.model_log, run_dir, trace)
+    env = rec.start()
+    if hasattr(adapter, "extra_env"):  # the command adapter passes these to the agent's process
+        adapter.extra_env = {**adapter.extra_env, **env}
+    if isinstance(adapter, OpenAIToolsAdapter):  # the built-in loop calls the recorder instead of the upstream
+        adapter.endpoint = env["HC_MODEL_URL"]
+    trace.emit("harness", "model_log.start", upstream=diag.model_log, url=env["HC_MODEL_URL"])
+    return rec
+
+
 def grade_sandbox(task: Task, sb: Sandbox, run_dir: Path, before: dict, after: dict, detail: bool = False) -> dict:
     """Restart if the task asks, copy the graders in, run every check. Shared by a run and by regrade."""
     if task.grading["restart"]:
@@ -256,12 +272,16 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         sampler = Sampler(run_dir / "resources.jsonl", run_id, [sb.name, *sb.sidecars])
         ctx.sampler = sampler
         sampler.start()
+        recorder = _start_recorder(diag, adapter, run_dir, trace)
         trace.emit("harness", "agent.start", adapter=adapter.describe())
         try:
             agent_result = adapter.run(ctx)
         except Exception as e:
             agent_result = {"status": "crash", "error": f"{type(e).__name__}: {e}",
                             "traceback": traceback.format_exc()[-4000:]}
+        finally:
+            if recorder is not None:
+                recorder.stop()
         sb.close_for_agent()
         sb.after_agent_command = None
         manifest["agent_process"] = sampler.stop()

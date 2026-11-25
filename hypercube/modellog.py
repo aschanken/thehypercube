@@ -1,0 +1,311 @@
+"""Model-call recorder: a host-side pass-through proxy between an agent and its model server, for agents that
+cannot record their own calls. `hypercube run ... --model-log <upstream-url>`.
+
+Every request is forwarded unchanged to the upstream (any path: OpenAI-compatible /v1/chat/completions,
+/v1/completions, /v1/models, /health, and the Anthropic Messages API /v1/messages), streaming included, with no
+timeout added. The only change on the wire: Accept-Encoding is dropped, so responses come back uncompressed and
+can be read. Authorization and API-key headers are passed on and never written down.
+
+The agent finds it through two variables: HC_MODEL_URL (with /v1, an OpenAI base URL) and HC_MODEL_BASE (without,
+e.g. for ANTHROPIC_BASE_URL). An optional `X-HC-Tag` request header names the agent's role that made the call.
+
+Writes, in the run folder:
+  model.jsonl         one line per call: seq (shared with trace.jsonl, where a small model.call event sits in
+                      order between the commands), start, end, latency_s, ttft_s, method, path, tag, status, the
+                      full request, the full response (streamed ones reassembled: content, reasoning, tool calls),
+                      usage {in, out, cache_read, cache_write}, and error for HTTP errors and disconnects.
+  model-shared.jsonl  each distinct system prompt and tool list, once, by hash; requests refer to them as
+                      {"$shared": <hash>}.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import http.client
+import json
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
+       "transfer-encoding", "upgrade", "host", "content-length", "accept-encoding"}
+SECRET_HEADERS = {"authorization", "x-api-key", "api-key", "cookie"}
+
+
+def _usage(u: dict | None) -> dict:
+    u = u or {}
+    details = u.get("prompt_tokens_details") or {}
+    return {"in": u.get("prompt_tokens", u.get("input_tokens")),
+            "out": u.get("completion_tokens", u.get("output_tokens")),
+            "cache_read": details.get("cached_tokens") or u.get("cache_read_input_tokens"),
+            "cache_write": u.get("cache_creation_input_tokens")}
+
+
+class Assembler:
+    """Rebuild one response from a server-sent-event stream, OpenAI or Anthropic style."""
+
+    def __init__(self):
+        self.content, self.reasoning = [], []
+        self.tools: dict[int, dict] = {}
+        self.blocks: dict[int, dict] = {}
+        self.usage: dict = {}
+        self.finish = None
+        self.meta: dict = {}
+        self.events = 0
+        self._buf = b""
+
+    def feed(self, chunk: bytes) -> None:
+        self._buf += chunk
+        while b"\n" in self._buf:
+            line, self._buf = self._buf.split(b"\n", 1)
+            line = line.strip()
+            if line.startswith(b"data:"):
+                data = line[5:].strip()
+                if data and data != b"[DONE]":
+                    try:
+                        self._event(json.loads(data))
+                    except (json.JSONDecodeError, TypeError, AttributeError):
+                        pass
+
+    def _event(self, e: dict) -> None:
+        self.events += 1
+        t = e.get("type")
+        if t == "message_start":  # Anthropic
+            msg = e.get("message") or {}
+            self.meta = {k: msg.get(k) for k in ("id", "model")}
+            self.usage.update({k: v for k, v in (msg.get("usage") or {}).items() if v is not None})
+        elif t == "content_block_start":
+            self.blocks[e.get("index", 0)] = dict(e.get("content_block") or {})
+        elif t == "content_block_delta":
+            b = self.blocks.setdefault(e.get("index", 0), {"type": "text"})
+            d = e.get("delta") or {}
+            if "text" in d:
+                b["text"] = b.get("text", "") + d["text"]
+            if "thinking" in d:
+                b["thinking"] = b.get("thinking", "") + d["thinking"]
+            if "partial_json" in d:
+                b["input_json"] = b.get("input_json", "") + d["partial_json"]
+        elif t == "message_delta":
+            self.usage.update({k: v for k, v in (e.get("usage") or {}).items() if v is not None})
+            self.finish = (e.get("delta") or {}).get("stop_reason") or self.finish
+        elif "choices" in e or "usage" in e:  # OpenAI chat or completions chunk
+            if e.get("usage"):
+                self.usage.update(e["usage"])
+            if e.get("model"):
+                self.meta.setdefault("model", e["model"])
+            for ch in e.get("choices") or []:
+                d = ch.get("delta") or {}
+                if ch.get("text"):
+                    self.content.append(ch["text"])
+                if d.get("content"):
+                    self.content.append(d["content"])
+                for k in ("reasoning_content", "reasoning"):
+                    if d.get(k):
+                        self.reasoning.append(d[k])
+                for tc in d.get("tool_calls") or []:
+                    slot = self.tools.setdefault(tc.get("index", 0), {"id": None, "name": "", "arguments": ""})
+                    slot["id"] = tc.get("id") or slot["id"]
+                    fn = tc.get("function") or {}
+                    slot["name"] += fn.get("name") or ""
+                    slot["arguments"] += fn.get("arguments") or ""
+                if ch.get("finish_reason"):
+                    self.finish = ch["finish_reason"]
+
+    def result(self) -> dict:
+        out = {"stream": True, "events": self.events, **{k: v for k, v in self.meta.items() if v}, "finish": self.finish}
+        if self.blocks:
+            out["content"] = [self.blocks[i] for i in sorted(self.blocks)]
+        else:
+            out["content"] = "".join(self.content)
+            if self.reasoning:
+                out["reasoning_content"] = "".join(self.reasoning)
+            if self.tools:
+                out["tool_calls"] = [self.tools[i] for i in sorted(self.tools)]
+        out["usage"] = self.usage
+        return out
+
+
+class ModelRecorder:
+    def __init__(self, upstream: str, run_dir: Path, trace):
+        u = upstream.rstrip("/")
+        if u.endswith("/v1"):
+            u = u[:-3]
+        self.upstream = urllib.parse.urlsplit(u)
+        if self.upstream.scheme not in ("http", "https") or not self.upstream.netloc:
+            raise ValueError(f"--model-log needs an http(s) URL, got {upstream!r}")
+        self.trace = trace
+        self.log = open(Path(run_dir) / "model.jsonl", "a", encoding="utf-8")
+        self.shared_log = open(Path(run_dir) / "model-shared.jsonl", "a", encoding="utf-8")
+        self.shared: set[str] = set()
+        self._lock = threading.Lock()
+        rec = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.0"  # a streamed body ends when the connection closes
+
+            def log_message(self, *a):
+                pass
+
+            def _any(self):
+                rec.handle(self)
+
+            do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_HEAD = _any
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
+    def start(self) -> dict[str, str]:
+        self.thread.start()
+        base = f"http://127.0.0.1:{self.port}"
+        return {"HC_MODEL_URL": base + "/v1", "HC_MODEL_BASE": base}
+
+    def stop(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        with self._lock:
+            self.log.close()
+            self.shared_log.close()
+
+    # ---- recording helpers
+    def _share(self, kind: str, content) -> dict:
+        blob = json.dumps(content, sort_keys=True, ensure_ascii=False, default=str)
+        h = hashlib.sha256(blob.encode()).hexdigest()[:16]
+        with self._lock:
+            if h not in self.shared:
+                self.shared.add(h)
+                self.shared_log.write(json.dumps({"hash": h, "kind": kind, "content": content}, ensure_ascii=False) + "\n")
+                self.shared_log.flush()
+        return {"$shared": h}
+
+    def _slim(self, body):
+        if not isinstance(body, dict):
+            return body
+        b = dict(body)
+        if isinstance(b.get("messages"), list):
+            b["messages"] = [{**m, "content": self._share("system", m.get("content"))}
+                             if isinstance(m, dict) and m.get("role") in ("system", "developer") else m
+                             for m in b["messages"]]
+        if b.get("system"):
+            b["system"] = self._share("system", b["system"])
+        if b.get("tools"):
+            b["tools"] = self._share("tools", b["tools"])
+        return b
+
+    def handle(self, h: BaseHTTPRequestHandler) -> None:
+        start = time.time()
+        length = int(h.headers.get("Content-Length") or 0)
+        raw = h.rfile.read(length) if length else b""
+        tag = h.headers.get("X-HC-Tag")
+        try:
+            req_body = json.loads(raw) if raw else None
+        except json.JSONDecodeError:
+            req_body = raw.decode("utf-8", "replace")[:20000]
+        headers = {k: v for k, v in h.headers.items() if k.lower() not in HOP}
+        rec = {"start": round(start, 3), "method": h.command, "path": h.path, "tag": tag,
+               "request_headers": {k: ("[hidden]" if k.lower() in SECRET_HEADERS else v) for k, v in headers.items()}}
+        status, ttft, response, error = None, None, None, None
+        conn = None
+        try:
+            cls = http.client.HTTPSConnection if self.upstream.scheme == "https" else http.client.HTTPConnection
+            conn = cls(self.upstream.netloc, timeout=None)  # no timeout added: the agent keeps its own
+            conn.request(h.command, self.upstream.path + h.path, body=raw or None,
+                         headers={**headers, "Host": self.upstream.netloc})
+            up = conn.getresponse()
+            status = up.status
+            h.send_response(up.status, up.reason)
+            ctype = up.getheader("Content-Type", "")
+            streaming = "text/event-stream" in ctype or up.getheader("Content-Length") is None
+            for k, v in up.getheaders():
+                if k.lower() not in HOP or (k.lower() == "content-length" and not streaming):
+                    h.send_header(k, v)
+            h.end_headers()
+            asm = Assembler() if "text/event-stream" in ctype else None
+            body = bytearray()
+            while True:
+                chunk = up.read1(65536) if hasattr(up, "read1") else up.read(65536)
+                if not chunk:
+                    break
+                if ttft is None:
+                    ttft = time.time() - start
+                if asm:
+                    asm.feed(chunk)
+                else:
+                    body += chunk
+                try:
+                    h.wfile.write(chunk)
+                    h.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    error = "the agent disconnected before the response ended"
+                    break
+            if asm:
+                response = asm.result()
+            else:
+                try:
+                    response = json.loads(bytes(body)) if body else None
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    response = bytes(body).decode("utf-8", "replace")[:200000]
+            if status >= 400 and not error:
+                error = f"HTTP {status}"
+        except (OSError, http.client.HTTPException) as e:
+            error = f"upstream: {type(e).__name__}: {e}"
+            if status is None:
+                try:
+                    msg = json.dumps({"error": {"message": f"hypercube model recorder: {error}"}}).encode()
+                    h.send_response(502)
+                    h.send_header("Content-Type", "application/json")
+                    h.send_header("Content-Length", str(len(msg)))
+                    h.end_headers()
+                    h.wfile.write(msg)
+                except OSError:
+                    pass
+        finally:
+            if conn is not None:
+                conn.close()
+        end = time.time()
+        usage = _usage((response or {}).get("usage") if isinstance(response, dict) else None)
+        recorded = h.path.split("?")[0].rstrip("/").endswith(("/chat/completions", "/completions", "/messages"))
+        if not recorded and not error:
+            return  # /models, /health and the like are forwarded, not logged
+        ev = self.trace.emit("model", "model.call", path=h.path, tag=tag, status=status,
+                             latency_s=round(end - start, 3), tokens_in=usage["in"], tokens_out=usage["out"],
+                             error=error)
+        line = {"seq": ev["seq"], **rec, "end": round(end, 3), "latency_s": round(end - start, 3),
+                "ttft_s": round(ttft, 3) if ttft is not None else None, "status": status,
+                "request": self._slim(req_body), "response": response, "usage": usage, "error": error}
+        if "phase" in ev:
+            line["phase"] = ev["phase"]
+        with self._lock:
+            if not self.log.closed:
+                self.log.write(json.dumps(line, ensure_ascii=False, default=str) + "\n")
+                self.log.flush()
+
+
+def summarize(run_dir: Path) -> dict | None:
+    """metrics.json's model.calls / tokens_in / tokens_out / seconds / errors / by_tag, from model.jsonl."""
+    p = Path(run_dir) / "model.jsonl"
+    if not p.exists():
+        return None
+    calls = []
+    for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            calls.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    by_tag: dict[str, dict] = {}
+    for c in calls:
+        row = by_tag.setdefault(c.get("tag") or "(untagged)",
+                                {"calls": 0, "tokens_in": 0, "tokens_out": 0, "seconds": 0.0, "errors": 0})
+        u = c.get("usage") or {}
+        row["calls"] += 1
+        row["tokens_in"] += u.get("in") or 0
+        row["tokens_out"] += u.get("out") or 0
+        row["seconds"] = round(row["seconds"] + (c.get("latency_s") or 0), 3)
+        row["errors"] += 1 if c.get("error") else 0
+    tot = lambda k: sum(r[k] for r in by_tag.values())  # noqa: E731
+    return {"calls": len(calls), "tokens_in": tot("tokens_in"), "tokens_out": tot("tokens_out"),
+            "seconds": round(tot("seconds"), 2), "errors": tot("errors"),
+            "by_tag": dict(sorted(by_tag.items(), key=lambda kv: -kv[1]["calls"]))}

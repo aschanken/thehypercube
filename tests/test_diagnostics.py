@@ -15,6 +15,8 @@ def test_command_tags():
     assert command_tag(": sync; git status") == "sync"
     assert command_tag("  :listing;ls -la") == "listing"
     assert command_tag(": chunk-3.review ; ls") == "chunk-3.review"
+    assert command_tag(": hc-lad sync; cat a") == "hc-lad sync"
+    assert command_tag(":  hc-lad   sync; cat a") == "hc-lad sync"
     assert command_tag("ls; : sync;") == "agent"
     assert command_tag(": just a comment") == "agent"
     assert command_tag("") == "agent" and command_tag(None) == "agent"

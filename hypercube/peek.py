@@ -77,9 +77,9 @@ def render(run_dir: Path, show_output: bool = False) -> str:
     else:
         out.append("  in model calls: not measured (run with --model-log to record it); the time between commands "
                    "is its upper bound")
-    if md.get("by_tag"):
+    if md.get("by_model_tag"):
         out.append("\n## Model calls by tag")
-        for tag, row in md["by_tag"].items():
+        for tag, row in md["by_model_tag"].items():
             out.append(f"  {tag:<16} {row['calls']:>5} calls  in {row['tokens_in']:>8}  out {row['tokens_out']:>7}  "
                        f"{row['seconds']:>8.1f}s" + (f"  errors {row['errors']}" if row.get("errors") else ""))
 
