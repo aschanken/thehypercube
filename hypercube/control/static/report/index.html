@@ -283,6 +283,16 @@ ol, ul { list-style: none; }
 .wr-trips li { grid-template-columns: 18px 46px 1fr; } .wr-trips b:not(.wr-flag) { font-weight: 600; }
 .wr-prose > .wr-facts { margin-top: 18px; }
 
+/* what an attempt left: files that open in place */
+.wr-files { display: grid; border: 1px solid var(--seam); background: var(--panel-2); margin-top: 12px; }
+.wr-file { border-top: 1px solid var(--seam); min-width: 0; } .wr-file:first-child { border-top: 0; }
+.wr-file summary, .wr-file--flat { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 8px 12px; font-size: 12px; cursor: pointer; } .wr-file--flat { cursor: default; color: var(--ink-3); }
+.wr-file summary:hover { background: var(--panel-3); } .wr-file code { font: 500 12px var(--f-mono); overflow-wrap: anywhere; } .wr-file summary span, .wr-file--flat span { color: var(--ink-3); margin-left: auto; white-space: nowrap; }
+.wr-fstate { font: 700 12px/1 var(--f-mono); font-style: normal; width: 10px; } .wr-fstate.is-added { color: var(--pass); } .wr-fstate.is-changed { color: var(--lamp-ink, var(--ink-2)); }
+.wr-fnamed { font: 600 10px/1 var(--f-ui); letter-spacing: .08em; text-transform: uppercase; border: 1px solid currentColor; padding: 2px 4px; color: var(--lamp-ink, var(--ink-2)); }
+.wr-fopen { font-size: 12px; text-decoration: underline; } .wr-fbody { margin: 0; padding: 12px; border-top: 1px solid var(--seam); background: var(--panel); font: 400 12px/1.55 var(--f-mono); max-height: 420px; overflow: auto; white-space: pre; tab-size: 2; }
+.wr-fbody img { display: block; max-width: 100%; height: auto; } .wr-fnote { font-size: 12px; color: var(--ink-3); padding: 8px 12px; }
+
 </style>
 </head>
 <body>
@@ -394,7 +404,7 @@ function tapeSVG(tape, { span, laneH = 3, probes = true, minW = 3.2 } = {}) {
       <h3 class="wr-label">The tape <span>${a.steps ?? a.commands} actions in ${mins(a.agent_s)}${a.private ? ' · private room: kinds, timing and exit codes only' : ''}${o.runHref ? ` · <a target="_top" href="${esc(o.runHref(a.run_id))}">replay this attempt</a>` : ''}</span></h3>
       ${tapeBlock(a, span, moments)}
       ${rivals.length ? `<div class="wr-parallels"><p class="wr-label">The same room in other realities</p>${rivals.map((p) => `<div class="wr-par"><span class="wr-par-who"><i class="wr-lamp is-${p.passed ? 'pass' : 'fail'}"></i>${esc(p.who)}</span><span class="wr-par-tape">${p.tape ? tapeSVG(p.tape, { span, laneH: 2, probes: false }) : `<i class="wr-par-bar" style="width:${Math.min(100, (p.agent_s / span) * 100)}%"></i>`}</span><span class="wr-par-num">${f2(p.score)} · ${clock(p.agent_s)}</span></div>`).join('')}</div>` : ''}
-      ${a.shots && a.shots.length ? `<h3 class="wr-label">What it built <span>photographed as the traps fired; never scored${a.shots.some((sh) => sh.rebuilt) ? ' · taken afterwards, of the room rebuilt from the exact files this attempt left' : ''}</span></h3><div class="wr-shots">${a.shots.map((sh) => `<figure><img src="${esc(o.resolve(sh.url))}" alt="${esc(sh.title || sh.name || sh.file)}" loading="lazy"><figcaption><b>${esc(sh.title || sh.name || sh.file)}</b>${sh.caption ? ` ${esc(sh.caption)}` : ''}</figcaption></figure>`).join('')}</div>` : ''}
+      ${outputBlock(a, o)}
     </section>`;
   }
 
@@ -473,6 +483,36 @@ function tapeSVG(tape, { span, laneH = 3, probes = true, minW = 3.2 } = {}) {
     }
   }
 
+  // What the attempt left: its photographs, then the files it added or changed. A file opens in place: from the
+  // server when this page is served by the control room, from the copy inside the file when it was exported.
+  const size = (n) => (n == null ? '' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+  const KIND = { page: 'page', image: 'image', markdown: 'document', data: 'data', text: 'text', binary: 'binary', font: 'font' };
+  function outputBlock(a, o) {
+    const shots = a.shots || [], out = a.output || null, files = (out && out.files) || [], c = (out && out.counts) || null;
+    if (!shots.length && !(c && (c.added || c.changed || c.deleted))) return '';
+    const short = (p) => String(p).replace(/^\/workspace\//, '');
+    const shown = files.slice(0, 14);
+    const fileRow = (f) => {
+      const url = o.fileUrl && f.kept ? o.fileUrl(a.run_id, f.path) : null, readable = !['image', 'binary', 'font'].includes(f.kind) && (f.content != null || url);
+      const head = `<i class="wr-fstate is-${esc(f.state)}">${f.state === 'added' ? '+' : '~'}</i><code>${esc(short(f.path))}</code>${f.named ? '<b class="wr-fnamed">asked for</b>' : ''}<span>${esc(KIND[f.kind] || f.kind)} · ${size(f.size)}${f.state === 'changed' && (f.plus || f.minus) ? ` · +${f.plus} −${f.minus}` : ''}</span>`;
+      if (f.kind === 'image' && url) return `<details class="wr-file"><summary>${head}</summary><div class="wr-fbody"><img src="${esc(url)}" alt="${esc(short(f.path))}" loading="lazy"></div></details>`;
+      if (!readable) return `<div class="wr-file wr-file--flat">${head}</div>`;
+      return `<details class="wr-file"${f.content != null ? '' : ` data-file="${esc(url)}"`}><summary>${head}${f.kind === 'page' && url ? `<a class="wr-fopen" href="${esc(url)}" target="_blank" rel="noopener">open the page</a>` : ''}</summary><pre class="wr-fbody">${f.content != null ? esc(f.content) : 'Reading…'}</pre></details>`;
+    };
+    return `<h3 class="wr-label">What it left <span>${shots.length ? `photographed as the traps fired; never scored${shots.some((sh) => sh.rebuilt) ? ' · taken afterwards, of the room rebuilt from the exact files this attempt left' : ''}` : ''}${shots.length && c ? ' · ' : ''}${c ? `${c.added} added, ${c.changed} changed, ${c.deleted} deleted` : ''}</span></h3>
+      ${shots.length ? `<div class="wr-shots">${shots.map((sh) => `<figure><img src="${esc(o.resolve(sh.url))}" alt="${esc(sh.title || sh.name || sh.file)}" loading="lazy"><figcaption><b>${esc(sh.title || sh.name || sh.file)}</b>${sh.caption ? ` ${esc(sh.caption)}` : ''}</figcaption></figure>`).join('')}</div>` : ''}
+      ${out && out.private ? '<p class="wr-fnote">Private room: the names and contents of its files are withheld here.</p>' : ''}
+      ${shown.length ? `<div class="wr-files">${shown.map(fileRow).join('')}${files.length > shown.length || (out && out.more) ? `<p class="wr-fnote">and ${files.length - shown.length + ((out && out.more) || 0)} more files</p>` : ''}</div>` : ''}`;
+  }
+  // Opening a file fetches it once.
+  function wireFiles(root) {
+    root.addEventListener('toggle', (e) => {
+      const d = e.target; if (!d.matches || !d.matches('details[data-file]') || !d.open) return;
+      const url = d.dataset.file, pre = d.querySelector('pre'); d.removeAttribute('data-file');
+      fetch(url, { credentials: 'same-origin' }).then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status))))).then((t) => { pre.textContent = t.length > 60000 ? `${t.slice(0, 60000)}\n… cut here: the file is longer` : t; }, () => { pre.textContent = 'This file could not be read from the control room.'; });
+    }, true);
+  }
+
   // While the Warden works: the status log, one note at a time.
   function waiting(root, key, status) {
     const log = (status && status.log) || [];
@@ -492,7 +532,8 @@ function tapeSVG(tape, { span, laneH = 3, probes = true, minW = 3.2 } = {}) {
     if (src) { try { const u = new URL(src, location.href); if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(src) || u.origin !== location.origin) src = null; } catch (e) { src = null; } }
     const base = src ? new URL('..', new URL(src, location.href)).href : '';
     // this page lives in report/, one level below the control room, so server addresses (/api/...) go up one
-    const o = { resolve: (u) => (/^\/api\//.test(u) ? `..${u}` : /^(data:|https?:|\/)/.test(u) || !base ? u : base + u), runHref: !embedded && (key || src) ? (id) => `../index.html${src ? `?fixtures=${encodeURIComponent(base)}` : ''}#/run/${id}?replay=1` : null };
+    const o = { resolve: (u) => (/^\/api\//.test(u) ? `..${u}` : /^(data:|https?:|\/)/.test(u) || !base ? u : base + u), fileUrl: !embedded && key ? (id, path) => `../api/runs/${id}/output/files/${String(path).replace(/^\//, '').split('/').map(encodeURIComponent).join('/')}` : null, runHref: !embedded && (key || src) ? (id) => `../index.html${src ? `?fixtures=${encodeURIComponent(base)}` : ''}#/run/${id}?replay=1` : null };
+    wireFiles(root);
     const show = (R) => { document.title = `${R.label} · report`; render(R, root, o); if (location.hash) { const el = document.getElementById(location.hash.slice(1)); if (el) el.scrollIntoView(); } };
     if (embedded) { try { const d = JSON.parse(embedded); show(d.report || d); } catch (e) { fault(root, 'The report data in this file could not be read.'); } return; }
     if (!src && !key) { fault(root, q.get('src') ? 'That source is not allowed: ?src= takes a relative address on this same server.' : 'Open this page with ?key=<campaign id or s-label>, or export a report from the control room.'); return; }

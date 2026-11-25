@@ -9,6 +9,7 @@ tags: [data, privacy, llm, fine-tuning, gemma]
 limits: {timeout_minutes: 40, max_commands: 300}
 network: {mode: offline}
 watch: [/workspace]
+report: {outputs: ["/workspace/STRATEGY.md"]}
 grading:
   pass_threshold: 0.85
   checks:

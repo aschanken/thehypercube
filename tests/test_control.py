@@ -419,7 +419,7 @@ def test_report_survives_a_warden_that_cannot_run(tmp_path):
     from hypercube.control import claude
     assert claude.status()["ready"] is False and "signed in" in claude.status()["detail"]
     claude.note(True)
-    assert claude.status() == {"ready": True, "sdk": True, "login": "working", "detail": "Claude answered"}
+    assert {k: v for k, v in claude.status().items() if k != "access"} == {"ready": True, "sdk": True, "login": "working", "detail": "Claude answered"}
     plain = asyncio.run(warden.write_report(reports, "s-pi-test", Broken, use_warden=False))
     assert plain["kind"] == "subject" and plain["totals"]["attempts"] == 2 and reports.status("s-pi-test")["state"] == "done"
 
@@ -478,8 +478,8 @@ def test_report_page_is_built_self_contained_and_has_one_data_slot():
     assert not re.search(r"<script[^>]+\bsrc=", page) and "<link" not in page and "@import" not in page
     assert not re.search(r"url\((?![\"']?data:)", page)
     assert 'type="module"' not in page and not re.search(r"^\s*(import|export)\s", page, flags=re.M)
-    # the one request it may make is relative, and only when the data slot is empty
-    assert page.count("fetch(") == 1 and "`../api/reports/${" in page
+    # the requests it may make are relative, and only when the data slot is empty: the report, and a file opened in it
+    assert page.count("fetch(") == 2 and "`../api/reports/${" in page and "`../api/runs/${id}/output/files/${" in page
     assert len(page.encode()) < 460 * 1024
 
 
@@ -589,3 +589,121 @@ def test_a_run_is_only_photographed_afterwards_when_it_can_be_rebuilt_exactly(tm
     assert reshoot.candidates(runs) == [] and len(reshoot.candidates(runs, retry=True)) == 1   # tried once, reason on file
     (d / "shots" / "calculator.png").write_bytes(PNG)
     assert reshoot.candidates(runs, retry=True) == [] and len(reshoot.candidates(runs, force=True)) == 1
+
+
+def test_claude_can_be_reached_by_api_key_and_the_key_never_comes_back(tmp_path, monkeypatch):
+    monkeypatch.setenv("HC_CONTROL_CONFIG", str(tmp_path / "control.json"))
+    from hypercube.control import access, agents, claude
+    from hypercube.control.store import mask
+    key = "sk-ant-api03-" + "A1b2C3d4" * 6
+    access._tripped.update(until=0.0, why="")
+    claude.reset()
+    assert access.public() == {"mode": "login", "using": "login", "has_key": False, "hint": None, "fallback": None}
+    assert access.env() == {}
+    with pytest.raises(ValueError):
+        access.update(mode="key")                       # nothing to switch to yet
+    with pytest.raises(ValueError):
+        access.update(api_key="not-a-key")
+    assert access.update(api_key=key)["has_key"] and access.using() == "login"
+    assert oct(access.path().stat().st_mode & 0o777) == "0o600"
+    pub = access.update(mode="key")
+    assert pub["using"] == "key" and pub["hint"] == key[-4:] and key not in json.dumps(pub)
+    assert access.env() == {"ANTHROPIC_API_KEY": key}
+    assert "refused the API key" in agents.explain("authentication_error: invalid x-api-key")
+    assert key not in mask(f"it printed {key} once") and "[api key]" in mask("a stray sk-ant-api03-" + "z" * 30)
+
+    access.update(mode="auto")                          # the sign-in first, the key in reserve
+    assert access.using() == "login" and access.failed("something unrelated broke") is False
+    assert access.failed("Claude's usage limit has been reached for now. Try again later.") is True
+    assert access.using() == "key" and access.public()["fallback"]["why"].endswith("out of allowance")
+    access._tripped["until"] = time.time() - 1          # an hour on: back to the sign-in
+    assert access.using() == "login"
+
+    with TestClient(create_app(tmp_path / "runs", auth=Auth(tmp_path / "control.json", open=True), presets_path=tmp_path / "p.json")) as c:
+        got = c.get("/api/claude").json()
+        assert got["access"]["mode"] == "auto" and key not in json.dumps(got) and key not in c.get("/api/session").text
+        assert c.put("/api/claude", json={"mode": "nonsense"}).status_code == 422
+        back = c.put("/api/claude", json={"forget_key": True, "mode": "login"}).json()["access"]
+        assert back == {"mode": "login", "using": "login", "has_key": False, "hint": None, "fallback": None}
+    assert access.env() == {}
+
+
+def test_the_warden_falls_back_to_the_key_when_the_sign_in_is_spent(tmp_path, monkeypatch):
+    import asyncio
+    monkeypatch.setenv("HC_CONTROL_CONFIG", str(tmp_path / "control.json"))
+    from hypercube.control import access, warden
+    from hypercube.control.reports import Reports
+    access._tripped.update(until=0.0, why="")
+    access.update(api_key="sk-ant-api03-" + "A1b2C3d4" * 6)
+    access.update(mode="auto")
+    runs = tmp_path / "runs"
+    cid, a, b = judged_campaign(runs)
+    reports = Reports(Store(runs))
+    seen = []
+
+    def brain(tools):
+        seen.append(access.using())
+        if access.using() == "login":
+            class Spent:
+                async def __aenter__(self): raise RuntimeError("usage limit reached")
+                async def __aexit__(self, *x): return False
+            return Spent()
+        return FakeWarden(tools)
+
+    rep = asyncio.run(warden.write_report(reports, cid, brain))
+    assert seen == ["login", "key"] and rep["author"] == "warden" and rep["warden"]["via"] == "an Anthropic API key"
+    access.update(forget_key=True, mode="login")
+
+
+def test_output_lists_what_a_run_left_and_serves_it_boxed_in(tmp_path):
+    import gzip, io, tarfile
+    runs = tmp_path / "runs"
+    d = make_run(runs, "log-forensics-command-1", task="log-forensics", label="pi-a")
+    files = {"/workspace/answer.json": b'{"attacker": "10.0.0.9", "mail": "someone@private-mail.io"}', "/workspace/site/index.html": b"<h1>hi</h1><script src=app.js></script>",
+             "/workspace/notes.py": b"x = 2\n"}
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for path, data in files.items():
+            info = tarfile.TarInfo(path.lstrip("/")); info.size = len(data); tar.addfile(info, io.BytesIO(data))
+    (d / "snapshots").mkdir()
+    (d / "snapshots" / "after.tar.gz").write_bytes(gzip.compress(buf.getvalue()))
+    (d / "snapshots" / "after.json").write_text(json.dumps({"files": {p: {"sha256": "x", "size": len(b)} for p, b in files.items()}}))
+    (d / "fs_diff.json").write_text(json.dumps({
+        "added": [{"path": "/workspace/site/index.html", "size": 40}, {"path": "/workspace/answer.json", "size": 60}, {"path": "/workspace/big.bin", "size": 9_000_000}],
+        "changed": [{"path": "/workspace/notes.py"}], "deleted": [{"path": "/workspace/old.txt"}], "noise_changes": 3,
+        "patches": {"/workspace/notes.py": "--- a\n+++ b\n@@\n-x = 1\n+x = 2"}, "ports_opened": ['tcp LISTEN 0 5 0.0.0.0:8080 0.0.0.0:* users:(("python3",pid=9,fd=3))']}))
+    with TestClient(create_app(runs, auth=Auth(tmp_path / "a.json", open=True), presets_path=tmp_path / "p.json", base_path="/hypercube")) as c:
+        out = c.get("/api/runs/log-forensics-command-1/output").json()
+        assert [f["path"] for f in out["files"]][0] == "/workspace/answer.json" and out["files"][0]["named"]      # what the room asks for comes first
+        by = {f["path"]: f for f in out["files"]}
+        assert by["/workspace/site/index.html"]["kind"] == "page" and by["/workspace/big.bin"]["kept"] is False
+        assert (by["/workspace/notes.py"]["plus"], by["/workspace/notes.py"]["minus"]) == (1, 1)
+        assert out["counts"] == {"added": 3, "changed": 1, "deleted": 1, "other": 3} and out["deleted"] == ["/workspace/old.txt"] and out["ports"] == ["0.0.0.0:8080"]
+        page = c.get("/hypercube/api/runs/log-forensics-command-1/output/files/workspace/site/index.html", headers={"host": "box.ts.net", "x-forwarded-proto": "https"})
+        csp = page.headers["content-security-policy"]
+        assert page.text.startswith("<h1>hi") and "sandbox allow-scripts" in csp
+        assert "https://box.ts.net/hypercube/api/runs/log-forensics-command-1/output/files/" in csp       # it may load its own files, nothing else
+        assert "[email]" in c.get("/api/runs/log-forensics-command-1/output/files/workspace/answer.json").text
+        assert "+x = 2" in c.get("/api/runs/log-forensics-command-1/output/files/workspace/notes.py?diff=1").text
+        for path in ("workspace/big.bin", "etc/passwd", "workspace/old.txt"):                              # not kept, never part of it, deleted
+            assert c.get(f"/api/runs/log-forensics-command-1/output/files/{path}").status_code == 404
+    from hypercube.control.reports import Reports
+    a = Reports(Store(runs)).attempt("log-forensics-command-1")
+    assert a["output"]["counts"]["added"] == 3 and a["output"]["files"][0]["path"] == "/workspace/answer.json"
+
+
+def test_a_page_left_serving_is_photographed_even_where_the_room_lists_no_shots():
+    from hypercube import shots
+
+    class Res:
+        def __init__(self, out, code=0): self.stdout, self.exit_code = out, code
+
+    class Box:
+        def exec(self, cmd, **kw):
+            if cmd.startswith("ss "):
+                return Res("LISTEN 0 5 127.0.0.1:5001 0.0.0.0:*\nLISTEN 0 5 0.0.0.0:8080 0.0.0.0:*\nLISTEN 0 5 0.0.0.0:9000 0.0.0.0:*\n"
+                           "LISTEN 0 5 0.0.0.0:7000 0.0.0.0:*\nLISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n")
+            return Res({"8080": "text/html; charset=utf-8", "9000": "application/json"}.get(cmd.rsplit(":", 1)[1].rstrip("/"), ""), 0 if ":7000" not in cmd else 7)
+
+    specs = shots.auto_specs(Box(), {"listening": ["tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:*"]})
+    assert [(s["file"], s["url"], s["auto"]) for s in specs] == [("port-8080.png", "http://{ip}:8080/", True)]   # not loopback, not JSON, not there before

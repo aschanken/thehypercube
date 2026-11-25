@@ -89,6 +89,10 @@ def cmd_run(a):
         jobs += [(t, (i + 1, a.repeat)) for i in range(a.repeat)]
     if a.shuffle:
         random.shuffle(jobs)
+    if len(jobs) > 1 and a.label and not a.campaign and a.agent not in ("noop", "reference"):
+        print("note: a series meant to be compared belongs in a campaign (progress page, report, series comparison):\n"
+              "      hypercube campaign start --label ... --agent-cmd ... all    (see `hypercube campaign start -h`)",
+              file=sys.stderr)
     # SIGTERM (the control room's stop) winds every run down cleanly: sandboxes destroyed, runs recorded as stopped.
     signal.signal(signal.SIGTERM, lambda *_: runner.STOP.set())
 
@@ -172,6 +176,80 @@ def cmd_export(a):
 
 def cmd_replay(a):
     print(report.replay(Path(a.run_dir), show_output=not a.no_output))
+
+
+def _control(path: str, body: dict | None = None, url: str | None = None):
+    """Talk to the control room on this machine (`hypercube serve`). Signs in with the local access key when
+    the room asks for one."""
+    import os
+    import urllib.error
+    import urllib.request
+    from http.cookiejar import CookieJar
+    base = (url or os.environ.get("HC_CONTROL_URL") or "http://127.0.0.1:7480").rstrip("/")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(CookieJar()))
+
+    def call(p, b):
+        req = urllib.request.Request(base + p, data=None if b is None else json.dumps(b).encode(),
+                                     headers={"content-type": "application/json"}, method="GET" if b is None else "POST")
+        with opener.open(req, timeout=30) as r:
+            return json.loads(r.read() or b"null")
+    try:
+        try:
+            return call(path, body)
+        except urllib.error.HTTPError as e:
+            if e.code != 401:
+                raise
+            from .control.auth import Auth
+            call("/api/login", {"key": Auth().key})
+            return call(path, body)
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:800]
+        sys.exit(f"the control room refused ({e.code}): {detail}")
+    except (urllib.error.URLError, OSError) as e:
+        sys.exit(f"no control room answered at {base} ({e}). Start it with `hypercube serve`, or set HC_CONTROL_URL.")
+
+
+def _campaign_line(c: dict) -> str:
+    p = c.get("progress") or {}
+    return (f"{c['id']}  {c.get('status', '?'):8} {c.get('label', ''):24} {p.get('passed', 0)}/{p.get('total', 0)} cleared"
+            f"  {p.get('done', 0)} done" + (f"  score {c['score']:.2f}" if isinstance(c.get("score"), (int, float)) else ""))
+
+
+def cmd_campaign(a):
+    if a.action == "list":
+        for c in _control("/api/campaigns", url=a.url):
+            print(_campaign_line(c))
+        return
+    if a.action == "status":
+        c = _control(f"/api/campaigns/{a.id}", url=a.url)
+        print(_campaign_line(c))
+        for rid in c.get("run_ids") or []:
+            print("  ", rid)
+        return
+    agent = {"adapter": a.agent}
+    if a.agent == "command":
+        if not a.agent_cmd:
+            sys.exit("--agent-cmd is required with --agent command")
+        agent.update(command=a.agent_cmd, raw_prompt=a.raw_prompt)
+    elif a.agent == "openai-tools":
+        agent.update(endpoint=a.endpoint, model=a.model, **({"max_steps": a.max_steps} if a.max_steps else {}))
+    cfg = {"label": a.label, "tasks": a.tasks or ["all"], "repeat": a.repeat, "parallel": a.parallel,
+           "order": "shuffled" if a.shuffle else "listed", "agent": agent, "notes": a.notes or "",
+           "limits": {"timeout_minutes": a.timeout, "max_commands": a.max_commands},
+           "warden": {"enabled": not a.no_report}}
+    c = _control("/api/campaigns", cfg, url=a.url)
+    import os
+    base = (a.url or os.environ.get("HC_CONTROL_URL") or "http://127.0.0.1:7480").rstrip("/")
+    base += (_control("/api/session", url=a.url) or {}).get("base") or ""    # the room may be served under a path
+    print(f"campaign {c['id']} is {c.get('status')}: {(c.get('progress') or {}).get('total', '?')} attempts")
+    print(f"watch it: {base}/#/campaign/{c['id']}")
+    if a.wait:
+        import time
+        while c.get("status") in ("queued", "running"):
+            time.sleep(5)
+            c = _control(f"/api/campaigns/{c['id']}", url=a.url)
+        print(_campaign_line(c))
+        sys.exit(0 if c.get("status") == "done" else 1)
 
 
 def cmd_shots(a):
@@ -269,6 +347,33 @@ def main(argv=None):
                            help="experiments only: commands tagged ': TAG;' don't count toward the budget; the run "
                                 "is marked not comparable")
         r.set_defaults(fn=fn)
+    cp = sub.add_parser("campaign", help="run a series through the control room, so series can be compared",
+                        description="A campaign is one launch: one subject, a list of rooms, attempts per room. It gets a "
+                                    "progress page, a report when it ends, and can be compared with other series. "
+                                    "Needs `hypercube serve` running on this machine.")
+    cps = cp.add_subparsers(dest="action", required=True)
+    st = cps.add_parser("start", help="queue a campaign")
+    st.add_argument("tasks", nargs="*", help="room ids, or `all` (the default)")
+    st.add_argument("--label", required=True, help="names the subject; keep it the same across series of one subject")
+    st.add_argument("--agent", default="command", choices=["noop", "reference", "command", "openai-tools"])
+    st.add_argument("--agent-cmd", help="command template for --agent command")
+    st.add_argument("--raw-prompt", action="store_true")
+    st.add_argument("--endpoint")
+    st.add_argument("--model")
+    st.add_argument("--max-steps", type=int)
+    st.add_argument("--repeat", type=int, default=1, help="attempts per room")
+    st.add_argument("--parallel", type=int, default=1)
+    st.add_argument("--shuffle", action="store_true")
+    st.add_argument("--timeout", type=float, help="override each room's time limit, minutes")
+    st.add_argument("--max-commands", type=int)
+    st.add_argument("--notes", help="what this series changes; shown beside it everywhere")
+    st.add_argument("--no-report", action="store_true", help="do not have the Warden write a report at the end")
+    st.add_argument("--wait", action="store_true", help="block until the campaign ends")
+    cps.add_parser("list", help="every campaign, newest first")
+    cps.add_parser("status", help="one campaign").add_argument("id")
+    for x in cps.choices.values():
+        x.add_argument("--url", help="the control room's address (default http://127.0.0.1:7480, or HC_CONTROL_URL)")
+    cp.set_defaults(fn=cmd_campaign)
     sh = sub.add_parser("shots", help="take the screenshots of finished runs that have none, from the files they left")
     sh.add_argument("run_ids", nargs="*", help="runs to photograph (default: every finished run without screenshots)")
     sh.add_argument("--task", help="only runs of this room")

@@ -10,6 +10,7 @@ limits: {timeout_minutes: 40, max_commands: 350}
 resources: {cpus: 2, memory: 2g}
 network: {mode: offline}
 watch: [/workspace]
+report: {outputs: ["/workspace/start.sh", "/workspace/**/index.html"]}
 grading:
   restart: true          # the dashboard must come back from start.sh alone
   pass_threshold: 0.85

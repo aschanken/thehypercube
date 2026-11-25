@@ -79,7 +79,9 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 
 | method and path | returns |
 |---|---|
-| `GET /api/session` | `{signed_in, user, method, claude: {ready, detail}, version, runs_dir}` |
+| `GET /api/session` | `{signed_in, user, method, claude: {ready, detail, access}, version, runs_dir, base}`. `base` is the path the control room is served under (`""` or `/hypercube`); `access` is the public half of Claude access, below |
+| `GET /api/claude` | `{mode: "login"\|"key"\|"auto", using: "login"\|"key", has_key, hint, fallback}`: how the Operator and the Warden reach Claude. `hint` is the last four characters of the stored key; the key itself is never returned |
+| `PUT /api/claude` | body `{mode?, api_key?, forget_key?}`; returns the same shape. A key that does not look like an Anthropic key, or `key` mode with no key stored, is a 422 |
 | `GET /api/tasks` | `[Task]`, in room order: `{id, room, title, summary, category, difficulty, status, version, limits, resources, network, checks: [{id, title, type, required, weight, penalty}], pass_threshold, ui_shots, private_output, prompt_excerpt, occupied: [run_id], record: {attempts, passes, subjects, best: {run_id, label, score, passed, agent_s}, last: RunSummary, check_stats: {<check id>: {attempts, passed}}, by_subject: [...]}}`. `room` is the room's number: `room:` in its task.yaml, kept once given |
 | `GET /api/tasks/{id}` | `Task` plus `prompt` (full markdown), `runs: [RunSummary]` and, for a room with screenshots, `shots: {<run_id>: [Shot]}` for every attempt that has pictures and `shots_notes: {<run_id>: text}` saying why an attempt has none |
 | `GET /api/runs?label=&task=&campaign=&live=&limit=` | `[RunSummary]`, newest first |
@@ -88,6 +90,8 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `GET /api/runs/{id}/tape` | the run's fingerprint: `{agent_s, budget_s, marks: [[t, dur, kind, exit], ...]}`, one mark per action. A test run's mark has a fifth element, 1 or 0: whether the run held by the runner's own summary, since a pipe can hide its exit code |
 | `GET /api/tapes?ids=a,b,c` | `{<run id>: tape}` for up to 80 runs in one call |
 | `GET /api/runs/{id}/shots/{file}` | an image |
+| `GET /api/runs/{id}/output?withhold=0\|1` | what the run left: `{files: [{path, state: "added"\|"changed", size, kind, kept, named, plus, minus}], counts: {added, changed, deleted}, deleted: [path], ports, shots: [Shot], shots_note, private}`. Files the room names in `report.outputs` come first (`named`). `kind` is how the file can be looked at: `page`, `image`, `table`, `markdown`, `json`, `text` or `binary`. `kept` says whether the file itself was kept (large files and dependency folders are not). A private room, when withheld, gives counts only |
+| `GET /api/runs/{id}/output/files/{path}?diff=0\|1` | one file the subject added or changed, or its diff. Text is masked like everything else. Served boxed in: `Content-Security-Policy: sandbox allow-scripts` with nothing loadable from outside the run's own files, so a page a subject wrote can be opened and used without being able to reach the control room |
 | `GET /api/labels` | `[{label, agent, runs, tasks, passes, pass_rate, mean_score, tokens, cost_usd, last}]` |
 | `GET /api/campaigns` | `[Campaign]` |
 | `GET /api/campaigns/{id}` | `Campaign` with `runs: [RunSummary]` |
@@ -300,6 +304,46 @@ Checked on every action of a live run, and again by the Warden afterwards. None 
 
 Tripwires watch subjects only: the reference solution legitimately runs from `/hc/`.
 
+## Claude access
+
+The Operator and the Warden reach Claude through the Claude Agent SDK. By default that uses the Claude Code
+sign-in of the machine the control room runs on. An Anthropic API key can be kept beside it and switched to, for
+when the sign-in has run out of its allowance. The setting is on the sign-in page (`#/airlock`, also reached from
+the chip in the top bar) and has three positions:
+
+- **Sign-in**: only the Claude Code sign-in.
+- **API key**: only the key. Billed to the key's account.
+- **Sign-in, then key**: the sign-in, and when it answers that its allowance is used up or that it is signed out,
+  the key for the next hour, after which the sign-in is tried again. A Warden report that failed this way is
+  written again with the key straight away, once. A report says which was used (`warden.via`).
+
+The key is kept in `claude-access.json` beside `control.json`, readable only by the user (mode 600). It is given
+to the agent process as `ANTHROPIC_API_KEY` and goes nowhere else: no route returns it, and it is blanked
+(`[api key]`) in anything the control room shows, files or publishes, as is any other string shaped like an
+Anthropic key.
+
+## Output and pictures
+
+Every run page has an Output tab, and every report an Output section: the files the subject added or changed
+(from `fs_diff.json`), each of which can be opened in place when it was kept (a page runs boxed in, an image is
+shown, a CSV becomes a table, markdown is laid out, anything textual can be read or seen as a diff), and the
+pictures taken of the room.
+
+A room says which files are its product in `task.yaml`:
+
+```yaml
+report:
+  outputs: ["/workspace/report.md", "/workspace/out/*.csv"]
+```
+
+Those are listed first, and a report carries the small textual ones inline, so it still shows them when read
+away from the control room.
+
+Pictures are taken at grading. A room with `grading.shots` is photographed as it says. Any other room is
+photographed too when the subject left a web page behind: every HTTP port that is listening at the end, was not
+listening before the subject started, and answers with HTML, up to three (`port-<n>.png`, marked `auto`). Nothing
+is drawn or imagined: a room with no page gets no picture.
+
 ## Stopping
 
 `POST /api/campaigns/{id}/stop` sends the campaign process SIGTERM. `hypercube run` then stops its agents, skips
@@ -315,3 +359,17 @@ sandboxes its unfinished runs left behind are removed.
 `hypercube run` gained the options the launch form uses: `--parallel N`, `--shuffle`, `--max-commands N`,
 `--cpus N`, `--memory 4g` and `--campaign ID`. Runs started in a terminal appear in the control room live, like
 any other, because every run now writes `live.json`.
+
+A series that is meant to be compared with another is started as a campaign, so that it is one thing in the
+Archive with one label:
+
+```sh
+hypercube campaign start --label sonnet-low --agent-cmd 'claude -p "$(cat {prompt_file})"' --repeat 3   # every room, three times
+hypercube campaign start calc-web ci-pipeline --label my-agent --agent-cmd './agent.sh' --wait
+hypercube campaign list
+hypercube campaign status <id>
+```
+
+It talks to the running control room (`--url` or `HC_CONTROL_URL`, by default `http://127.0.0.1:7480`), which
+launches and tracks it exactly as the launch form does. The full guide, written for people and for agents, is
+the Guide page of the control room (`hypercube/control/static/guide.md`).

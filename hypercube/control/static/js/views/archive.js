@@ -27,9 +27,11 @@ function Matrix({ labels, runs, pick, picked, onRoom, room }) {
   </div>`;
 }
 
+const RECENT = 10;   // the attempts card opens on the latest few; the rest are one press away
+
 export function ArchiveView({ query }) {
   const st = useAsync(async () => { const [runs, labels, camps] = await Promise.all([api.runs({}), api.labels(), api.campaigns()]); const tapes = await api.tapes(runs.slice(0, 120).map((r) => r.run_id)); return { runs, labels, camps, tapes }; }, []);
-  const [subject, setSubject] = useState(query.subject || ''), [room, setRoom] = useState(query.room || ''), [out, setOut] = useState('all'), [picked, setPicked] = useState([]), [base, setBase] = useState(false), [n, setN] = useState(40);
+  const [subject, setSubject] = useState(query.subject || ''), [room, setRoom] = useState(query.room || ''), [out, setOut] = useState('all'), [picked, setPicked] = useState([]), [base, setBase] = useState(false), [n, setN] = useState(RECENT);
   const pick = (l) => setPicked((p) => (p.includes(l) ? p.filter((x) => x !== l) : [...p.slice(-1), l]));
   return html`<div class="archive"><${Async} state=${st} what="Reading the archive">${({ runs, labels, camps, tapes }) => {
     if (!runs.length) return html`<${Empty} title="The archive is empty" action=${html`<${Btn} href="#/launch" kind="lamp" icon="plus">Send the first subject in<//>`}>No subject has entered a room yet. Every attempt launched from here or from a terminal is kept in the runs folder and shows up on this page.<//>`;
@@ -38,8 +40,7 @@ export function ArchiveView({ query }) {
     return html`
     <header class="page-head"><div><h1 class="stencil">The archive</h1><p class="page-sub">${runs.length} attempts by ${labels.length} subjects across ${camps.length} campaigns</p></div>
       <label class="check"><input type="checkbox" id="arch-base" checked=${base} onChange=${(e) => setBase(e.target.checked)} /> show baselines (reference, do-nothing)</label></header>
-    <${Plate} title="Subjects by room" meta="one lamp per attempt, newest first" flush><${Matrix} labels=${ls} runs=${runs} pick=${pick} picked=${picked} room=${room} onRoom=${setRoom} /><//>
-    <${Plate} title="Attempts" meta=${`${shown.length} shown`} flush actions=${html`<div class="filters">
+    <${Plate} title="Attempts" meta=${shown.length > n ? `the ${n} most recent of ${shown.length}` : `${shown.length} shown, newest first`} flush actions=${html`<div class="filters">
         <label class="select"><span class="sr">Subject</span><select id="arch-subject" value=${subject} onChange=${(e) => setSubject(e.target.value)}><option value="">every subject</option>${ls.map((l) => html`<option value=${l.label}>${l.label}</option>`)}</select></label>
         <label class="select"><span class="sr">Room</span><select id="arch-room" value=${room} onChange=${(e) => setRoom(e.target.value)}><option value="">every room</option>${rooms.value.map((r) => html`<option value=${r.id}>${r.designation} ${r.title}</option>`)}</select></label>
         <${Seg} small label="Outcome" value=${out} onChange=${setOut} options=${[{ value: 'all', label: 'all' }, { value: 'pass', label: 'cleared' }, { value: 'fail', label: 'sealed' }, { value: 'live', label: 'live' }]} /></div>`}>
@@ -51,9 +52,14 @@ export function ArchiveView({ query }) {
           <td class="runtable-tape"><a href=${`#/run/${r.run_id}`} aria-label="Open this attempt"><${Tape} tape=${tapes[r.run_id]} span=${r.budget_s * 0.6} lanes=${2} /></a></td>
           <td class="num">${clockStr(r.agent_s)}</td><td class="num">${r.commands}</td><td class="num">${r.tokens ? compact(r.tokens) : '–'}</td><td class="num">${usd(r.cost_usd)}</td>
           <td class="runtable-act"><a class="iconbtn" href=${`#/run/${r.run_id}`} title="Open" aria-label="Open"><${Icon} name="open" /></a>${!r.live && html`<a class="iconbtn" href=${`#/run/${r.run_id}?replay=1`} title="Replay" aria-label="Replay"><${Icon} name="replay" /></a>`}</td></tr>`)}</tbody></table></div>
-        ${shown.length > n && html`<button type="button" class="more" onClick=${() => setN(n + 60)}>${shown.length - n} more attempts</button>`}`
+        ${(shown.length > n || n > RECENT) && html`<div class="more-row">
+          ${shown.length > n && html`<button type="button" class="more" onClick=${() => setN(n + 50)}>Show ${Math.min(50, shown.length - n)} more</button>`}
+          ${shown.length > n + 50 && html`<button type="button" class="more" onClick=${() => setN(shown.length)}>Show all ${shown.length}</button>`}
+          ${n > RECENT && html`<button type="button" class="more" onClick=${() => setN(RECENT)}>Collapse to the latest ${RECENT}</button>`}</div>`}`
       : html`<${Empty} title="Nothing matches">No attempt fits these filters. <button type="button" class="link" onClick=${() => { setSubject(''); setRoom(''); setOut('all'); }}>Clear them</button><//>`}
     <//>
+    <${Plate} title="Subjects by room" meta="one lamp per attempt, newest first" flush><${Matrix} labels=${ls} runs=${runs} pick=${pick} picked=${picked} room=${room} onRoom=${setRoom} /><//>
+    <p class="guide-tip"><b>Comparing series?</b> Runs only line up as a series when they were started as a campaign. <a class="link" href="#/guide">How to run a series as a campaign</a></p>
     <${Plate} title="Campaigns" flush><div class="camptable">${camps.map((c) => html`<a class="camprow" href=${`#/campaign/${c.id}`}>
       <${Lamp} state=${c.status === 'running' ? 'live' : c.status === 'queued' ? 'off' : c.progress.failed ? 'fail' : 'pass'} pulse=${c.status === 'running'} /><b>${c.label}</b><span class="dim">${c.status}</span>
       <span class="crow-pips">${Array.from({ length: c.progress.total }, (_, i) => html`<i class=${i < c.progress.passed ? 'is-pass' : i < c.progress.done ? 'is-fail' : ''}></i>`)}</span>

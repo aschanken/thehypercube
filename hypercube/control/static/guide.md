@@ -1,0 +1,70 @@
+# Running a series as a campaign
+
+A **campaign** is one launch: one subject, a list of rooms, a number of attempts per room. Everything it starts
+is tied together under one id, which is what makes two series comparable afterwards.
+
+Use a campaign whenever the question is "how does X do", "is X better than Y" or "did the change help". Use a
+bare `hypercube run` only to try a single room by hand.
+
+## What a campaign gives you that loose runs do not
+
+- **One page for the series**: progress room by room, a stop button, the console.
+- **A report when it ends**: the Warden reads every attempt, judges what the graders could not, and files it.
+- **A clean comparison**: the archive compares campaigns of the same subject against each other, and subjects
+  against each other, room by room. Loose runs with the same label are lumped together and cannot be told apart
+  as series.
+- **One at a time**: campaigns queue, so two series never fight over the machine and skew each other's timings.
+
+## Three ways to start one
+
+**From this page.** Open the [Launch bay](#/launch), describe the series to the Operator or fill the form, and
+press launch.
+
+**From a terminal on the machine** (this is the one for scripts and for other Claude sessions):
+
+```
+hypercube campaign start --label pi-sonnet --agent command \
+  --agent-cmd 'pi -p "$(cat {prompt_file})" --model sonnet' \
+  --repeat 3 --notes "after the prompt change" all
+```
+
+`all` runs every room; name rooms instead to run a few (`calc-web nginx-proxy`). Add `--wait` to block until it
+ends and print the result. `hypercube campaign list` and `hypercube campaign status <id>` read them back.
+
+**Over HTTP**, from anything that can reach the control room:
+
+```
+curl -s -X POST {BASE}/api/campaigns -H 'content-type: application/json' -d '{
+  "label": "pi-sonnet", "tasks": ["all"], "repeat": 3,
+  "agent": {"adapter": "command", "command": "pi -p \"$(cat {prompt_file})\" --model sonnet"},
+  "notes": "after the prompt change"
+}'
+```
+
+The answer carries the campaign's `id`; `GET {BASE}/api/campaigns/<id>` follows it. `POST
+{BASE}/api/campaigns/validate` checks a config without starting anything.
+
+## Making series comparable
+
+1. **Keep the label the same for the same subject.** `pi-sonnet` today and `pi-sonnet` next week are two series
+   of one subject. Do not put a counter or a date in the label: the campaign already has both.
+2. **Change one thing per series**, and say what in `--notes`. The notes are shown beside the series everywhere.
+3. **Run the same rooms.** `all` is the safe choice. A series that skipped rooms can only be compared on the
+   rooms both ran.
+4. **Repeat at least 3 times** when the difference you are looking for is small. One attempt per room tells you
+   whether something works, not how reliably.
+5. **Leave `parallel` at 1** if you care about timings or resource figures.
+6. **Do not start loose runs under a campaign's label.** They would be counted with the subject but belong to no
+   series.
+
+## Reading the result
+
+- [The archive](#/archive) lists campaigns at the bottom and every attempt at the top.
+- A campaign's page shows its rooms and links to its report.
+- A report compares the subject's attempts with every other subject's latest attempt in the same rooms.
+
+## For agents working in this repository
+
+If you are a Claude session asked to evaluate, compare or benchmark something with TheHypercube, start a
+campaign with `hypercube campaign start` (or the HTTP call above), not a loop of `hypercube run`. Report the
+campaign id and its page (`{BASE}/#/campaign/<id>`) back to the person.

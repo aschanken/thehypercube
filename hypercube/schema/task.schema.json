@@ -60,7 +60,8 @@
     },
     "report": {
       "type": "object", "additionalProperties": false,
-      "properties": {"private_output": {"type": "boolean"}}
+      "properties": {"private_output": {"type": "boolean"},
+                     "outputs": {"type": "array", "items": {"type": "string"}, "description": "Paths (globs allowed) of what the subject is asked to produce. The control room's output card lists them first."}}
     },
     "ready": {
       "type": "object", "additionalProperties": false,

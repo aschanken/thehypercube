@@ -13,6 +13,7 @@ import time
 from typing import Any, Callable
 
 from . import claude
+from . import access
 from .agents import Translator, build_options, explain, tool_error, tool_result
 from .reports import Reports, adjusted_score
 from .store import mask
@@ -256,25 +257,36 @@ async def write_report(reports: Reports, key: str, brain: Callable[[WardenTools]
         reports.set_status(key, "done", "report built without the Warden")
         return data
     tools = WardenTools(reports, key, data, note=lambda s: reports.set_status(key, "judging", s))
-    problem, cost = None, None
     started = time.time()
-    try:
-        async with brain(tools) as agent:
-            n = len(data["attempts"])
-            await agent.query(f"The campaign for subject {data['label']!r} has ended: {n} attempt{'s' if n != 1 else ''} "
-                              f"across {data['totals']['rooms']} room{'s' if data['totals']['rooms'] != 1 else ''}. "
-                              "Read the record, judge what is yours to judge, and file the report.")
-            translate = Translator()
-            async for msg in agent.receive_response():
-                for ev in translate(msg):
-                    if ev["type"] == "done":
-                        cost = ev.get("cost_usd")
-                        if ev.get("is_error"):
-                            problem = ev.get("message")
-                    elif ev["type"] == "error":
-                        problem = ev["message"]
-    except Exception as e:
-        problem = explain(f"{type(e).__name__}: {e}")
+
+    async def once() -> tuple[str | None, float | None]:
+        problem, cost = None, None
+        try:
+            async with brain(tools) as agent:
+                n = len(data["attempts"])
+                await agent.query(f"The campaign for subject {data['label']!r} has ended: {n} attempt{'s' if n != 1 else ''} "
+                                  f"across {data['totals']['rooms']} room{'s' if data['totals']['rooms'] != 1 else ''}. "
+                                  "Read the record, judge what is yours to judge, and file the report.")
+                translate = Translator()
+                async for msg in agent.receive_response():
+                    for ev in translate(msg):
+                        if ev["type"] == "done":
+                            cost = ev.get("cost_usd")
+                            if ev.get("is_error"):
+                                problem = ev.get("message")
+                        elif ev["type"] == "error":
+                            problem = ev["message"]
+        except Exception as e:
+            problem = explain(f"{type(e).__name__}: {e}")
+        return problem, cost
+
+    problem, cost = await once()
+    via = access.using()
+    if tools.narrative is None and access.failed(problem, claude.signed_out(problem)):
+        reports.set_status(key, "judging", "the Claude sign-in could not answer; trying again with the API key")
+        claude.reset()
+        problem, cost = await once()   # the sign-in is spent or signed out, and a key is on file for that
+        via = access.using()
     if tools.narrative is None and problem is None:
         problem = "the Warden finished without filing a report"
     data["judgments"], data["findings"] = tools.judgments, tools.findings
@@ -284,7 +296,8 @@ async def write_report(reports: Reports, key: str, brain: Callable[[WardenTools]
         data["narrative"], data["author"] = tools.narrative, "warden"
     if tools.narrative is not None or claude.signed_out(problem):
         claude.note(tools.narrative is not None, problem or "")
-    data["warden"] = {"seconds": round(time.time() - started, 1), "cost_usd": cost, "problem": problem}
+    data["warden"] = {"seconds": round(time.time() - started, 1), "cost_usd": cost, "problem": problem,
+                      "via": "an Anthropic API key" if via == "key" else "the Claude sign-in"}
     data = mask(data)
     reports.save(key, data)
     reports.set_status(key, "done" if tools.narrative is not None else "failed",

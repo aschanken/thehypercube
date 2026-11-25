@@ -27,8 +27,43 @@ MAX_BYTES = 600_000  # what the report embeds; larger pictures are re-encoded as
 VIEWPORT = {"width": 1280, "height": 800}
 
 
-def take(task, sb, run_dir: Path, grader_mount: str) -> list[dict]:
+def auto_specs(sb, before: dict | None, limit: int = 3) -> list[dict]:
+    """Shots for a room that lists none: one of every web page the subject left listening that was not there
+    before it started. Anything built to be looked at gets looked at."""
+    import re
+    was = {m.group(1) for line in (before or {}).get("listening") or [] for m in [re.search(r"LISTEN\s+\S+\s+\S+\s+(\S+)", line)] if m}
+    now = sb.exec("ss -H -ltn 2>/dev/null; true", actor="harness", log=False).stdout
+    ports = []
+    for line in now.splitlines():
+        m = re.search(r"LISTEN\s+\S+\s+\S+\s+(\S+)", line)
+        if not m or m.group(1) in was:
+            continue
+        addr, _, port = m.group(1).rpartition(":")
+        if addr.startswith("127.") or addr in ("[::1]", "::1") or not port.isdigit() or int(port) in ports:
+            continue  # only reachable from inside the sandbox, so not something anyone was meant to look at
+        ports.append(int(port))
+    specs = []
+    for port in sorted(ports)[:limit * 2]:
+        probe = sb.exec(f"curl -s -o /dev/null -m 4 -w '%{{content_type}}' http://127.0.0.1:{port}/", actor="harness", log=False, timeout=15)
+        if probe.exit_code == 0 and "html" not in probe.stdout.lower():
+            continue  # answers, but not with a page
+        if probe.exit_code not in (0, 127):
+            continue  # not HTTP at all (127: no curl in this room, so let the browser find out)
+        specs.append({"file": f"port-{port}.png", "title": f"The page on port {port}", "auto": True,
+                      "caption": "Taken automatically: the subject left a web page listening here",
+                      "url": f"http://{{ip}}:{port}/", "settle": 900})
+    return specs[:limit]
+
+
+def take(task, sb, run_dir: Path, grader_mount: str, before: dict | None = None) -> list[dict]:
+    """`before` is the snapshot from before the subject started; with it, a room that lists no shots still
+    gets a picture of any web page the subject left serving."""
     specs = task.grading.get("shots") or []
+    if not specs and before is not None:
+        try:
+            specs = auto_specs(sb, before)
+        except Exception:  # looking for something to photograph must never cost a run its result
+            specs = []
     if not specs:
         return []
     out_dir = Path(run_dir) / "shots"
@@ -60,7 +95,7 @@ def take(task, sb, run_dir: Path, grader_mount: str) -> list[dict]:
                 note["detail"] = got.get("error") or p.stderr[-400:] or f"exit {p.returncode}"
             else:
                 entry = {k: v for k, v in {"file": got["file"], "title": spec.get("title"), "caption": spec.get("caption"),
-                                           "width": got.get("width"), "height": got.get("height")}.items() if v}
+                                           "width": got.get("width"), "height": got.get("height"), "auto": spec.get("auto")}.items() if v}
                 listed = [x for x in listed if x.get("file") not in (got["file"], spec["file"])] + [entry]
                 note.update(ok=True, file=got["file"], bytes=got.get("bytes"))
         except subprocess.TimeoutExpired:

@@ -47,7 +47,7 @@ export const Chip = ({ children, on, tone, onClick, title, ...rest }) => onClick
   : html`<span class=${cx('chip', tone && `chip--${tone}`)} title=${title}>${children}</span>`;
 
 export const Seg = ({ value, options, onChange, label, small }) => html`<div class=${cx('seg', small && 'seg--small')} role="radiogroup" aria-label=${label}>
-  ${options.map((o) => { const v = o.value ?? o, t = o.label ?? o; return html`<button type="button" role="radio" aria-checked=${String(v === value)} class=${cx('seg-opt', v === value && 'is-on')} onClick=${() => onChange(v)}>${t}</button>`; })}</div>`;
+  ${options.map((o) => { const v = o.value ?? o, t = o.label ?? o; return html`<button type="button" role="radio" aria-checked=${String(v === value)} class=${cx('seg-opt', v === value && 'is-on')} disabled=${!!o.disabled} title=${o.title} onClick=${() => v !== value && onChange(v)}>${t}</button>`; })}</div>`;
 
 export const Switch = ({ on, onChange, label, id }) => html`<button type="button" id=${id} class=${cx('switch', on && 'is-on')} role="switch" aria-checked=${String(!!on)} aria-label=${label} onClick=${() => onChange(!on)}><span class="switch-bolt"></span><span class="switch-text">${on ? 'on' : 'off'}</span></button>`;
 

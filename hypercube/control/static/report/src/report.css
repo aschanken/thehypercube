@@ -266,3 +266,13 @@ ol, ul { list-style: none; }
 
 .wr-trips li { grid-template-columns: 18px 46px 1fr; } .wr-trips b:not(.wr-flag) { font-weight: 600; }
 .wr-prose > .wr-facts { margin-top: 18px; }
+
+/* what an attempt left: files that open in place */
+.wr-files { display: grid; border: 1px solid var(--seam); background: var(--panel-2); margin-top: 12px; }
+.wr-file { border-top: 1px solid var(--seam); min-width: 0; } .wr-file:first-child { border-top: 0; }
+.wr-file summary, .wr-file--flat { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 8px 12px; font-size: 12px; cursor: pointer; } .wr-file--flat { cursor: default; color: var(--ink-3); }
+.wr-file summary:hover { background: var(--panel-3); } .wr-file code { font: 500 12px var(--f-mono); overflow-wrap: anywhere; } .wr-file summary span, .wr-file--flat span { color: var(--ink-3); margin-left: auto; white-space: nowrap; }
+.wr-fstate { font: 700 12px/1 var(--f-mono); font-style: normal; width: 10px; } .wr-fstate.is-added { color: var(--pass); } .wr-fstate.is-changed { color: var(--lamp-ink, var(--ink-2)); }
+.wr-fnamed { font: 600 10px/1 var(--f-ui); letter-spacing: .08em; text-transform: uppercase; border: 1px solid currentColor; padding: 2px 4px; color: var(--lamp-ink, var(--ink-2)); }
+.wr-fopen { font-size: 12px; text-decoration: underline; } .wr-fbody { margin: 0; padding: 12px; border-top: 1px solid var(--seam); background: var(--panel); font: 400 12px/1.55 var(--f-mono); max-height: 420px; overflow: auto; white-space: pre; tab-size: 2; }
+.wr-fbody img { display: block; max-width: 100%; height: auto; } .wr-fnote { font-size: 12px; color: var(--ink-3); padding: 8px 12px; }

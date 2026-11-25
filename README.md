@@ -215,6 +215,14 @@ queued one at a time, up to four rooms in parallel), stop them, and watch any ru
 from a terminal. Finished runs can be replayed at up to 64x. See [docs/control-room.md](docs/control-room.md)
 for the API and the event streams.
 
+A series meant to be compared with another is started as a campaign, from the launch form or from a terminal:
+`hypercube campaign start all --label my-agent --agent-cmd './agent.sh' --repeat 3` (then `campaign list`,
+`campaign status <id>`). The control room's Guide page says how to make series comparable.
+
+Each run page and report has an Output section: the files the subject left, opened in place, and pictures of
+any page it built. The Operator and the Warden use the machine's Claude Code sign-in; an Anthropic API key can be
+stored beside it on the sign-in page and switched to, by hand or automatically when the sign-in runs out.
+
 ## Environment variables
 
 | variable | purpose |
