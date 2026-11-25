@@ -23,7 +23,11 @@ from ..config import REPO_ROOT
 from . import subjects as subjectsmod
 from .store import Store, pid_alive
 
-ADAPTERS = ("command", "openai-tools", "reference", "noop")
+ADAPTERS = ("command", "console", "openai-tools", "reference", "noop")
+HOST = re.compile(r"^[A-Za-z0-9*]([A-Za-z0-9.*-]{0,251}[A-Za-z0-9])?$")
+RELAY = re.compile(r"^\d{1,5}(=[A-Za-z0-9.-]{1,253}:\d{1,5})?$")
+KIT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:-]{0,127}$")
+SIZE = re.compile(r"^\d{2,3}x\d{1,3}$")
 LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
 MEMORY = re.compile(r"^\d+(\.\d+)?[kmgKMG]?[bB]?$")
@@ -98,6 +102,30 @@ def validate(raw: dict, task_ids: list[str]) -> dict:
         elif "{prompt_file}" not in cmd and "{prompt}" not in cmd and "HC_PROMPT_FILE" not in cmd:
             err["agent.command"] = "the template must use {prompt_file} or {prompt}, or the agent never sees the task"
         agent.update(command=cmd, raw_prompt=bool(a.get("raw_prompt")))
+    elif adapter == "console":
+        # the agent inside the room on a recorded terminal: its kit, and the one line out to its model
+        cmd = str(a.get("command") or "").strip()
+        if not cmd:
+            err["agent.command"] = "the command template is required"
+        elif "{prompt_file}" not in cmd and "{prompt}" not in cmd and "HC_PROMPT_FILE" not in cmd:
+            err["agent.command"] = "the template must use {prompt_file} or {prompt}, or the agent never sees the task"
+        kit = str(a.get("kit") or "").strip()
+        if kit and not KIT.match(kit):
+            err["agent.kit"] = "a kit's name, as given to `hypercube kit --name`"
+        lists = {}
+        for key, rx, what in (("allow", HOST, "host names, such as api.anthropic.com"), ("relay", RELAY, "a port, or PORT=HOST:PORT"),
+                              ("env", ENV_NAME, "the NAMES of environment variables on this machine, never their values")):
+            v = a.get(key) or []
+            v = [x.strip() for x in (v.split(",") if isinstance(v, str) else v) if str(x).strip()]
+            if any(not rx.match(str(x)) for x in v):
+                err[f"agent.{key}"] = what
+            elif key == "env" and any(x not in os.environ for x in v):
+                err["agent.env"] = ", ".join(x for x in v if x not in os.environ) + " is not set in the server's environment"
+            lists[key] = [str(x) for x in v]
+        size = str(a.get("size") or "").strip()
+        if size and not SIZE.match(size):
+            err["agent.size"] = "columns x rows, such as 120x36"
+        agent.update(command=cmd, kit=kit or None, size=size or None, **lists)
     elif adapter == "openai-tools":
         endpoint, model = str(a.get("endpoint") or "").strip(), str(a.get("model") or "").strip()
         if not re.match(r"^https?://", endpoint):
@@ -148,6 +176,13 @@ def validate(raw: dict, task_ids: list[str]) -> dict:
         err["resources.memory"] = "a Docker size such as 2g or 512m"
     out["resources"]["memory"] = mem or None
 
+    # harness diagnostics: off unless asked for, exactly as on `hypercube run`
+    dg = raw.get("diagnostics") if isinstance(raw.get("diagnostics"), dict) else {}
+    out["diagnostics"] = {k: bool(dg.get(k)) for k in ("checkpoints", "phases", "grader_detail")}
+    upstream = str(dg.get("model_log") or "").strip()
+    if upstream and not re.match(r"^https?://", upstream):
+        err["diagnostics.model_log"] = "the model server's http(s) address, such as http://127.0.0.1:8091"
+    out["diagnostics"]["model_log"] = upstream or None
     out["keep"] = bool(raw.get("keep"))
     w = raw.get("warden") if isinstance(raw.get("warden"), dict) else {}
     out["warden"] = {"enabled": bool(w.get("enabled", True))}
@@ -163,8 +198,18 @@ def argv(config: dict, campaign_id: str, python: str = sys.executable) -> list[s
            "--repeat", str(config["repeat"]), "--parallel", str(config["parallel"]), "--campaign", campaign_id]
     if a["adapter"] == "command":
         cmd += ["--agent-cmd", a["command"]] + (["--raw-prompt"] if a.get("raw_prompt") else [])
+    elif a["adapter"] == "console":
+        cmd += ["--agent-cmd", a["command"]]
+        cmd += ["--agent-kit", a["kit"]] if a.get("kit") else []
+        cmd += ["--console-size", a["size"]] if a.get("size") else []
+        for flag, key in (("--agent-allow", "allow"), ("--agent-relay", "relay"), ("--agent-env", "env")):
+            for v in a.get(key) or []:
+                cmd += [flag, v]
     elif a["adapter"] == "openai-tools":
         cmd += ["--endpoint", a["endpoint"], "--model", a["model"], "--max-steps", str(a["max_steps"])]
+    dg = config.get("diagnostics") or {}          # a campaign saved before diagnostics has none
+    cmd += [f for f, k in (("--checkpoints", "checkpoints"), ("--phases", "phases"), ("--grader-detail", "grader_detail")) if dg.get(k)]
+    cmd += ["--model-log", dg["model_log"]] if dg.get("model_log") else []
     if config["order"] == "shuffled":
         cmd.append("--shuffle")
     if config["keep"]:

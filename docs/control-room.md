@@ -132,8 +132,11 @@ campaign occupies at once.
   "parallel": 1,                         // rooms occupied at once, 1 to 4 (resource figures are cleanest at 1)
   "order": "listed",                     // listed | shuffled
   "agent": {
-    "adapter": "command",                // command | openai-tools | reference | noop
-    "command": "pi -p ... {prompt_file}",// command: the template (see adapters.py)
+    "adapter": "command",                // command | console | openai-tools | reference | noop
+    "command": "pi -p ... {prompt_file}",// command, console: the template (see adapters.py)
+    "kit": null, "size": null,           // console: the agent's kit (`hypercube kit`), the terminal's size
+    "allow": [], "relay": [],            // console: hosts the room may reach; ports forwarded to this machine
+    "env": [],                           // console: NAMES of variables in the server's environment, for the agent only
     "raw_prompt": false,                 // command: skip the sandbox preamble
     "endpoint": null, "model": null,     // openai-tools
     "api_key_env": "HC_AGENT_API_KEY",   // openai-tools: the NAME of an env var, never the key itself
@@ -141,6 +144,8 @@ campaign occupies at once.
   },
   "limits": {"timeout_minutes": null, "max_commands": null},   // null keeps each task's own
   "resources": {"cpus": null, "memory": null},                 // null keeps each task's own
+  "diagnostics": {"checkpoints": false, "phases": false, "grader_detail": false,
+                  "model_log": null},    // as the flags on `hypercube run` (README, "Harness diagnostics")
   "keep": false,                         // leave containers up afterwards
   "warden": {"enabled": true},           // judge and write the report when the campaign ends
   "notes": ""

@@ -32,6 +32,17 @@ hypercube campaign start all --harness locallad --model bonsai-2.5 --setup remot
   --agent-cmd './run-locallad.sh {prompt_file}' --repeat 3
 ```
 
+```
+# the agent inside the room on a recorded terminal (README, "Console mode"), with every model call logged:
+hypercube campaign start all --harness locallad --model bonsai-2.5 --setup in-room \
+  --agent console --agent-kit locallad --agent-relay 8091 \
+  --agent-cmd 'lad --endpoint http://model-host:8091/v1 --prompt-file {prompt_file}' --repeat 3
+```
+
+A campaign takes the diagnostics flags of `hypercube run` too: `--diagnose` (or `--checkpoints`, `--phases`,
+`--grader-detail`) and `--model-log <model server>`. A console series and a hatch series measure different
+things: give them different setups, and compare like with like.
+
 `all` runs every room; name rooms instead to run a few (`calc-web nginx-proxy`). Add `--wait` to block until it
 ends and print the result. `hypercube campaign list` and `hypercube campaign status <id>` read them back.
 
