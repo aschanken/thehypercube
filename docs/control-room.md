@@ -81,9 +81,9 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 |---|---|
 | `GET /api/session` | `{signed_in, user, method, claude: {ready, detail}, version, runs_dir}` |
 | `GET /api/tasks` | `[Task]`, in room order: `{id, room, title, summary, category, difficulty, status, version, limits, resources, network, checks: [{id, title, type, required, weight, penalty}], pass_threshold, ui_shots, private_output, prompt_excerpt, occupied: [run_id], record: {attempts, passes, subjects, best: {run_id, label, score, passed, agent_s}, last: RunSummary, check_stats: {<check id>: {attempts, passed}}, by_subject: [...]}}`. `room` is the room's number: `room:` in its task.yaml, kept once given |
-| `GET /api/tasks/{id}` | `Task` plus `prompt` (full markdown) and `runs: [RunSummary]` |
+| `GET /api/tasks/{id}` | `Task` plus `prompt` (full markdown), `runs: [RunSummary]` and, for a room with screenshots, `shots: {<run_id>: [Shot]}` for every attempt that has pictures and `shots_notes: {<run_id>: text}` saying why an attempt has none |
 | `GET /api/runs?label=&task=&campaign=&live=&limit=` | `[RunSummary]`, newest first |
-| `GET /api/runs/{id}` | `{summary: RunSummary, manifest, metrics, grades, shots: [{file, title, caption, url}]}` |
+| `GET /api/runs/{id}` | `{summary: RunSummary, manifest, metrics, grades, shots: [Shot], shots_note}`. `Shot` is `{file, title, caption, width, height, url, rebuilt?}`; `rebuilt` is when a picture was taken after the run, by `hypercube shots`. A filed report picks up pictures taken later each time it is read |
 | `GET /api/runs/{id}/steps?withhold=0\|1` | `[Step]`: `{t, kind, cmd, exit, dur, out}`. `withhold=1` applies the private-task rule of a published report (kind, time and exit only) |
 | `GET /api/runs/{id}/tape` | the run's fingerprint: `{agent_s, budget_s, marks: [[t, dur, kind, exit], ...]}`, one mark per action. A test run's mark has a fifth element, 1 or 0: whether the run held by the runner's own summary, since a pipe can hide its exit code |
 | `GET /api/tapes?ids=a,b,c` | `{<run id>: tape}` for up to 80 runs in one call |

@@ -176,3 +176,11 @@ whose last printed line fills `{out}`, plays `steps` (`click`, `fill`, `type`, `
 saves the picture under 600 KB to `runs/<id>/shots/`. A shot that fails is noted in the manifest and the trace and
 never touches the score. A task is done when
 `hypercube validate <id>` says OK.
+
+A finished run that has no pictures (it ran before its room had shots, or the browser was missing that day) can be
+photographed afterwards: `hypercube shots` (every such run), `hypercube shots <run-id>`, `--task calc-web`,
+`--dry-run` to see what would be tried. It rebuilds the room from the run's own image, puts back the files the
+run left (`snapshots/after.tar.gz`), checks every file's hash against `snapshots/after.json`, restarts, runs the
+room's checks as grading did and takes the shots. It only photographs an exact rebuild; otherwise it leaves the run
+alone and writes the reason to `shots/rebuild.json`. Pictures taken this way are marked `rebuilt` in `shots.json`,
+and the run's trace, grades and manifest are not touched.

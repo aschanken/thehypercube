@@ -125,6 +125,23 @@
 .dossier-facts, .statrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border: 1px solid var(--seam); background: var(--panel-2); }
 .dossier-facts .stat, .statrow .stat { border-right: 1px solid var(--seam); margin-right: -1px; }
 .statrow { background: var(--panel); margin-bottom: var(--s-4); } .stat--pass .stat-value { color: var(--pass); }
+.dossier-low { margin: 0; }
+/* what each attempt built: one exhibit per attempt, its photographs side by side */
+.built .panel-head .seg { margin-left: auto; }
+.exhibits { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: var(--s-4); }
+.exhibit { min-width: 0; border-top: 2px solid var(--seam-2); padding-top: var(--s-2); } .exhibit.is-pass { border-top-color: var(--pass); } .exhibit.is-fail { border-top-color: var(--fail); }
+.exhibit-head { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; font-size: var(--t-13); margin-bottom: var(--s-2); } .exhibit-head a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .exhibit-meta { flex-basis: 100%; font-size: var(--t-12); color: var(--ink-3); } .exhibit-meta span { border-bottom: 1px dotted var(--seam-2); cursor: help; }
+.exhibit-tag { font: 600 var(--t-10)/1 var(--f-ui); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); border: 1px solid var(--seam-2); padding: 3px 5px; white-space: nowrap; }
+.exhibit-frames { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: var(--s-2); } .exhibit-frames figure { min-width: 0; }
+.exhibit-open { display: block; width: 100%; padding: 0; border: 1px solid var(--seam-2); background: var(--panel-3); cursor: zoom-in; } .exhibit-open:hover, .exhibit-open:focus-visible { border-color: var(--lamp-ink); outline: none; }
+.exhibit-open img { display: block; width: 100%; height: auto; } .exhibit figcaption { font-size: var(--t-12); color: var(--ink-2); margin-top: 5px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.built-more { margin-top: var(--s-3); } .built-blind { margin-top: var(--s-3); font-size: var(--t-12); color: var(--ink-2); } .built-blind summary { cursor: pointer; color: var(--ink-3); }
+.built-blind li { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--seam); } .built-blind ul { margin-top: 6px; }
+.lightbox { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: var(--s-4); background: rgba(8, 10, 12, .86); cursor: zoom-out; }
+.lightbox figure { max-width: min(1280px, 100%); max-height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: var(--panel); border: 1px solid var(--seam-2); cursor: default; }
+.lightbox img { display: block; max-width: 100%; max-height: calc(100vh - 150px); width: auto; height: auto; margin: 0 auto; }
+.lightbox figcaption { display: flex; gap: var(--s-4); justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 10px var(--s-3); font-size: var(--t-13); border-top: 1px solid var(--seam); }
+.lightbox figcaption i { display: block; font-style: normal; color: var(--ink-2); font-size: var(--t-12); margin-top: 2px; } .lightbox-ctl { display: flex; gap: var(--s-3); align-items: center; }
 .dossier-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-3); align-items: start; }
 .md { font-size: var(--t-14); line-height: 1.55; color: var(--ink); display: grid; gap: 10px; min-width: 0; }
 .md--clamp { max-height: 300px; overflow: hidden; mask-image: linear-gradient(#000 70%, transparent); }

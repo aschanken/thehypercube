@@ -534,3 +534,58 @@ def test_lives_under_a_path_and_can_run_without_sign_in(tmp_path):
         server.serve(host="0.0.0.0", no_auth=True)                           # never open to a whole network
     unit = service.unit_text("/v/python", 7480, tmp_path, tmp_path, {"PATH": "/usr/bin"}, no_auth=True, base_path="/hypercube")
     assert "serve --port 7480 --runs" in unit and unit.count(" --no-auth --base-path /hypercube\n") == 1
+
+
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c626001000000ffff030000060005"
+                    "57bfabd40000000049454e44ae426082")
+
+
+def test_every_attempts_pictures_reach_the_room_and_filed_reports(tmp_path):
+    """Pictures taken after the fact (`hypercube shots`) show on the room page and in reports already written,
+    and an attempt with none says why."""
+    from hypercube import reshoot
+    from hypercube.control.reports import Reports
+    runs = tmp_path / "runs"
+    shown = make_run(runs, "calc-web-command-1", task="calc-web", label="pi-a", passed=False)
+    blind = make_run(runs, "calc-web-command-2", task="calc-web", label="pi-b")
+    store = Store(runs)
+    reports = Reports(store)
+    reports.save("s-pi-a", reports.build("s-pi-a"))
+    assert reports.load("s-pi-a")["attempts"][0]["shots"] == [] and store.summary("calc-web-command-1")["shots"] == 0
+
+    (shown / "shots").mkdir()
+    (shown / "shots" / "calculator.png").write_bytes(PNG)
+    (shown / "shots" / "shots.json").write_text(json.dumps([{"file": "calculator.png", "title": "The calculator", "rebuilt": "2027-01-01T00:00:00+00:00"}]))
+    (blind / "shots").mkdir()
+    (blind / "shots" / reshoot.NOTE).write_text(json.dumps({"ok": False, "detail": "Error: Page.goto: net::ERR_CONNECTION_REFUSED at http://x/\nCall log"}))
+
+    room = store.task("calc-web")
+    assert [x["file"] for x in room["shots"]["calc-web-command-1"]] == ["calculator.png"]      # a sealed attempt is shown too
+    assert room["shots"]["calc-web-command-1"][0]["rebuilt"] and "calc-web-command-2" not in room["shots"]
+    assert room["shots_notes"] == {"calc-web-command-2": "nothing was listening where the app should be"}
+    assert store.summary("calc-web-command-1")["shots"] == 1                                   # not a stale cached summary
+    assert [x["file"] for x in reports.load("s-pi-a")["attempts"][0]["shots"]] == ["calculator.png"]   # the filed report gains it
+    assert "shots" not in store.task("fix-failing-tests")
+
+
+def test_a_run_is_only_photographed_afterwards_when_it_can_be_rebuilt_exactly(tmp_path):
+    from hypercube import reshoot
+    from hypercube import task as taskmod
+    runs = tmp_path / "runs"
+    calc, other = taskmod.load("calc-web"), taskmod.load("fix-failing-tests")
+    d = make_run(runs, "calc-web-command-1", task="calc-web")
+    assert "no record of the files" in reshoot.why_not(d, calc)
+    assert "nothing to photograph" in reshoot.why_not(make_run(runs, "fix-failing-tests-command-1"), other)
+    assert "not finished" in reshoot.why_not(make_run(runs, "calc-web-command-9", task="calc-web", live=True), calc)
+    (d / "snapshots").mkdir()
+    (d / "snapshots" / "after.json").write_text("{}")
+    (d / "snapshots" / "after.tar.gz").write_bytes(b"")
+    assert reshoot.why_not(d, calc) is None
+    assert [x[0].name for x in reshoot.candidates(runs)] == ["calc-web-command-1"]             # rooms without pictures are left alone
+    note = reshoot.rebuild(runs / "fix-failing-tests-command-1", other)                        # refused before anything is built
+    assert note["ok"] is False and json.loads((runs / "fix-failing-tests-command-1" / "shots" / reshoot.NOTE).read_text())["detail"]
+    (d / "shots").mkdir()
+    (d / "shots" / reshoot.NOTE).write_text("{}")
+    assert reshoot.candidates(runs) == [] and len(reshoot.candidates(runs, retry=True)) == 1   # tried once, reason on file
+    (d / "shots" / "calculator.png").write_bytes(PNG)
+    assert reshoot.candidates(runs, retry=True) == [] and len(reshoot.candidates(runs, force=True)) == 1
