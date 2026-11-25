@@ -354,7 +354,8 @@ def cmd_serve(a):
                  no_auth=a.no_auth, base_path=a.base_path)
 
 
-def main(argv=None):
+def build_parser():
+    """The whole command line. skills/hypercube/SKILL.md documents every command and flag in it (a test checks)."""
     p = argparse.ArgumentParser(prog="hypercube", description="Sandboxed, fully logged agent evaluation suite")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="list tasks").set_defaults(fn=cmd_list)
@@ -531,7 +532,11 @@ def main(argv=None):
     rl.add_argument("run_dir")
     rl.add_argument("--no-output", action="store_true")
     rl.set_defaults(fn=cmd_replay)
-    a = p.parse_args(argv)
+    return p
+
+
+def main(argv=None):
+    a = build_parser().parse_args(argv)
     try:
         a.fn(a)
     except taskmod.TaskError as e:

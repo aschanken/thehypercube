@@ -18,3 +18,8 @@ that it is comparable. A bare `hypercube run` is for trying one room by hand.
 - The report page `hypercube/control/static/report/index.html` is built from `report/src/` by
   `python hypercube/control/static/report/build.py`; a test fails when it is stale.
 - Reports never contain made-up figures, and pictures are real captures only.
+- `skills/hypercube/SKILL.md` teaches sessions in other projects to use the suite; Aaron keeps a copy on his
+  account. A change to how the suite is used (a command, a flag, campaigns, console mode, the control room's
+  address or API) updates it in the same PR; `tests/test_skill.py` fails when its command reference and the CLI
+  disagree. After such a PR merges, offer Aaron the same change to his account's `hypercube` skill (in a Claude
+  session, `propose_skills` with kind `improvement` and the edits).
