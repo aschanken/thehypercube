@@ -75,6 +75,7 @@ def sse(event: dict) -> bytes:
 def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth: Auth | None = None,
                presets_path: Path | None = None, operator_brain=sdk_brain, warden_brain=wardenmod.sdk_brain,
                base_path: str = "") -> FastAPI:
+    base = clean_base(base_path)
     store = Store(runs_dir, tasks_dir)
     auth = auth or Auth()
     campaigns = Campaigns(store)
@@ -472,10 +473,15 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
         if path:   # views are #/hash routes of the one page, so any other path is a mistake, not a view
             raise HTTPException(404)
         if (STATIC / "index.html").is_file():
-            return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+            page = (STATIC / "index.html").read_text(encoding="utf-8")
+            if base:
+                # A proxy that strips the prefix hides whether the address ended in a slash, so the page is told
+                # where it lives instead of working it out from its own address.
+                page = page.replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n<base href="{base}/">', 1)
+            return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
         return HTMLResponse(PLACEHOLDER)
 
-    app.add_middleware(StripPrefix, prefix=clean_base(base_path))
+    app.add_middleware(StripPrefix, prefix=base)
     return app
 
 

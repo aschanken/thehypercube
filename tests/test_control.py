@@ -516,12 +516,15 @@ def test_lives_under_a_path_and_can_run_without_sign_in(tmp_path):
     slash = gated.get("/hypercube", follow_redirects=False)
     assert slash.status_code == 307 and slash.headers["location"] == "/hypercube/"
     assert "text/html" in gated.get("/hypercube/").headers["content-type"]
+    # a proxy that strips the prefix hides a missing slash, so the page itself carries where it lives
+    assert '<base href="/hypercube/">' in gated.get("/").text and '<base href="/hypercube/">' in gated.get("/hypercube/").text
     assert gated.get("/hypercubed/api/runs").status_code == 404
     with pytest.raises(ValueError):
         server.clean_base("/has space")
     assert server.clean_base("hypercube/") == "/hypercube" and server.clean_base("/") == ""
 
     open_ = TestClient(create_app(runs, auth=Auth(tmp_path / "b.json", open=True), presets_path=tmp_path / "p.json"))
+    assert "<base href" not in open_.get("/").text
     me = open_.get("/api/session").json()
     assert me["signed_in"] is True and me["method"] == "open" and len(open_.get("/api/runs").json()) == 1
     assert open_.post("/api/campaigns/validate", json={}, headers={"origin": "https://evil.example"}).status_code == 403
