@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 
 from .. import __version__
 from ..config import settings
@@ -215,6 +215,15 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     @app.get("/api/runs/{run_id}/tape")
     async def tape(run_id: str):
         return await bg(store.tape, run_id)
+
+    @app.get("/api/runs/{run_id}/console")
+    async def console(run_id: str):
+        return await bg(store.console, run_id)
+
+    @app.get("/api/runs/{run_id}/console.cast")
+    async def console_cast(run_id: str):
+        return PlainTextResponse(await bg(store.console_cast, run_id), media_type="application/x-asciicast",
+                                 headers={"Cache-Control": "no-store"})
 
     @app.get("/api/runs/{run_id}/shots/{name}")
     async def shot(run_id: str, name: str):

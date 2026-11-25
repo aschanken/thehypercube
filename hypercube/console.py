@@ -364,14 +364,20 @@ def reenact(events: list[dict], path: Path, *, actor: str = "agent", cols: int =
         return None
     w = CastWriter(path, cols=cols, rows=rows, started=start, title=title, mode="reenacted", limit=10 ** 12)
     dim, red, bold, off = "\x1b[2m", "\x1b[31m", "\x1b[1m", "\x1b[0m"
+    shown: list = []
+    prompt = lambda d: f"{dim}{d.get('cwd') or '/workspace'}#{off} {bold}{_crlf(d.get('cmd', ''))}{off}\r\n"
     for e in events:
         if e.get("source") != actor:
             continue
         d, kind = e.get("data") or {}, e.get("kind")
         if kind == "exec.start":
-            cwd = d.get("cwd") or "/workspace"
-            w.output(f"{dim}{cwd}#{off} {bold}{_crlf(d.get('cmd', ''))}{off}\r\n", e["ts"])
+            shown.append(d.get("cmd"))
+            w.output(prompt(d), e["ts"])
         elif kind == "exec.end":
+            if d.get("cmd") in shown:
+                shown.remove(d.get("cmd"))
+            else:  # an end with no start on record: the command is typed when it must have begun
+                w.output(prompt(d), max(w._last, e["ts"] - (d.get("duration") or 0)))
             if d.get("observed") == "wall":
                 body = ""
             elif withhold:

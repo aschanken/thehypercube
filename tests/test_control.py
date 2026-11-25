@@ -589,3 +589,36 @@ def test_a_run_is_only_photographed_afterwards_when_it_can_be_rebuilt_exactly(tm
     assert reshoot.candidates(runs) == [] and len(reshoot.candidates(runs, retry=True)) == 1   # tried once, reason on file
     (d / "shots" / "calculator.png").write_bytes(PNG)
     assert reshoot.candidates(runs, retry=True) == [] and len(reshoot.candidates(runs, force=True)) == 1
+
+
+def test_console_is_reenacted_once_for_a_run_without_a_terminal_and_masked(client, tmp_path):
+    c, auth = client
+    c.post("/api/login", json={"key": auth.key})
+    make_run(tmp_path / "runs", "fix-failing-tests-command-9", email="dev@corp-mail.io")
+    meta = c.get("/api/runs/fix-failing-tests-command-9/console").json()
+    assert meta["available"] and meta["mode"] == "reenacted" and (meta["cols"], meta["rows"]) == (120, 36)
+    assert meta["lead"] == 0 and meta["duration"] == 15.0 and meta["live"] is False and meta["markers"] == []
+    cast = c.get(meta["url"])
+    assert cast.headers["content-type"].startswith("application/x-asciicast")
+    lines = [json.loads(x) for x in cast.text.splitlines()]
+    assert lines[0]["version"] == 3 and "3 passed in 0.1s" in cast.text and "pytest -q" in cast.text
+    assert "dev@corp-mail.io" not in cast.text and "a.py" in cast.text
+    assert (tmp_path / "runs" / "fix-failing-tests-command-9" / "console.json").exists()  # kept; not rebuilt next time
+    live = make_run(tmp_path / "runs", "fix-failing-tests-command-10", live=True)
+    assert c.get("/api/runs/fix-failing-tests-command-10/console").json()["available"] is False and not (live / "console.cast").exists()
+    assert c.get("/api/runs/nope/console").status_code == 404
+
+
+def test_a_recorded_console_is_served_as_recorded_with_its_markers(client, tmp_path):
+    from hypercube import console
+    c, auth = client
+    c.post("/api/login", json={"key": auth.key})
+    d = make_run(tmp_path / "runs", "fix-failing-tests-console-2", adapter="console")
+    w = console.CastWriter(d / "console.cast", cols=100, rows=30, started=T0 + 1.25)
+    w.output(b"working\r\n", at=T0 + 2)
+    w.marker("time limit reached", at=T0 + 14)
+    w.close(exit_code=143, at=T0 + 16)
+    meta = c.get("/api/runs/fix-failing-tests-console-2/console").json()
+    assert meta["mode"] == "recorded" and meta["lead"] == 0.25 and meta["duration"] == 14.75 and meta["cols"] == 100
+    assert meta["markers"] == [{"t": 12.75, "label": "time limit reached"}]
+    assert "working" in c.get(meta["url"]).text
