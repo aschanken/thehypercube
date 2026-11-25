@@ -21,9 +21,10 @@ import statistics
 from collections import Counter
 from pathlib import Path
 
+from .tags import UNTAGGED, command_tag
 from .trace import read_events
 
-VERSION = 3
+VERSION = 4
 AGENT_ACTORS = ("agent",)
 IDLE_GAP_S = 30  # a pause longer than this between commands counts as idle, not thinking
 
@@ -298,15 +299,18 @@ def compute(run_dir: Path) -> dict:
             continue
         d = e["data"]
         if e["kind"] == "exec.end":
-            acts.append({"t": e["ts"], "kind": "exec", "cmd": d.get("cmd", ""), "exit": d.get("exit_code"),
+            acts.append({"t": e["ts"], "seq": e.get("seq"), "phase": e.get("phase"), "kind": "exec",
+                         "cmd": d.get("cmd", ""), "exit": d.get("exit_code"),
                          "out": (d.get("stdout") or "")[-4000:] + (d.get("stderr") or "")[-2000:],
                          "dur": d.get("duration", 0), "timed_out": d.get("timed_out"),
                          "out_bytes": (d.get("stdout_bytes") or 0) + (d.get("stderr_bytes") or 0),
                          "dropped": (d.get("stdout_dropped") or 0) + (d.get("stderr_dropped") or 0)})
         elif e["kind"] == "file.write":
-            acts.append({"t": e["ts"], "kind": "write", "path": d.get("path"), "bytes": d.get("bytes", 0), "dur": 0})
+            acts.append({"t": e["ts"], "seq": e.get("seq"), "phase": e.get("phase"), "kind": "write",
+                         "path": d.get("path"), "bytes": d.get("bytes", 0), "dur": 0})
         elif e["kind"] == "file.read":
-            acts.append({"t": e["ts"], "kind": "read", "path": d.get("path"), "bytes": d.get("bytes"), "dur": 0})
+            acts.append({"t": e["ts"], "seq": e.get("seq"), "phase": e.get("phase"), "kind": "read",
+                         "path": d.get("path"), "bytes": d.get("bytes"), "dur": 0})
     execs = [a for a in acts if a["kind"] == "exec"]
     kinds = Counter(command_kind(a["cmd"]) for a in execs)
     for a in acts:
@@ -336,6 +340,28 @@ def compute(run_dir: Path) -> dict:
                 recoveries += 1
         else:
             streak = 0
+    # ---- budget by source: a leading ": <tag>;" marks a harness's own bookkeeping; untagged is the agent's work
+    by_tag: dict[str, dict] = {}
+    for a in acts:
+        tag = command_tag(a.get("cmd")) if a["kind"] == "exec" else UNTAGGED
+        row = by_tag.setdefault(tag, {"commands": 0, "failed": 0, "seconds": 0.0})
+        row["commands"] += 1
+        row["failed"] += 1 if a["kind"] == "exec" and a["exit"] not in (0, None) else 0
+        row["seconds"] = round(row["seconds"] + (a.get("dur") or 0), 3)
+    by_tag = dict(sorted(by_tag.items(), key=lambda kv: -kv[1]["commands"]))
+    top_repeats = [{"cmd": c, "count": n, "tag": command_tag(c)} for c, n in Counter(norm).most_common(5) if n > 1]
+    by_phase: dict[str, dict] = {}
+    if any("phase" in e for e in trace):
+        for a in acts:
+            row = by_phase.setdefault(a.get("phase") or "(none)", {"commands": 0, "seconds": 0.0})
+            row["commands"] += 1
+            row["seconds"] = round(row["seconds"] + (a.get("dur") or 0), 3)
+    exhausted = next(({"seq": e["data"].get("seq"), "limit": e["data"].get("limit"),
+                       "at_s": round(e["ts"] - start, 2) if start else None}
+                      for e in trace if e["kind"] == "budget.exhausted"), None)
+    if exhausted and (m.get("budget_exhausted") or {}).get("refused") is not None:
+        exhausted["refused"] = m["budget_exhausted"]["refused"]
+
     tests = [a for a in execs if command_kind(a["cmd"]) == "test"]
     # A piped test run ("pytest | tail") exits 0 even when tests fail, so read the summary too.
     tests_passed = [a for a in tests if test_passed(a.get("out", ""), a["exit"])]
@@ -375,6 +401,7 @@ def compute(run_dir: Path) -> dict:
     lat = [e["data"].get("latency") for e in transcript if e["kind"] == "message" and e["source"] == "agent"
            and isinstance(e["data"].get("latency"), (int, float))]
     model["latency_p50_s"], model["latency_p95_s"] = _pct(lat, 0.5), _pct(lat, 0.95)
+    in_model_s = round(sum(lat), 2) if lat else None
     model["llm_errors"] = sum(1 for e in transcript if e["kind"] == "llm.error")
     model["total_tokens"] = model["input"] + model["output"] + model["cache_read"] + model["cache_write"]
     # Cache reads are cheap and dominate long agent loops; "fresh" tokens compare harnesses more fairly.
@@ -444,7 +471,8 @@ def compute(run_dir: Path) -> dict:
                             if c.get("weight") and not c.get("skipped") and c.get("score", 0) < 1), reverse=True)
     ar = m.get("agent_result") or {}
     used_time = agent_s / budget_s if budget_s else None
-    used_cmds = len(acts) / limits["max_commands"] if limits.get("max_commands") else None
+    counted = len(acts) - (m.get("commands_exempt") or 0)
+    used_cmds = counted / limits["max_commands"] if limits.get("max_commands") else None
     if g.get("infra_errors") or m.get("harness_error"):
         fclass = "infra"
     elif passed:
@@ -453,7 +481,7 @@ def compute(run_dir: Path) -> dict:
         fclass = "timeout"
     elif ar.get("status") == "crash" or model["llm_errors"]:
         fclass = "agent_error"
-    elif used_cmds is not None and used_cmds >= 1:
+    elif exhausted or (used_cmds is not None and used_cmds >= 1):
         fclass = "command_budget"
     elif not acts:
         fclass = "no_action"
@@ -469,6 +497,7 @@ def compute(run_dir: Path) -> dict:
     flaky = {c["id"]: (c.get("evidence") or {}).get("flaky") or [a.get("file") for a in (c.get("evidence") or {}).get("retried", [])]
              for c in checks if isinstance(c.get("evidence"), dict) and (c["evidence"].get("retried") or c["evidence"].get("flaky"))}
     outcome = {"passed": passed, "score": score, "failure_class": fclass, "required_failed": req_failed,
+               "comparable": m.get("comparable", True),
                "flaky_checks": flaky,
                "points_lost": weighted_lost[:5], "agent_status": ar.get("status"), "agent_exit": ar.get("exit_code"),
                "checks": {c["id"]: (None if c.get("skipped") else round(c.get("score", 0), 3)) for c in checks}}
@@ -481,6 +510,8 @@ def compute(run_dir: Path) -> dict:
               "first_test_s": rel(min((a["t"] for a in tests), default=None)),
               "first_test_pass_s": rel(min((a["t"] for a in tests_passed), default=None)),
               "in_commands_s": round(busy, 2), "between_commands_s": round(sum(gaps), 2),
+              # Time inside model calls, when something measured it (the recorder, or the openai-tools adapter).
+              "in_model_s": in_model_s,
               # Gaps over 30 s: long model turns (big generations) or stalls; the trace alone can't tell which.
               "long_gaps_s": round(sum(x for x in gaps if x > IDLE_GAP_S), 2),
               "long_gaps": sum(1 for x in gaps if x > IDLE_GAP_S),
@@ -499,7 +530,11 @@ def compute(run_dir: Path) -> dict:
                "test_runs": len(tests), "test_passes": len(tests_passed),
                "output_mb": round(sum(a.get("out_bytes", 0) for a in execs) / 1e6, 3),
                "output_truncated_mb": round(sum(a.get("dropped", 0) for a in execs) / 1e6, 3),
-               "unique_commands": len(set(norm))}
+               "unique_commands": len(set(norm)),
+               "by_tag": by_tag, "top_repeats": top_repeats, "budget_exhausted": exhausted,
+               "exempt": m.get("commands_exempt", 0)}
+    if by_phase:
+        actions["by_phase"] = by_phase
     mins = agent_s / 60 if agent_s else 0
     efficiency = {"score_per_min": round(score / mins, 4) if mins else None,
                   "score_per_1k_tokens": round(score / (model["total_tokens"] / 1000), 6) if model["total_tokens"] else None,
@@ -537,7 +572,8 @@ def flat(d: dict, prefix: str = "") -> dict:
     out = {}
     for k, v in d.items():
         key = f"{prefix}{k}"
-        if isinstance(v, dict) and k not in ("checks", "by_kind", "tools", "hosts", "phases"):
+        if isinstance(v, dict) and k not in ("checks", "by_kind", "tools", "hosts", "phases", "by_tag", "by_phase",
+                                             "budget_exhausted", "by_model_tag"):
             out.update(flat(v, key + "."))
         elif isinstance(v, (dict, list, tuple)):
             out[key] = json.dumps(v, default=str)

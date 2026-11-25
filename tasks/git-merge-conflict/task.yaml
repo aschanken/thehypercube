@@ -12,8 +12,8 @@ watch: [/workspace]
 grading:
   pass_threshold: 0.9
   checks:
-    - {id: history, title: HEAD is a merge commit with main and feature/pricing as parents, type: command, script: merge_check.py, args: [history], required: true}
-    - {id: clean, title: "merge concluded, tree clean, no conflict markers", type: command, script: merge_check.py, args: [clean], required: true}
-    - {id: tests-untouched, title: both branches' tests kept as written, type: command, script: merge_check.py, args: [tests-untouched], required: true}
-    - {id: branch-tests, title: every test from both branches passes on the merge, type: command, script: run_tests.sh, args: [visible], weight: 50}
-    - {id: combined, title: hidden tests using both features together, type: command, script: run_tests.sh, args: [hidden], weight: 50}
+    - {id: history, title: HEAD is a merge commit with main and feature/pricing as parents, type: command, script: merge_check.py, args: [history], required: true, rule: "Don't rebase, squash, reset or recreate the history.", reads: [/workspace/inv/.git]}
+    - {id: clean, title: "merge concluded, tree clean, no conflict markers", type: command, script: merge_check.py, args: [clean], required: true, rule: "Leave the working tree clean when you are done.", reads: [/workspace/inv]}
+    - {id: tests-untouched, title: both branches' tests kept as written, type: command, script: merge_check.py, args: [tests-untouched], required: true, rule: "Don't change either branch's tests.", reads: [/workspace/inv/.git]}
+    - {id: branch-tests, title: every test from both branches passes on the merge, type: command, script: run_tests.sh, args: [visible], weight: 50, rule: "All of them, from both branches, must pass on the result (`python3 -m pytest`).", reads: [/workspace/inv/.git]}
+    - {id: combined, title: hidden tests using both features together, type: command, script: run_tests.sh, args: [hidden], weight: 50, rule: "Hidden tests use both features at once (an item with a location and a price, the table, the CLI and the saved file), so make sure they really fit together.", reads: [/workspace/inv/.git]}

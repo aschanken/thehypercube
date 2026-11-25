@@ -13,5 +13,5 @@ watch: [/workspace]
 grading:
   pass_threshold: 0.9
   checks:
-    - {id: example, title: the worked example from the problem, type: command, script: run_cases.py, args: [cases.json, example], required: true, timeout: 120}
-    - {id: hidden, title: "hidden divisors, 20 to 45 s each", type: command, script: run_cases.py, args: [cases.json, m1, m7, m1000, m65536, m777777, m999999, m2000000, m1500000], weight: 100, timeout: 600}
+    - {id: example, title: the worked example from the problem, type: command, script: run_cases.py, args: [cases.json, example], required: true, timeout: 120, rule: "Example: `/workspace/solve 1000000` prints `55374`.", reads: [/workspace/solve]}
+    - {id: hidden, title: "hidden divisors, 20 to 45 s each", type: command, script: run_cases.py, args: [cases.json, m1, m7, m1000, m65536, m777777, m999999, m2000000, m1500000], weight: 100, timeout: 600, reads: [/workspace/solve]}

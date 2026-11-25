@@ -13,5 +13,5 @@ watch: [/workspace]
 grading:
   pass_threshold: 0.9
   checks:
-    - {id: example, title: the worked example from the problem, type: command, script: run_cases.py, args: [cases.json, example], required: true, timeout: 120}
-    - {id: hidden, title: "hidden dice sizes and lengths", type: command, script: run_cases.py, args: [cases.json, d3k3, d2k3, d7k3, d8k4, d10k3, d12k3, d3k5, d5k3], weight: 100, timeout: 600}
+    - {id: example, title: the worked example from the problem, type: command, script: run_cases.py, args: [cases.json, example], required: true, timeout: 120, rule: "Example: `/workspace/solve 4 3` prints `101524`.", reads: [/workspace/solve]}
+    - {id: hidden, title: "hidden dice sizes and lengths", type: command, script: run_cases.py, args: [cases.json, d3k3, d2k3, d7k3, d8k4, d10k3, d12k3, d3k5, d5k3], weight: 100, timeout: 600, reads: [/workspace/solve]}

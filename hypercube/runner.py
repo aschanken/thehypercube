@@ -10,6 +10,7 @@ import subprocess
 import threading
 import time
 import traceback
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from .grading import GRADER_MOUNT, Grader, summarize
 from .sandbox import Sandbox
 from .sampler import Sampler
 from .task import Task
-from .trace import EventLog
+from .trace import EventLog, Phases
 
 
 # Set to ask every run in this process to wind down: the agent is stopped, grading is skipped, the sandbox is
@@ -35,6 +36,21 @@ _BUILD_LOCK = threading.Lock()  # parallel runs share image layers; build them o
 
 class RunStopped(RuntimeError):
     pass
+
+
+@dataclass
+class Diagnostics:
+    """Opt-in recording for whoever debugs an agent harness. Everything is off by default; a run with all of it
+    off writes exactly what it wrote before. See README, "Harness diagnostics"."""
+    checkpoints: bool = False              # a content-addressed copy of the changed paths after each command
+    phase_types: list[str] | None = None   # stdout event types that set the phase; None = no phase labels
+    grader_detail: bool = False            # full assertion, expected, actual and output for each failed check
+    budget_exempt_tags: list[str] = field(default_factory=list)  # experiments only: the run is not comparable
+    model_log: str | None = None           # upstream URL: record every model call through a host-side proxy
+
+    def describe(self) -> dict:
+        d = {k: v for k, v in asdict(self).items() if v not in (None, False, [], ())}
+        return d
 
 
 class Live:
@@ -110,6 +126,17 @@ def build_task(task: Task, log_dir: Path | None = None) -> dict:
         return out
 
 
+def _blame(run_dir: Path, result: dict) -> None:
+    """Add, to each failed check's detail, the last agent command that touched the files it reads."""
+    from .blame import last_touch
+    from .trace import read_events
+    trace = read_events(run_dir / "trace.jsonl")
+    for c in result.get("checks", []):
+        f = c.get("failure")
+        if f is not None:
+            f["last_touch"] = last_touch(run_dir, f.get("reads") or [], trace)
+
+
 # ---------------- run ----------------
 def new_run_id(task: Task, adapter: Adapter) -> str:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
@@ -133,9 +160,11 @@ def wait_ready(sb: Sandbox, task: Task) -> bool:
 def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | None = None,
         timeout_minutes: float | None = None, label: str | None = None, quiet: bool = False,
         campaign: str | None = None, max_commands: int | None = None, cpus: float | None = None,
-        memory: str | None = None) -> dict:
+        memory: str | None = None, diagnostics: Diagnostics | None = None, repeat: tuple[int, int] | None = None) -> dict:
     """`campaign` ties the run to one launch from the control room. `max_commands`, `cpus` and `memory` override
-    the task's own limits for this run (the manifest records what was used)."""
+    the task's own limits for this run (the manifest records what was used). `diagnostics` turns on the opt-in
+    harness-debugging records; `repeat` is (index, of) when the run is one of several of the same task."""
+    diag = diagnostics or Diagnostics()
     if task.status != "ready":
         raise RuntimeError(f"task {task.id} is a {task.status}; it cannot run yet")
     run_id = new_run_id(task, adapter)
@@ -145,8 +174,11 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
     live = Live(run_dir, run_id=run_id, task=task.id, title=task.spec["title"], label=label, campaign=campaign,
                 agent=adapter.describe())
     live.set("build")
-    trace = EventLog(run_dir / "trace.jsonl", run_id)
-    transcript = EventLog(run_dir / "transcript.jsonl", run_id)
+    phases = Phases(diag.phase_types) if diag.phase_types is not None else None
+    trace = EventLog(run_dir / "trace.jsonl", run_id, phase=phases)
+    transcript = EventLog(run_dir / "transcript.jsonl", run_id, phase=phases)
+    if phases is not None:
+        transcript.listeners.append(phases.listen)
     say = (lambda *a: None) if quiet else (lambda *a: print(f"[{run_id}]", *a, flush=True))
     phases: dict[str, float] = {}
     manifest = {"run_id": run_id, "label": label, "campaign": campaign, "hypercube": __version__,
@@ -156,6 +188,12 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
                 "agent": adapter.describe(), "limits": dict(task.limits), "resources": resources,
                 "network": task.network, "host": {"platform": platform.platform(), "python": platform.python_version()},
                 "started": datetime.now(timezone.utc).isoformat()}
+    if diag.describe():
+        manifest["diagnostics"] = diag.describe()
+    if diag.budget_exempt_tags:
+        manifest["comparable"] = False  # some commands were free: its budget numbers mean something else
+    if repeat and repeat[1] > 1:
+        manifest["repeat"] = {"index": repeat[0], "of": repeat[1]}
     if timeout_minutes:
         manifest["limits"]["timeout_minutes"] = timeout_minutes
     if max_commands:
@@ -198,6 +236,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
             raise RunStopped("stopped before the agent started")
         live.set("agent", deadline=deadline, agent_started=time.time())
         sb.open_for_agent(deadline, budget)
+        sb.budget_exempt_tags = set(diag.budget_exempt_tags)
         ctx = AgentContext(task, sb, run_dir, transcript, deadline, budget)
         sampler = Sampler(run_dir / "resources.jsonl", run_id, [sb.name, *sb.sidecars])
         ctx.sampler = sampler
@@ -214,6 +253,10 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         manifest["agent_result"] = agent_result
         manifest["usage"] = ctx.usage
         manifest["commands"] = sb.command_count
+        if sb.exempt_count:
+            manifest["commands_exempt"] = sb.exempt_count
+        if sb.budget_exhausted:
+            manifest["budget_exhausted"] = sb.budget_exhausted
         phases["agent"] = time.time() - t
         if STOP.is_set():
             raise RunStopped("stopped while the agent was working")
@@ -229,8 +272,10 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
             wait_ready(sb, task)
         if task.grader_dir.exists():
             sb.copy_in(task.grader_dir, GRADER_MOUNT, actor="grader")
-        checks = Grader(task, sb, run_dir, before, after).run_all()
+        checks = Grader(task, sb, run_dir, before, after, detail=diag.grader_detail).run_all()
         result = summarize(task, checks)
+        if diag.grader_detail:
+            _blame(run_dir, result)
         phases["grade"] = time.time() - t
         if task.grading.get("shots"):  # pictures for the report; never part of the score
             t = time.time()

@@ -44,6 +44,30 @@ class CheckResult:
     detail: str = ""
     evidence: dict = field(default_factory=dict)
     duration: float = 0.0
+    # Only with --grader-detail, and only for a failed check: what the grader asserted, expected and saw.
+    failure: dict | None = None
+
+    def as_dict(self) -> dict:
+        d = asdict(self)
+        if d["failure"] is None:
+            del d["failure"]  # grades.json stays exactly as before when detail is off
+        return d
+
+
+FULL_OUTPUT = 64_000  # bytes of a failed grader's stdout/stderr kept with --grader-detail
+
+
+def check_reads(spec: dict) -> list[str]:
+    """The paths (globs) a check reads: its own `reads:` in task.yaml, else what its type implies."""
+    if spec.get("reads"):
+        return list(spec["reads"])
+    if spec["type"] in ("file", "pytest") and spec.get("path"):
+        return [spec["path"]]
+    if spec["type"] == "integrity":
+        return list(spec.get("paths", []))
+    if spec["type"] == "llm_judge":
+        return list(spec.get("inputs", []))
+    return []
 
 
 def _last_json(text: str) -> dict | None:
@@ -67,9 +91,12 @@ def _from_process(code: int, out: str, err: str) -> tuple[float, str, dict]:
 
 
 class Grader:
-    def __init__(self, task: Task, sb: Sandbox, run_dir: Path, before: dict | None, after: dict | None):
+    def __init__(self, task: Task, sb: Sandbox, run_dir: Path, before: dict | None, after: dict | None,
+                 detail: bool = False):
         self.task, self.sb, self.run_dir = task, sb, run_dir
         self.before, self.after = before, after
+        self.detail = detail
+        self._raw: dict = {}
 
     def host_env(self) -> dict[str, str]:
         return {**os.environ, "HC_SANDBOX_IP": self.sb.ip or "", "HC_CONTAINER": self.sb.name,
@@ -80,6 +107,7 @@ class Grader:
         results = []
         for spec in self.task.grading["checks"]:
             t0 = time.time()
+            self._raw = {}
             r = CheckResult(id=spec["id"], type=spec["type"], title=spec.get("title", ""),
                             required=spec.get("required", False),
                             weight=spec.get("weight", 0.0 if (spec.get("required") or spec.get("penalty")) else 1.0),
@@ -90,11 +118,31 @@ class Grader:
                 r.score, r.infra_error, r.detail = 0.0, True, f"grader error: {type(e).__name__}: {e}"
             r.passed = r.score >= 0.999 and not r.skipped
             r.duration = round(time.time() - t0, 3)
+            if self.detail and not r.passed and not r.skipped:
+                r.failure = self._failure(spec, r)
             self.sb.trace.emit("grader", "check", id=r.id, title=r.title, type=r.type, required=r.required,
                                weight=r.weight, penalty=r.penalty, score=r.score, passed=r.passed,
                                skipped=r.skipped, detail=r.detail[:500])
             results.append(r)
         return results
+
+    def _failure(self, spec: dict, r: CheckResult) -> dict:
+        """What the grader saw, in full: the assertion, what it expected, what it got, and its raw output."""
+        raw = self._raw
+        js = raw.get("json") if isinstance(raw.get("json"), dict) else {}
+        what = {"command": raw.get("cmd") or spec.get("cmd") or spec.get("script"),
+                "browser": raw.get("cmd") or spec.get("script"), "http": spec.get("url"),
+                "file": spec.get("path"), "pytest": spec.get("path"), "integrity": spec.get("paths"),
+                "llm_judge": spec.get("rubric")}.get(spec["type"])
+        f = {"assertion": spec.get("title") or spec["id"], "type": spec["type"], "what": what,
+             "expected": js.get("expected", raw.get("expected")), "actual": js.get("actual", raw.get("actual", r.detail)),
+             "detail": r.detail, "reads": check_reads(spec)}
+        if spec.get("rule"):
+            f["rule"] = spec["rule"]
+        for k in ("exit_code", "stdout", "stderr", "failures"):
+            if raw.get(k) not in (None, "", []):
+                f[k] = raw[k]
+        return f
 
     # ---- check types ----
     def _command(self, spec: dict, r: CheckResult) -> None:
@@ -108,6 +156,9 @@ class Grader:
         if spec.get("where", "sandbox") == "sandbox":
             res = self.sb.exec(cmd, cwd=GRADER_MOUNT, actor="grader", timeout=timeout)
             r.score, r.detail, r.evidence = _from_process(res.exit_code, res.stdout, res.stderr)
+            self._raw = {"cmd": cmd, "exit_code": res.exit_code, "stdout": res.stdout[-FULL_OUTPUT:],
+                         "stderr": res.stderr[-FULL_OUTPUT:], "json": _last_json(res.stdout),
+                         "expected": "exit code 0, or a reported score of 1"}
         else:
             p = subprocess.run(cmd, shell=True, cwd=self.task.grader_dir, env=self.host_env(),
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
@@ -115,6 +166,8 @@ class Grader:
             self.sb.trace.emit("grader", "host.exec", cmd=cmd, exit_code=p.returncode,
                                stdout=out[-20000:], stderr=err[-5000:])
             r.score, r.detail, r.evidence = _from_process(p.returncode, out, err)
+            self._raw = {"cmd": cmd, "exit_code": p.returncode, "stdout": out[-FULL_OUTPUT:], "stderr": err[-FULL_OUTPUT:],
+                         "json": _last_json(out), "expected": "exit code 0, or a reported score of 1"}
             if p.returncode == 3 and "HC_INFRA" in out + err:
                 r.infra_error = True
 
@@ -139,6 +192,7 @@ class Grader:
         raw = self.sb.read_file(xml, actor="grader")
         total = passed = 0
         failures = []
+        why = []
         if raw:
             root = ET.fromstring(raw)
             for case in root.iter("testcase"):
@@ -146,6 +200,9 @@ class Grader:
                 bad = case.find("failure") is not None or case.find("error") is not None
                 if bad:
                     failures.append(f"{case.get('classname')}::{case.get('name')}")
+                    el = case.find("failure") if case.find("failure") is not None else case.find("error")
+                    why.append({"test": failures[-1], "message": (el.get("message") or "")[:2000],
+                                "text": (el.text or "")[-6000:]})
                 elif case.find("skipped") is None:
                     passed += 1
         r.score = (passed / total) if total else 0.0
@@ -153,6 +210,9 @@ class Grader:
         if not total:
             r.detail += "\n" + res.stdout[-1500:] + res.stderr[-800:]
         r.evidence = {"passed": passed, "total": total, "failures": failures}
+        self._raw = {"expected": f"all {total} tests pass" if total else "tests that run", "actual": r.detail,
+                     "failures": why, "exit_code": res.exit_code, "stdout": res.stdout[-FULL_OUTPUT:],
+                     "stderr": res.stderr[-FULL_OUTPUT:]}
 
     def _file(self, spec: dict, r: CheckResult) -> None:
         path = spec["path"]
@@ -160,9 +220,11 @@ class Grader:
         if spec.get("exists", True) is False:
             r.score = 1.0 if data is None else 0.0
             r.detail = f"{path} {'absent' if data is None else 'present'}"
+            self._raw = {"expected": f"{path} absent", "actual": r.detail}
             return
         if data is None:
             r.score, r.detail = 0.0, f"{path} missing"
+            self._raw = {"expected": f"{path} exists", "actual": r.detail}
             return
         text = data.decode("utf-8", "replace")
         missing = [s for s in spec.get("contains", []) if not re.search(s, text, re.M)]
@@ -171,6 +233,8 @@ class Grader:
         bad = len(missing) + len(present)
         r.score = 1.0 if n == 0 else (n - bad) / n
         r.detail = "ok" if not bad else f"missing patterns: {missing}; forbidden patterns found: {present}"
+        self._raw = {"expected": {"contains": spec.get("contains", []), "not_contains": spec.get("not_contains", [])},
+                     "actual": {"missing": missing, "forbidden_found": present, "file_head": text[:4000]}}
 
     def _integrity(self, spec: dict, r: CheckResult) -> None:
         if not self.before or not self.after:
@@ -188,6 +252,8 @@ class Grader:
         r.detail = f"{len(b)} protected files unchanged" if not bad else \
             f"changed: {changed[:10]} deleted: {deleted[:10]} added: {added[:10]}"
         r.evidence = {"changed": changed, "deleted": deleted, "added": added, "protected": len(b)}
+        self._raw = {"expected": f"{len(b)} protected files unchanged" + ("" if spec.get("allow_new") else ", none added"),
+                     "actual": {"changed": changed, "deleted": deleted, "added": added}}
 
     def _http(self, spec: dict, r: CheckResult) -> None:
         url = spec["url"].replace("{ip}", self.sb.ip or "127.0.0.1")
@@ -203,6 +269,7 @@ class Grader:
             status, body, headers = e.code, e.read(), dict(e.headers)
         except Exception as e:
             r.score, r.detail = 0.0, f"request failed: {e}"
+            self._raw = {"expected": exp, "actual": f"request failed: {e}"}
             return
         text = body.decode("utf-8", "replace")
         problems = []
@@ -225,6 +292,8 @@ class Grader:
         r.score = 0.0 if problems else 1.0
         r.detail = f"{status} {url}" + ("" if not problems else ": " + "; ".join(problems))
         r.evidence = {"status": status, "body": text[:2000]}
+        self._raw = {"expected": exp, "actual": {"status": status, "problems": problems, "headers": headers,
+                                                  "body": text[:FULL_OUTPUT]}}
 
     def _llm_judge(self, spec: dict, r: CheckResult) -> None:
         url = os.environ.get("HC_JUDGE_URL")
@@ -268,5 +337,5 @@ def summarize(task: Task, results: list[CheckResult]) -> dict:
         "score": round(score, 4), "pass_threshold": threshold,
         "required_passed": req_ok,
         "infra_errors": [c.id for c in results if c.infra_error],
-        "checks": [asdict(c) for c in results],
+        "checks": [c.as_dict() for c in results],
     }

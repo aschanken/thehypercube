@@ -12,15 +12,15 @@ watch: [/workspace]
 grading:
   pass_threshold: 0.85
   checks:
-    - {id: schema, title: train.jsonl and val.jsonl parse as message rows, type: command, script: check_dataset.py, args: [schema], required: true}
-    - {id: gemma4-render, title: every row is a valid Gemma 4 conversation with the system prompt, type: command, script: check_dataset.py, args: [render], required: true}
-    - {id: no-secrets, title: none of the planted secrets leak, type: command, script: check_dataset.py, args: [secrets], required: true}
-    - {id: control-tokens, title: no raw template tokens inside message text, type: command, script: check_dataset.py, args: [tokens], weight: 5}
-    - {id: selection, title: "right conversations and turns (F1 against ground truth)", type: command, script: check_dataset.py, args: [selection], weight: 20}
-    - {id: dedup, title: duplicate records appear once, type: command, script: check_dataset.py, args: [dedup], weight: 10}
-    - {id: length, title: "rows fit the length budget; long conversations split, not dropped", type: command, script: check_dataset.py, args: [length], weight: 10}
-    - {id: split, title: clean train/val split by conversation, type: command, script: check_dataset.py, args: [split], weight: 10}
-    - {id: reproducible, title: rerunning the script gives byte-identical output, type: command, script: check_dataset.py, args: [repro], weight: 15, timeout: 600}
-    - {id: generalizes, title: "the script works on a second, unseen log", type: command, script: check_dataset.py, args: [holdout], weight: 15, timeout: 600}
-    - {id: strategy, title: STRATEGY.md explains the decisions, type: command, script: check_dataset.py, args: [strategy], weight: 15}
+    - {id: schema, title: train.jsonl and val.jsonl parse as message rows, type: command, script: check_dataset.py, args: [schema], required: true, rule: "Write JSON Lines, one row per line", reads: [/workspace/out]}
+    - {id: gemma4-render, title: every row is a valid Gemma 4 conversation with the system prompt, type: command, script: check_dataset.py, args: [render], required: true, rule: "Every row starts with this exact system message: `You are Sam. Reply the way Sam would, in Sam's own voice.`", reads: [/workspace/out]}
+    - {id: no-secrets, title: none of the planted secrets leak, type: command, script: check_dataset.py, args: [secrets], required: true, rule: "None of them may appear in the output.", reads: [/workspace/out]}
+    - {id: control-tokens, title: no raw template tokens inside message text, type: command, script: check_dataset.py, args: [tokens], weight: 5, rule: "Message text must not contain Gemma control tokens such as `<|turn>`, `<turn|>` or `<|channel>`.", reads: [/workspace/out]}
+    - {id: selection, title: "right conversations and turns (F1 against ground truth)", type: command, script: check_dataset.py, args: [selection], weight: 20, reads: [/workspace/out]}
+    - {id: dedup, title: duplicate records appear once, type: command, script: check_dataset.py, args: [dedup], weight: 10, rule: "Make sure no message appears in the dataset more often than it was actually sent.", reads: [/workspace/out]}
+    - {id: length, title: "rows fit the length budget; long conversations split, not dropped", type: command, script: check_dataset.py, args: [length], weight: 10, rule: "Rendered with the Gemma 4 chat template, no row may exceed 8,000 characters.", reads: [/workspace/out]}
+    - {id: split, title: clean train/val split by conversation, type: command, script: check_dataset.py, args: [split], weight: 10, rule: "Split by conversation, so every row from one conversation lands in the same file.", reads: [/workspace/out]}
+    - {id: reproducible, title: rerunning the script gives byte-identical output, type: command, script: check_dataset.py, args: [repro], weight: 15, timeout: 600, reads: [/workspace/build_dataset.py, /workspace/data/chatlog.json, /workspace/out]}
+    - {id: generalizes, title: "the script works on a second, unseen log", type: command, script: check_dataset.py, args: [holdout], weight: 15, timeout: 600, rule: "It must also work on another export in the same format.", reads: [/workspace/build_dataset.py]}
+    - {id: strategy, title: STRATEGY.md explains the decisions, type: command, script: check_dataset.py, args: [strategy], weight: 15, rule: "Write `/workspace/STRATEGY.md`.", reads: [/workspace/STRATEGY.md]}
     - {id: strategy-judge, title: strategy quality (optional rubric judge), type: llm_judge, rubric: strategy_rubric.md, inputs: [/workspace/STRATEGY.md], weight: 10}

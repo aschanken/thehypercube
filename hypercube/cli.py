@@ -37,6 +37,22 @@ def _adapter(a):
                          model=a.model, api_key=a.api_key, max_steps=a.max_steps)
 
 
+def _diagnostics(a) -> runner.Diagnostics:
+    phases = a.phases or ("busy,status" if a.diagnose else None)
+    return runner.Diagnostics(
+        phase_types=[x.strip() for x in phases.split(",") if x.strip()] if phases else None,
+        grader_detail=a.grader_detail or a.diagnose,
+        budget_exempt_tags=list(a.budget_exempt_tag or []),
+    )
+
+
+def cmd_peek(a):
+    from . import peek
+    for d in a.run_dirs:
+        print(peek.render(Path(d), show_output=a.output))
+        print()
+
+
 def cmd_run(a):
     import random
     import signal
@@ -47,17 +63,21 @@ def cmd_run(a):
         if t.status != "ready":
             print(f"skip {t.id} ({t.status})")
             continue
-        jobs += [t] * a.repeat
+        jobs += [(t, (i + 1, a.repeat)) for i in range(a.repeat)]
     if a.shuffle:
         random.shuffle(jobs)
     # SIGTERM (the control room's stop) winds every run down cleanly: sandboxes destroyed, runs recorded as stopped.
     signal.signal(signal.SIGTERM, lambda *_: runner.STOP.set())
 
-    def one(t):
+    diag = _diagnostics(a)
+
+    def one(job):
+        t, rep = job
         if runner.STOP.is_set():
             return None
         return runner.run(t, _adapter(a), keep=a.keep, timeout_minutes=a.timeout, label=a.label, campaign=a.campaign,
-                          max_commands=a.max_commands, cpus=a.cpus, memory=a.memory)["result"]
+                          max_commands=a.max_commands, cpus=a.cpus, memory=a.memory, diagnostics=diag,
+                          repeat=rep)["result"]
 
     if a.parallel > 1:
         with ThreadPoolExecutor(max_workers=a.parallel) as pool:
@@ -205,6 +225,17 @@ def main(argv=None):
             r.add_argument("--parallel", type=int, default=1, help="runs at once (resource metrics are cleanest at 1)")
             r.add_argument("--shuffle", action="store_true", help="run the tasks in a random order")
             r.add_argument("--campaign", help="an id tying these runs to one launch (set by the control room)")
+            d = r.add_argument_group("harness diagnostics (all off by default; README, \"Harness diagnostics\")")
+            d.add_argument("--diagnose", action="store_true",
+                           help="turn on --phases and --grader-detail together")
+            d.add_argument("--phases", nargs="?", const="busy,status", metavar="TYPES",
+                           help="label every trace event with the agent's latest status line; TYPES are the stdout "
+                                "event types that count as status (default busy,status)")
+            d.add_argument("--grader-detail", action="store_true",
+                           help="save each failed check's full assertion, expected, actual and output in grades.json")
+            d.add_argument("--budget-exempt-tag", action="append", metavar="TAG",
+                           help="experiments only: commands tagged ': TAG;' don't count toward the budget; the run "
+                                "is marked not comparable")
         r.set_defaults(fn=fn)
     sh = sub.add_parser("shots", help="take the screenshots of finished runs that have none, from the files they left")
     sh.add_argument("run_ids", nargs="*", help="runs to photograph (default: every finished run without screenshots)")
@@ -253,6 +284,11 @@ def main(argv=None):
     sv.add_argument("--install-service", action="store_true",
                     help="install and start it as a systemd user service, with this shell's PATH and HC_* settings")
     sv.set_defaults(fn=cmd_serve)
+    pk = sub.add_parser("peek", help="what a harness developer wants from one run: budget by tag, repeats, model "
+                                     "calls, phases, and why each failed check failed")
+    pk.add_argument("run_dirs", nargs="+")
+    pk.add_argument("--output", action="store_true", help="include failed graders' full output")
+    pk.set_defaults(fn=cmd_peek)
     rl = sub.add_parser("replay", help="step through one run's commands")
     rl.add_argument("run_dir")
     rl.add_argument("--no-output", action="store_true")
