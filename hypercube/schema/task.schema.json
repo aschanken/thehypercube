@@ -107,6 +107,8 @@
               "paths": {"type": "array", "items": {"type": "string"}},
               "exists": {"type": "boolean"},
               "allow_new": {"type": "boolean"},
+              "rule": {"type": "string", "description": "The prompt's sentence this check enforces, quoted, so a failure can be matched to the rule it broke."},
+              "reads": {"type": "array", "items": {"type": "string"}, "description": "Paths (globs; a directory covers everything under it) the check reads, to name the last command that touched them."},
               "contains": {"type": "array", "items": {"type": "string"}},
               "not_contains": {"type": "array", "items": {"type": "string"}},
               "url": {"type": "string"},

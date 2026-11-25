@@ -125,6 +125,44 @@ by it. Costs come from the agent when it reports them, otherwise from `HC_PRICES
 path to one) mapping a model-name substring to `[input, output, cache read, cache write]` dollars per
 million tokens.
 
+## Harness diagnostics
+
+For whoever debugs an agent harness rather than the agent: *when* the graded state went right or wrong, *how
+sure* a result is, and *whose* commands spent the budget. Every flag below is off by default; a run without them
+writes the same trace and grades as before. Everything runs on the host (the sandbox stays sealed) and everything
+is written to the run folder.
+
+| Flag (on `run`) | What it does | Writes | Costs |
+| --- | --- | --- | --- |
+| `--diagnose` | turns on every flag in this table that needs no argument | (theirs) | (theirs) |
+| `--phases [TYPES]` | adds `phase` to every event in trace.jsonl and transcript.jsonl: the text of the agent's latest status line on stdout (one JSON object per line, e.g. `{"type":"busy","text":"chunk 3/4: review"}`). `TYPES` are the event types that count as status, default `busy,status`; the text is read from `text`, `message`, `status`, `phase` or `label`. The agent must flush its stdout for the label to keep up. | one key per event | about 30 bytes per event; no time |
+| `--grader-detail` | for each failed check, `failure` in grades.json: the assertion, what it expected and what it saw (`expected`/`actual` from a grader's JSON line when it prints them), its full stdout and stderr (64 KB each at most), pytest failure messages, the task rule it enforces and the last agent command that touched the files it reads | grades.json | up to ~130 KB per failed check; no time |
+| `--budget-exempt-tag TAG` | experiments only: commands tagged `: TAG;` don't count toward the command budget. The run is marked `comparable: false` in manifest.json and metrics.json, and `peek` says so | manifest.json | none |
+
+Always on, because they only change a run that hit its command budget: the first command refused for budget
+records `budget.exhausted` in the trace (with the seq of the last command that ran) and `budget_exhausted` in the
+manifest (with how many later commands were refused), and the agent gets the bridge error
+`command budget spent: all N commands used` (hc-exec still exits 125).
+
+Metrics, from any run, old ones included (`hypercube metrics --recompute`):
+
+- **`actions.by_tag`**: commands, failures and seconds per tag. A harness tags its own bookkeeping with a leading
+  shell no-op, `: <word>;` (for example `: sync; git status --porcelain`); untagged commands count as `agent`, the
+  agent's own work. Reads and writes through hc-read/hc-write are untagged.
+- **`actions.top_repeats`**: the five most repeated identical commands, with their tags.
+- **`actions.budget_exhausted`**: `{seq, limit, at_s, refused}`, or null.
+- **`actions.by_phase`**: commands and seconds per phase (runs with `--phases` only).
+- **`time.in_model_s`**: seconds inside model calls, when something measured them.
+
+`hypercube peek <run_dir>` shows one run the way a harness developer reads it: commands by tag against the budget,
+the most repeated commands, time in commands against time between them, phases, and for every failed check the
+rule, the expected and actual values and the last command that touched its files (exact with checkpoints, else a
+guess from the trace, and it says which). `--output` adds the graders' full output.
+
+Task authors: a check can carry `rule:` (the prompt's sentence it enforces, quoted verbatim) and `reads:` (the
+paths it reads, as globs; a directory covers everything under it). file, pytest and integrity checks get `reads`
+from their own paths.
+
 ## The control room
 
 ```bash

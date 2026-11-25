@@ -13,5 +13,5 @@ watch: [/workspace]
 grading:
   pass_threshold: 0.9
   checks:
-    - {id: example, title: the worked example from the problem, type: command, script: run_cases.py, args: [cases.json, example], required: true, timeout: 120}
-    - {id: hidden, title: "63 hidden grids in 30 s", type: command, script: run_cases.py, args: [cases.json, hidden], weight: 100, timeout: 600}
+    - {id: example, title: the worked example from the problem, type: command, script: run_cases.py, args: [cases.json, example], required: true, timeout: 120, reads: [/workspace/solve]}
+    - {id: hidden, title: "63 hidden grids in 30 s", type: command, script: run_cases.py, args: [cases.json, hidden], weight: 100, timeout: 600, reads: [/workspace/solve]}

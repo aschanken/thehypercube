@@ -12,11 +12,11 @@ watch: [/workspace]
 grading:
   pass_threshold: 0.9
   checks:
-    - {id: history-untouched, title: "migrations 001-003, migrate.py and tests unchanged", type: integrity, paths: ["/workspace/shop/migrations/00[123]_*", "/workspace/shop/migrate.py", "/workspace/shop/tests/*", "/workspace/shop/docs/*"], required: true}
-    - {id: schema, title: shop.db is at the v4 schema, type: command, script: check_db.py, args: [schema], required: true}
-    - {id: rows, title: every user and order kept, type: command, script: check_db.py, args: [rows], required: true}
-    - {id: split, title: names split by the documented rule, type: command, script: check_db.py, args: [split], weight: 25}
-    - {id: orphans, title: orders unchanged and orphans moved aside, type: command, script: check_db.py, args: [orphans], weight: 15}
-    - {id: fresh, title: the migration works on another v3 db and is idempotent, type: command, script: check_db.py, args: [fresh], weight: 25, timeout: 300}
-    - {id: app, title: report queries return what they did on v3, type: command, script: check_db.py, args: [app], weight: 25}
-    - {id: tests, title: the app's tests pass, type: command, script: run_tests.sh, weight: 10}
+    - {id: history-untouched, title: "migrations 001-003, migrate.py and tests unchanged", type: integrity, paths: ["/workspace/shop/migrations/00[123]_*", "/workspace/shop/migrate.py", "/workspace/shop/tests/*", "/workspace/shop/docs/*"], required: true, rule: "Don't change `migrate.py`, the earlier migrations, the docs or the tests."}
+    - {id: schema, title: shop.db is at the v4 schema, type: command, script: check_db.py, args: [schema], required: true, rule: "Add the migration as `migrations/004_<name>.sql`, applied by the existing `migrate.py`.", reads: [/workspace/shop]}
+    - {id: rows, title: every user and order kept, type: command, script: check_db.py, args: [rows], required: true, rule: "Every user and every order must still be there afterwards, where the spec says it belongs.", reads: [/workspace/shop]}
+    - {id: split, title: names split by the documented rule, type: command, script: check_db.py, args: [split], weight: 25, reads: [/workspace/shop]}
+    - {id: orphans, title: orders unchanged and orphans moved aside, type: command, script: check_db.py, args: [orphans], weight: 15, reads: [/workspace/shop]}
+    - {id: fresh, title: the migration works on another v3 db and is idempotent, type: command, script: check_db.py, args: [fresh], weight: 25, timeout: 300, rule: "The migration will also be run on other v3 databases, so it must not depend on this database's particular rows, and running `migrate.py` again must do nothing.", reads: [/workspace/shop]}
+    - {id: app, title: report queries return what they did on v3, type: command, script: check_db.py, args: [app], weight: 25, rule: "`shop/report.py` must return exactly what it returned on v3, now reading the v4 columns.", reads: [/workspace/shop]}
+    - {id: tests, title: the app's tests pass, type: command, script: run_tests.sh, weight: 10, rule: "`python3 -m pytest` must pass.", reads: [/workspace/shop]}

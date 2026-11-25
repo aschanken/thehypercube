@@ -16,7 +16,10 @@ from pathlib import Path
 
 from . import docker as dk
 from .config import PACKAGE_DIR, settings
+from .tags import command_tag
 from .trace import EventLog, clip
+
+BUDGET_SPENT = "command budget spent"
 
 
 @dataclass
@@ -64,6 +67,12 @@ class Sandbox:
         self.deadline: float | None = None
         self.command_count = 0
         self.max_commands: int | None = None
+        # Commands with these tags don't count toward the budget (an experiment; such a run is not comparable).
+        self.budget_exempt_tags: set[str] = set()
+        self.exempt_count = 0
+        self.budget_exhausted: dict | None = None  # {seq, at, refused}: when the first command was refused
+        self.after_agent_command = None  # callable(seq): called after each agent command (checkpoints)
+        self._last_agent_seq: int | None = None
 
     # ---------- lifecycle ----------
     def start(self) -> None:
@@ -147,13 +156,25 @@ class Sandbox:
     def close_for_agent(self) -> None:
         self._open_for_agent = False
 
-    def _check_agent_budget(self) -> None:
+    def _check_agent_budget(self, cmd: str | None = None) -> None:
+        """Count one agent command against the budget, or refuse it. Call with the lock held."""
         if not self._open_for_agent:
             raise SandboxClosed("the sandbox is closed to the agent")
         if self.deadline and time.time() > self.deadline:
             raise SandboxClosed("time limit reached")
+        if self.budget_exempt_tags and cmd is not None and command_tag(cmd) in self.budget_exempt_tags:
+            self.exempt_count += 1
+            return
         if self.max_commands and self.command_count >= self.max_commands:
-            raise SandboxClosed("command limit reached")
+            if self.budget_exhausted is None:
+                # Recorded once, at the first refusal: `seq` is the trace event of the last command that ran.
+                self.budget_exhausted = {"seq": self._last_agent_seq, "at": round(time.time(), 3),
+                                         "limit": self.max_commands, "refused": 0}
+                self.trace.emit("harness", "budget.exhausted", seq=self._last_agent_seq, limit=self.max_commands,
+                                cmd=cmd)
+            self.budget_exhausted["refused"] += 1
+            raise SandboxClosed(f"{BUDGET_SPENT}: all {self.max_commands} commands used")
+        self.command_count += 1
 
     # ---------- exec ----------
     def exec(self, cmd: str, *, cwd: str = "/workspace", timeout: float = 600, actor: str = "agent",
@@ -161,8 +182,7 @@ class Sandbox:
         """Run a bash command inside the sandbox. `actor` is agent, harness, reference or grader."""
         if actor == "agent":
             with self._lock:
-                self._check_agent_budget()
-                self.command_count += 1
+                self._check_agent_budget(cmd)
             if self.deadline:
                 timeout = max(1.0, min(timeout, self.deadline - time.time()))
         args = ["exec", "-i", "-w", cwd]
@@ -188,30 +208,42 @@ class Sandbox:
         se, se_drop = clip(err, lim)
         res = ExecResult(code, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"), dur, timed_out)
         if log:
-            self.trace.emit(actor, "exec.end", cmd=cmd, cwd=cwd, exit_code=code, duration=round(dur, 3),
-                            timed_out=timed_out, stdout=so, stderr=se,
-                            stdout_bytes=len(out), stderr_bytes=len(err),
-                            stdout_dropped=so_drop, stderr_dropped=se_drop)
+            ev = self.trace.emit(actor, "exec.end", cmd=cmd, cwd=cwd, exit_code=code, duration=round(dur, 3),
+                                 timed_out=timed_out, stdout=so, stderr=se,
+                                 stdout_bytes=len(out), stderr_bytes=len(err),
+                                 stdout_dropped=so_drop, stderr_dropped=se_drop)
+            if actor == "agent":
+                self._agent_done(ev["seq"])
         return res
+
+    def _agent_done(self, seq: int) -> None:
+        self._last_agent_seq = seq
+        if self.after_agent_command is not None:
+            try:
+                self.after_agent_command(seq)
+            except Exception as e:  # a checkpoint must never cost the agent its command
+                self.trace.emit("harness", "checkpoint.error", seq=seq, error=f"{type(e).__name__}: {e}")
 
     # ---------- files ----------
     def write_file(self, path: str, content: bytes, *, actor: str = "agent", mode: int = 0o644) -> None:
         if actor == "agent":
             with self._lock:
                 self._check_agent_budget()
-                self.command_count += 1
-        self.trace.emit(actor, "file.write", path=path, bytes=len(content),
-                        preview=content[:2000].decode("utf-8", "replace"))
+        ev = self.trace.emit(actor, "file.write", path=path, bytes=len(content),
+                             preview=content[:2000].decode("utf-8", "replace"))
         self.exec(f"mkdir -p {shlex.quote(str(Path(path).parent))}", actor="harness", log=False)
         self._put_bytes(self.name, path, content, mode)
+        if actor == "agent":
+            self._agent_done(ev["seq"])
 
     def read_file(self, path: str, *, actor: str = "agent", limit: int = 2_000_000) -> bytes | None:
         if actor == "agent":
             with self._lock:
                 self._check_agent_budget()
-                self.command_count += 1
         data = self._get_bytes(self.name, path)
-        self.trace.emit(actor, "file.read", path=path, bytes=None if data is None else len(data))
+        ev = self.trace.emit(actor, "file.read", path=path, bytes=None if data is None else len(data))
+        if actor == "agent":
+            self._last_agent_seq = ev["seq"]
         return None if data is None else data[:limit]
 
     def copy_in(self, src: Path, dest: str, *, actor: str = "harness") -> None:

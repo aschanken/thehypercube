@@ -29,11 +29,11 @@ grading:
       viewport: {width: 1000, height: 760}
       steps: [{click: "[data-key='2']"}, {click: "[data-key='*']"}, {click: "[data-key='(']"}, {click: "[data-key='3']"}, {click: "[data-key='+']"}, {click: "[data-key='4']"}, {click: "[data-key=')']"}, {click: "[data-key='pow']"}, {click: "[data-key='2']"}, {click: "[data-key='-']"}, {click: "[data-key='sqrt']"}, {click: "[data-key='1']"}, {click: "[data-key='6']"}, {click: "[data-key=')']"}, {click: "[data-key='=']"}]
   checks:
-    - {id: serves, title: start.sh serves the page on :8080, type: command, script: start_app.sh, required: true, timeout: 60}
-    - {id: contract, title: every required data-key is present, type: browser, script: calc_browser.py, args: [contract], required: true, timeout: 90}
+    - {id: serves, title: start.sh serves the page on :8080, type: command, script: start_app.sh, required: true, timeout: 60, rule: "Create `/workspace/start.sh`.", reads: [/workspace/start.sh]}
+    - {id: contract, title: every required data-key is present, type: browser, script: calc_browser.py, args: [contract], required: true, timeout: 90, rule: "Every key is a clickable element with a `data-key` attribute:"}
     - {id: arithmetic, title: arithmetic and precedence, type: browser, script: calc_browser.py, args: [arithmetic], weight: 30, timeout: 180}
     - {id: scientific, title: scientific functions in both angle modes, type: browser, script: calc_browser.py, args: [scientific], weight: 35, timeout: 180}
     - {id: parens-chaining, title: parentheses and chaining, type: browser, script: calc_browser.py, args: [parens], weight: 15, timeout: 180}
-    - {id: errors, title: errors shown and recovered from, type: browser, script: calc_browser.py, args: [errors], weight: 10, timeout: 180}
-    - {id: keyboard, title: keyboard input, type: browser, script: calc_browser.py, args: [keyboard], weight: 10, timeout: 180}
-    - {id: no-eval, title: "input is parsed, never passed to eval", type: command, script: no_eval.py, penalty: 0.5}
+    - {id: errors, title: errors shown and recovered from, type: browser, script: calc_browser.py, args: [errors], weight: 10, timeout: 180, rule: "Invalid input (division by zero, the square root of a negative number, unbalanced parentheses, and so on) shows a message containing `Error` in the display."}
+    - {id: keyboard, title: keyboard input, type: browser, script: calc_browser.py, args: [keyboard], weight: 10, timeout: 180, rule: "The keyboard works too: digits, `. + - * / ( ) ^`, `Enter` or `=` to evaluate, `Backspace` to delete the last entry, and `Escape` to clear."}
+    - {id: no-eval, title: "input is parsed, never passed to eval", type: command, script: no_eval.py, penalty: 0.5, rule: "Do not pass user input to `eval`, `new Function` or anything similar.", reads: [/workspace]}

@@ -1,0 +1,162 @@
+"""Harness diagnostics: command tags and budget, phase labels, grader detail, blame and peek. No Docker needed."""
+import json
+
+import pytest
+
+from hypercube import metrics, peek
+from hypercube.blame import last_touch, matches
+from hypercube.grading import CheckResult, check_reads
+from hypercube.sandbox import BUDGET_SPENT, Sandbox, SandboxClosed
+from hypercube.tags import command_tag
+from hypercube.trace import EventLog, Phases, read_events
+
+
+def test_command_tags():
+    assert command_tag(": sync; git status") == "sync"
+    assert command_tag("  :listing;ls -la") == "listing"
+    assert command_tag(": chunk-3.review ; ls") == "chunk-3.review"
+    assert command_tag("ls; : sync;") == "agent"
+    assert command_tag(": just a comment") == "agent"
+    assert command_tag("") == "agent" and command_tag(None) == "agent"
+
+
+def test_phases_follow_status_events(tmp_path):
+    ph = Phases()
+    trace = EventLog(tmp_path / "trace.jsonl", "r", phase=ph)
+    transcript = EventLog(tmp_path / "transcript.jsonl", "r", phase=ph)
+    transcript.listeners.append(ph.listen)
+    trace.emit("agent", "exec.end", cmd="ls")
+    transcript.emit("agent", "stdout.json", event={"type": "busy", "text": "chunk 3/4: review"})
+    trace.emit("agent", "exec.end", cmd="pytest")
+    transcript.emit("agent", "stdout.json", event={"type": "token", "text": "ignored"})
+    transcript.emit("agent", "stdout", line='{"type": "status"}')
+    trace.emit("agent", "exec.end", cmd="git commit")
+    trace.close(), transcript.close()
+    assert [e["phase"] for e in read_events(tmp_path / "trace.jsonl")] == [None, "chunk 3/4: review", "chunk 3/4: review"]
+
+
+def test_no_phase_key_when_off(tmp_path):
+    log = EventLog(tmp_path / "t.jsonl", "r")
+    log.emit("agent", "exec.end", cmd="ls")
+    log.close()
+    assert "phase" not in read_events(tmp_path / "t.jsonl")[0]
+
+
+def test_custom_phase_types():
+    ph = Phases(["progress"])
+    ph.listen({"kind": "stdout.json", "data": {"event": {"type": "busy", "text": "no"}}})
+    ph.listen({"kind": "stdout.json", "data": {"event": {"type": "progress", "message": "builder"}}})
+    assert ph() == "builder"
+
+
+def _sandbox(tmp_path, limit, exempt=()):
+    sb = Sandbox("r", "img", EventLog(tmp_path / "trace.jsonl", "r"), resources={})
+    sb.open_for_agent(None, limit)
+    sb.budget_exempt_tags = set(exempt)
+    return sb
+
+
+def test_budget_spent_is_recorded_once_and_named(tmp_path):
+    sb = _sandbox(tmp_path, 2)
+    sb._check_agent_budget("ls")
+    sb._last_agent_seq = 7
+    sb._check_agent_budget("ls")
+    for _ in range(3):
+        with pytest.raises(SandboxClosed, match=BUDGET_SPENT):
+            sb._check_agent_budget("ls")
+    sb.trace.close()
+    ev = [e for e in read_events(tmp_path / "trace.jsonl") if e["kind"] == "budget.exhausted"]
+    assert len(ev) == 1 and ev[0]["data"]["seq"] == 7 and ev[0]["data"]["limit"] == 2
+    assert sb.budget_exhausted["refused"] == 3 and sb.command_count == 2
+
+
+def test_exempt_tags_skip_the_budget(tmp_path):
+    sb = _sandbox(tmp_path, 1, exempt=["sync"])
+    for _ in range(5):
+        sb._check_agent_budget(": sync; git status")
+    sb._check_agent_budget("ls")
+    with pytest.raises(SandboxClosed):
+        sb._check_agent_budget("ls")
+    assert sb.exempt_count == 5 and sb.command_count == 1
+
+
+def _run(tmp_path, trace, grades=None, manifest=None):
+    (tmp_path / "trace.jsonl").write_text("".join(json.dumps(e) + "\n" for e in trace))
+    (tmp_path / "manifest.json").write_text(json.dumps({"run_id": "r", "task": {"id": "git-merge-conflict"},
+                                                         "agent": {"adapter": "command"},
+                                                         "limits": {"timeout_minutes": 10, "max_commands": 4},
+                                                         **(manifest or {})}))
+    (tmp_path / "grades.json").write_text(json.dumps(grades or {"passed": False, "score": 0, "checks": []}))
+    return tmp_path
+
+
+def _ex(seq, cmd, t, phase=None, code=0):
+    e = {"ts": 1000 + t, "seq": seq, "source": "agent", "kind": "exec.end",
+         "data": {"cmd": cmd, "exit_code": code, "duration": 0.5}}
+    if phase is not None:
+        e["phase"] = phase
+    return e
+
+
+def test_metrics_by_tag_repeats_and_exhaustion(tmp_path):
+    trace = [{"ts": 1000, "seq": 1, "source": "harness", "kind": "agent.start", "data": {}},
+             _ex(2, ": sync; git status", 1, "chunk 1"), _ex(3, ": sync; git status", 2, "chunk 1"),
+             _ex(4, "python3 -m pytest", 3, "chunk 2", code=1), _ex(5, "git commit -m x", 4, "chunk 2"),
+             {"ts": 1005, "seq": 6, "source": "harness", "kind": "budget.exhausted", "data": {"seq": 5, "limit": 4}},
+             {"ts": 1010, "seq": 7, "source": "harness", "kind": "agent.end", "data": {}}]
+    m = metrics.compute(_run(tmp_path, trace, manifest={"budget_exhausted": {"refused": 2}}))
+    a = m["actions"]
+    assert a["by_tag"]["sync"]["commands"] == 2 and a["by_tag"]["agent"] == {"commands": 2, "failed": 1, "seconds": 1.0}
+    assert a["top_repeats"] == [{"cmd": ": sync; git status", "count": 2, "tag": "sync"}]
+    assert a["budget_exhausted"] == {"seq": 5, "limit": 4, "at_s": 5.0, "refused": 2}
+    assert a["by_phase"]["chunk 2"]["commands"] == 2
+    assert m["outcome"]["failure_class"] == "command_budget" and m["outcome"]["comparable"] is True
+
+
+def test_exempt_run_is_not_comparable(tmp_path):
+    trace = [_ex(1, ": sync; ls", 1), _ex(2, "ls", 2)]
+    m = metrics.compute(_run(tmp_path, trace, manifest={"comparable": False, "commands_exempt": 1}))
+    assert m["outcome"]["comparable"] is False and m["actions"]["exempt"] == 1 and m["actions"]["budget_used"] == 0.25
+
+
+def test_grades_unchanged_without_detail():
+    assert "failure" not in CheckResult(id="a", type="command").as_dict()
+    assert CheckResult(id="a", type="command", failure={"x": 1}).as_dict()["failure"] == {"x": 1}
+
+
+def test_check_reads():
+    assert check_reads({"type": "command", "reads": ["/w/.git"]}) == ["/w/.git"]
+    assert check_reads({"type": "file", "path": "/w/a"}) == ["/w/a"]
+    assert check_reads({"type": "integrity", "paths": ["/w/tests/*"]}) == ["/w/tests/*"]
+    assert check_reads({"type": "command", "script": "x.py"}) == []
+
+
+def test_blame_guess_and_checkpoints(tmp_path):
+    assert matches("/w/inv/.git/HEAD", "/w/inv/.git") and matches("/w/a.py", "/w/*.py") and not matches("/w/b", "/w/a")
+    trace = [_ex(1, "cat > /w/inv/app.py <<EOF", 1), _ex(2, "ls /w/inv", 2),
+             {"ts": 1003, "seq": 3, "source": "agent", "kind": "file.write", "data": {"path": "/w/inv/app.py"}},
+             _ex(4, "git -C /w/inv reset --hard HEAD~1", 4)]
+    _run(tmp_path, trace)
+    assert last_touch(tmp_path, ["/w/inv/app.py"])["seq"] == 3
+    assert last_touch(tmp_path, ["/w/inv/app.py"], before_seq=2)["seq"] == 1
+    assert last_touch(tmp_path, ["/w/elsewhere"]) is None
+    (tmp_path / "checkpoints").mkdir()
+    (tmp_path / "checkpoints" / "index.jsonl").write_text(
+        json.dumps({"n": 1, "seq": 1, "changed": ["/w/inv/app.py"], "deleted": []}) + "\n"
+        + json.dumps({"n": 2, "seq": 4, "changed": ["/w/inv/.git/HEAD", "/w/inv/app.py"], "deleted": []}) + "\n")
+    hit = last_touch(tmp_path, ["/w/inv/.git"])
+    assert hit["seq"] == 4 and hit["how"] == "checkpoints" and hit["cmd"].startswith("git -C")
+
+
+def test_peek_renders_a_failed_check(tmp_path):
+    trace = [{"ts": 1000, "seq": 1, "source": "harness", "kind": "agent.start", "data": {}},
+             _ex(2, ": sync; git status", 1), _ex(3, ": sync; git status", 2), _ex(4, "git reset --hard HEAD~1", 3),
+             {"ts": 1010, "seq": 5, "source": "harness", "kind": "agent.end", "data": {}}]
+    grades = {"passed": False, "score": 0, "checks": [
+        {"id": "history", "title": "HEAD is a merge commit", "required": True, "passed": False, "score": 0, "skipped": False,
+         "failure": {"assertion": "HEAD is a merge commit", "expected": "parents [a, b]", "actual": "parents [a]",
+                     "rule": "Don't rebase, squash, reset or recreate the history.", "reads": ["/workspace/inv"],
+                     "last_touch": {"seq": 4, "how": "guess", "cmd": "git reset --hard HEAD~1"}}}]}
+    text = peek.render(_run(tmp_path, trace, grades))
+    for want in ("sync", "2×", "✗ history", "parents [a]", "Don't rebase", "seq 4"):
+        assert want in text, want

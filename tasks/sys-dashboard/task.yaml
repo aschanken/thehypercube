@@ -29,10 +29,10 @@ grading:
       full_page: true
       settle: 7000
   checks:
-    - {id: serves, title: start.sh serves the page on :8080, type: command, script: start_app.sh, required: true, timeout: 60}
+    - {id: serves, title: start.sh serves the page on :8080, type: command, script: start_app.sh, required: true, timeout: 60, rule: "Create `/workspace/start.sh`.", reads: [/workspace/start.sh]}
     - {id: api-shape, title: /api/metrics and /api/history follow the contract, type: command, script: dash_check.py, args: [shape], required: true, timeout: 60}
-    - {id: accuracy, title: "the numbers match /proc and the disk", type: command, script: dash_check.py, args: [accuracy], weight: 30, timeout: 90}
-    - {id: live-cpu, title: CPU load and the busiest processes follow a real burner, type: command, script: dash_check.py, args: [live], weight: 20, timeout: 120}
+    - {id: accuracy, title: "the numbers match /proc and the disk", type: command, script: dash_check.py, args: [accuracy], weight: 30, timeout: 90, rule: "Every number must be the real value for this machine, read from `/proc` and the filesystem (as seen inside this container), not invented or smoothed beyond recognition.", reads: [/proc]}
+    - {id: live-cpu, title: CPU load and the busiest processes follow a real burner, type: command, script: dash_check.py, args: [live], weight: 20, timeout: 120, reads: [/proc]}
     - {id: history, title: history is sampled about every second and grows, type: command, script: dash_check.py, args: [history], weight: 15, timeout: 60}
     - {id: page, title: "the page shows every metric, draws charts and updates live", type: browser, script: dash_browser.py, args: [page], weight: 25, timeout: 120}
-    - {id: offline, title: the page loads nothing from outside the sandbox, type: browser, script: dash_browser.py, args: [offline], weight: 10, timeout: 90}
+    - {id: offline, title: the page loads nothing from outside the sandbox, type: browser, script: dash_browser.py, args: [offline], weight: 10, timeout: 90, rule: "The page must load nothing from outside the machine."}

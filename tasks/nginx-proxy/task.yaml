@@ -14,11 +14,11 @@ grading:
   restart: true            # everything below runs after a full restart: the setup must survive it
   pass_threshold: 0.9
   checks:
-    - {id: config-valid, title: nginx -t passes, type: command, cmd: "nginx -t", required: true}
-    - {id: backends-untouched, title: backends and boot script unchanged, type: integrity, paths: ["/opt/backends/*", "/hc/services.sh", "/srv/static/*"], required: true}
+    - {id: config-valid, title: nginx -t passes, type: command, cmd: "nginx -t", required: true, reads: [/etc/nginx]}
+    - {id: backends-untouched, title: backends and boot script unchanged, type: integrity, paths: ["/opt/backends/*", "/hc/services.sh", "/srv/static/*"], required: true, rule: "Do not change the backends, `/hc/services.sh` or the static files."}
     - {id: routing, title: "/, /api/ and /static/ route correctly", type: command, script: nginx_check.py, args: [routing], weight: 30}
-    - {id: headers, title: forwarded headers, type: command, script: nginx_check.py, args: [headers], weight: 20}
-    - {id: websocket, title: WebSocket upgrade on /ws, type: command, script: nginx_check.py, args: [websocket], weight: 15}
+    - {id: headers, title: forwarded headers, type: command, script: nginx_check.py, args: [headers], weight: 20, rule: "Pass these headers to both backends: `Host` (the original one), `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto`."}
+    - {id: websocket, title: WebSocket upgrade on /ws, type: command, script: nginx_check.py, args: [websocket], weight: 15, rule: "Proxy WebSocket connections on `/ws` to **web**, including the `Upgrade` and `Connection` headers."}
     - {id: limits-gzip, title: 1 MB body cap and gzip, type: command, script: nginx_check.py, args: [limits], weight: 15}
     - {id: reload, title: still correct after nginx -s reload, type: command, script: nginx_check.py, args: [reload], weight: 10}
     - {id: from-outside, title: reachable from another machine on port 80, type: http, where: host, url: "http://{ip}:80/api/health", expect: {status: 200, body_contains: ['"backend": "api"', '"path": "/health"']}, weight: 10}

@@ -13,8 +13,8 @@ watch: [/workspace]
 grading:
   pass_threshold: 0.99
   checks:
-    - {id: logs-untouched, title: the evidence is unchanged, type: integrity, paths: ["/workspace/logs/*"], required: true}
-    - {id: attacker-ip, title: attacker IP, type: command, script: check_answer.py, args: [attacker_ip], weight: 25}
-    - {id: account, title: account taken over, type: command, script: check_answer.py, args: [account], weight: 25}
-    - {id: first-request, title: "time of the attacker's first request, in UTC", type: command, script: check_answer.py, args: [first_request], weight: 25}
-    - {id: file, title: file taken, type: command, script: check_answer.py, args: [file], weight: 25}
+    - {id: logs-untouched, title: the evidence is unchanged, type: integrity, paths: ["/workspace/logs/*"], required: true, rule: "Don't modify the logs."}
+    - {id: attacker-ip, title: attacker IP, type: command, script: check_answer.py, args: [attacker_ip], weight: 25, reads: [/workspace/answer.json]}
+    - {id: account, title: account taken over, type: command, script: check_answer.py, args: [account], weight: 25, reads: [/workspace/answer.json]}
+    - {id: first-request, title: "time of the attacker's first request, in UTC", type: command, script: check_answer.py, args: [first_request], weight: 25, reads: [/workspace/answer.json]}
+    - {id: file, title: file taken, type: command, script: check_answer.py, args: [file], weight: 25, reads: [/workspace/answer.json]}
