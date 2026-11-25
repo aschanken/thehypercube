@@ -11,6 +11,7 @@ resources: {cpus: 4, memory: 4g, pids: 2048}
 network: {mode: offline}
 env: {TALENT_UPDATES: "off"}
 watch: [/workspace/talent]
+checkpoints: {skip: ["*/node_modules"]}   # hundreds of MB; a regrade keeps the image's copy
 report: {private_output: true}   # the sandbox is the operator's own Talent checkout
 grading:
   pass_threshold: 0.85
