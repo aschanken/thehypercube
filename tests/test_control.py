@@ -479,7 +479,7 @@ def test_report_page_is_built_self_contained_and_has_one_data_slot():
     assert not re.search(r"url\((?![\"']?data:)", page)
     assert 'type="module"' not in page and not re.search(r"^\s*(import|export)\s", page, flags=re.M)
     # the requests it may make are relative, and only when the data slot is empty: the report, and a file opened in it
-    assert page.count("fetch(") == 2 and "`../api/reports/${" in page and "`../api/runs/${id}/output/files/${" in page
+    assert page.count("fetch(") == 3 and "`../api/runs/${encodeURIComponent(id)}/console.cast`" in page and "`../api/reports/${" in page and "`../api/runs/${id}/output/files/${" in page
     assert len(page.encode()) < 460 * 1024
 
 
@@ -755,3 +755,25 @@ def test_a_page_left_serving_is_photographed_even_where_the_room_lists_no_shots(
 
     specs = shots.auto_specs(Box(), {"listening": ["tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:*"]})
     assert [(s["file"], s["url"], s["auto"]) for s in specs] == [("port-8080.png", "http://{ip}:8080/", True)]   # not loopback, not JSON, not there before
+
+
+def test_a_report_shows_each_attempts_console_and_an_export_carries_it(tmp_path):
+    from hypercube.control import server
+    from hypercube.control.reports import Reports
+    from hypercube.control.store import Store
+    runs = tmp_path / "runs"
+    make_run(runs, "fix-failing-tests-command-9", email="dev@corp-mail.io")
+    reports = Reports(Store(runs))
+    a = reports.attempt("fix-failing-tests-command-9")
+    assert a["console"]["mode"] == "reenacted" and a["console"]["cols"] == 120 and "cast" not in a["console"]
+    assert reports.console("fix-failing-tests-command-9", True) == {"private": True}   # a private room shows none
+    out = reports.export_images({"attempts": [a]})
+    cast = out["attempts"][0]["console"]["cast"]
+    assert "pytest -q" in cast and "dev@corp-mail.io" not in cast
+    page = '<html><body><script id="report-data" type="application/json"></script></body></html>'
+    html = server.export_html(page, out)
+    assert "AsciinemaPlayer" in html and html.index("report-data") < html.index("AsciinemaPlayer")
+    assert "AsciinemaPlayer" not in server.export_html(page, {"attempts": [{**a, "console": None}]})
+    a["console"]["bytes"] = 10**7                                                      # too long to carry
+    left = reports.export_images({"attempts": [a]})["attempts"][0]["console"]
+    assert left.get("left_out") is True and "cast" not in left

@@ -276,3 +276,48 @@ ol, ul { list-style: none; }
 .wr-fnamed { font: 600 10px/1 var(--f-ui); letter-spacing: .08em; text-transform: uppercase; border: 1px solid currentColor; padding: 2px 4px; color: var(--lamp-ink, var(--ink-2)); }
 .wr-fopen { font-size: 12px; text-decoration: underline; } .wr-fbody { margin: 0; padding: 12px; border-top: 1px solid var(--seam); background: var(--panel); font: 400 12px/1.55 var(--f-mono); max-height: 420px; overflow: auto; white-space: pre; tab-size: 2; }
 .wr-fbody img { display: block; max-width: 100%; height: auto; } .wr-fnote { font-size: 12px; color: var(--ink-3); padding: 8px 12px; }
+
+/* ---------- the console: a dark monitor under the tape. Always dark: the glass looks into the room ---------- */
+.wr-scope { --s-bg: #0b0e10; --s-glass: #080a0c; --s-seam: #2a3237; --s-seam-2: #3e484e; --s-ink: #e9ece8; --s-ink-3: #74807f; --s-lamp: #ffb224;
+  max-width: 880px; background: var(--s-bg); color: var(--s-ink); border: 1px solid #14181a; color-scheme: dark; box-shadow: 0 14px 28px -22px rgba(8, 10, 12, .9); }
+.wr-scope-rail { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px; border-bottom: 1px solid var(--s-seam); }
+.wr-scope-title { font: 800 15px/1 var(--f-stencil); letter-spacing: .14em; text-transform: uppercase; }
+.wr-scope-mode { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; font: 700 10px/1 var(--f-ui); letter-spacing: .12em; text-transform: uppercase; background: var(--s-lamp); color: #14181a; cursor: help; }
+/* a reconstruction wears hazard tape, not a solid stamp */
+.wr-scope.is-reenacted .wr-scope-mode { height: 20px; padding: 0 8px; background: var(--s-bg); color: var(--s-lamp); border: 2px solid transparent; border-image: repeating-linear-gradient(-45deg, var(--s-lamp) 0 4px, transparent 4px 8px) 2; }
+.wr-scope-time { margin-left: auto; font: 500 12px/1 var(--f-mono); color: var(--s-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; } .wr-scope-time b { color: var(--s-ink); font-weight: 600; }
+.wr-scope-glass { position: relative; background: var(--s-glass); padding: 0; overflow: hidden; }
+.wr-scope-glass { aspect-ratio: auto !important; height: 190px; } .wr-scope.is-ready .wr-scope-glass { height: auto; padding: 10px 12px; }
+.wr-scope-start { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; width: 100%; border: 0; background:
+  repeating-linear-gradient(0deg, rgba(233, 236, 232, .025) 0 1px, transparent 1px 4px), var(--s-glass); color: var(--s-ink); cursor: pointer; font: 600 13px/1.2 var(--f-ui); }
+.wr-scope-start i, .wr-scope-btn i { display: block; width: 0; height: 0; border: 7px solid transparent; border-left: 12px solid currentColor; border-right-width: 0; }
+.wr-scope-start i { width: 52px; height: 52px; border: 1px solid var(--s-seam-2); margin-bottom: 8px; position: relative; }
+.wr-scope-start i::after { content: ""; position: absolute; left: 20px; top: 16px; border: 9px solid transparent; border-left: 15px solid var(--s-lamp); border-right-width: 0; }
+.wr-scope-start small { font: 400 12px/1.3 var(--f-ui); color: var(--s-ink-3); }
+.wr-scope-start:hover i, .wr-scope-start:focus-visible i { border-color: var(--s-lamp); }
+.wr-scope.is-loading .wr-scope-start span::after { content: " · threading the recording"; color: var(--s-ink-3); font-weight: 400; }
+.wr-scope.is-ready .wr-scope-start { display: none; } .wr-scope.is-lost .wr-scope-start { cursor: default; } .wr-scope.is-lost .wr-scope-start i { display: none; }
+.wr-scope-term { min-width: 0; } .wr-scope:not(.is-ready) .wr-scope-term { visibility: hidden; height: 0; }
+.wr-scope .ap-wrapper, .wr-scope .ap-player { border-radius: 0; box-shadow: none; outline: 0; } .wr-scope .ap-wrapper { display: block; width: 100%; }
+.wr-scope .ap-overlay-start, .wr-scope .ap-overlay-loading, .wr-scope .ap-control-bar { display: none !important; }
+.wr-scope .asciinema-player-theme-hypercube {
+  --term-color-foreground: #dfe4df; --term-color-background: #080a0c;
+  --term-color-0: #1b2126; --term-color-1: #ff6450; --term-color-2: #46d08f; --term-color-3: #ffb224;
+  --term-color-4: #5a9df0; --term-color-5: #e06c9c; --term-color-6: #56c7c1; --term-color-7: #c9d0cc;
+  --term-color-8: #5f6b6a; --term-color-9: #ff8a7a; --term-color-10: #7be3b0; --term-color-11: #ffc95c;
+  --term-color-12: #8dbcf7; --term-color-13: #ee96b8; --term-color-14: #8adfd9; --term-color-15: #f4f6f1;
+}
+.wr-scope-bar { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 10px; border-top: 1px solid var(--s-seam); }
+.wr-scope-btn { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0 0 0 2px; border: 1px solid var(--s-seam-2); background: none; color: var(--s-ink); cursor: pointer; }
+.wr-scope-btn:hover, .wr-scope-btn:focus-visible { border-color: var(--s-lamp); color: var(--s-lamp); }
+.wr-scope.is-playing .wr-scope-btn { padding: 0; } .wr-scope.is-playing .wr-scope-btn i { width: 10px; height: 12px; border: 0; border-left: 3px solid currentColor; border-right: 3px solid currentColor; }
+.wr-scope-track { position: relative; flex: 1; min-width: 0; height: 30px; cursor: ew-resize; touch-action: none; --k-explore: #3987e5; --k-edit: #d95926; --k-run: #199e70; --k-test: #c98500; --k-build: #d55181; --k-other: #6f7a79; --seam: #2a3237; --ghost: rgba(233, 236, 232, .06); }
+.wr-scope-track .tp { display: block; width: 100%; height: 100%; } .wr-scope-track:focus-visible { outline: 1px solid var(--s-lamp); outline-offset: 3px; }
+.wr-scope-cursor, .wr-tape-cursor { position: absolute; top: -3px; bottom: -3px; left: 0; width: 0; border-left: 2px solid var(--s-lamp, var(--lamp-fill)); pointer-events: none; }
+.wr-scope-cursor::before, .wr-tape-cursor::before { content: ""; position: absolute; left: -5px; top: -2px; border: 4px solid transparent; border-top: 5px solid var(--s-lamp, var(--lamp-fill)); }
+.wr-scope-flag { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--s-ink-3); }
+.wr-scope-rate { display: flex; flex: none; border: 1px solid var(--s-seam-2); } .wr-scope-rate button { min-width: 34px; height: 26px; border: 0; background: none; color: var(--s-ink-3); font: 500 11px/1 var(--f-mono); cursor: pointer; }
+.wr-scope-rate button + button { border-left: 1px solid var(--s-seam-2); } .wr-scope-rate button[aria-checked="true"] { background: var(--s-ink); color: #14181a; }
+.wr-tape-strip.is-scrub { cursor: crosshair; } .wr-tape-cursor { top: 0; bottom: 20px; z-index: 2; }
+@media (max-width: 720px) { .wr-scope-start small { display: none; } .wr-scope-bar { gap: 8px; } .wr-scope-rate button { min-width: 28px; } }
+@media print { .wr-scope { display: none; } }

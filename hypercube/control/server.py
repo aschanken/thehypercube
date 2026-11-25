@@ -553,6 +553,7 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     return app
 
 
+PLAYER_VERSION = "3.19.0"
 DATA_SLOT = re.compile(r'(<script[^>]*\bid="report-data"[^>]*>)(.*?)(</script>)', re.S)
 
 
@@ -562,7 +563,13 @@ def export_html(template: str, report: dict) -> str:
     report = mask(report)
     if not DATA_SLOT.search(template):
         raise HTTPException(500, 'the report template has no <script id="report-data"> slot')
-    return DATA_SLOT.sub(lambda m: m.group(1) + wardenmod.as_json(report) + m.group(3), template, count=1)
+    html = DATA_SLOT.sub(lambda m: m.group(1) + wardenmod.as_json(report) + m.group(3), template, count=1)
+    if any((a.get("console") or {}).get("cast") for a in report.get("attempts") or []):
+        # the file carries recordings, so it carries the terminal that plays them too
+        css, js = ((STATIC / "vendor" / f"asciinema-player-{PLAYER_VERSION}{ext}").read_text(encoding="utf-8") for ext in (".css", ".min.js"))
+        if "</script" not in js.lower() and "</style" not in css.lower():
+            html = html.replace("</body>", f"<style>\n{css}\n</style>\n<script>\n{js}\n</script>\n</body>", 1)
+    return html
 
 
 def serve(host: str = "127.0.0.1", port: int = 7480, runs_dir: Path | None = None, new_key: bool = False,

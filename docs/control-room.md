@@ -178,10 +178,14 @@ A report covers one campaign (`key` is the campaign id, `c-...`) or everything o
 | `GET /api/reports` | every report: `{key, label, kind, generated, author, totals, verdict, status}`, newest first |
 | `POST /api/reports` | `{campaign}` or `{label}`, and optionally `{"warden": false}`: write or rewrite it. Answers `{key, status}` at once; the writing happens in the background |
 | `GET /api/reports/{key}` | `{key, status, report}`. `report` is null while the first version is being written; poll `status` (`state`, `note` and the `log` of what the Warden has done so far) |
-| `GET /api/reports/{key}/export` | the report as one self-contained HTML file: `static/report/index.html` with the report written into its `<script id="report-data" type="application/json">` slot and screenshots embedded |
+| `GET /api/reports/{key}/export` | the report as one self-contained HTML file: `static/report/index.html` with the report written into its `<script id="report-data" type="application/json">` slot and screenshots embedded. Consoles ride along while they are small (400 KB each, 2.5 MB in all), together with the terminal that plays them; a longer one is named as left out |
 
 The report page must therefore work from a single file: styles and scripts inline, nothing fetched from this
 server. With an empty data slot it reads `?key=` and fetches `/api/reports/<key>` instead.
+
+Each attempt carries `console`: `{mode, cols, rows, duration, lead, markers, capped, bytes}` (as `/api/runs/{id}/console`),
+`{private: true}` for a private room, whose console is never shown in a report, or null. The served page fetches
+the recording and the terminal on first play; an exported file has them inside (`console.cast`).
 
 `report`:
 

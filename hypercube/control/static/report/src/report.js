@@ -80,6 +80,7 @@
       <h3 class="wr-label">The tape <span>${a.steps ?? a.commands} actions in ${mins(a.agent_s)}${a.private ? ' · private room: kinds, timing and exit codes only' : ''}${o.runHref ? ` · <a target="_top" href="${esc(o.runHref(a.run_id))}">replay this attempt</a>` : ''}</span></h3>
       ${tapeBlock(a, span, moments)}
       ${rivals.length ? `<div class="wr-parallels"><p class="wr-label">The same room in other realities</p>${rivals.map((p) => `<div class="wr-par"><span class="wr-par-who"><i class="wr-lamp is-${p.passed ? 'pass' : 'fail'}"></i>${esc(p.who)}</span><span class="wr-par-tape">${p.tape ? tapeSVG(p.tape, { span, laneH: 2, probes: false }) : `<i class="wr-par-bar" style="width:${Math.min(100, (p.agent_s / span) * 100)}%"></i>`}</span><span class="wr-par-num">${f2(p.score)} · ${clock(p.agent_s)}</span></div>`).join('')}</div>` : ''}
+      ${consoleBlock(a, o, span)}
       ${outputBlock(a, o)}
     </section>`;
   }
@@ -180,6 +181,130 @@
       ${out && out.private ? '<p class="wr-fnote">Private room: the names and contents of its files are withheld here.</p>' : ''}
       ${shown.length ? `<div class="wr-files">${shown.map(fileRow).join('')}${files.length > shown.length || (out && out.more) ? `<p class="wr-fnote">and ${files.length - shown.length + ((out && out.more) || 0)} more files</p>` : ''}</div>` : ''}`;
   }
+  // The console: the attempt's terminal on a small dark monitor under its tape. RECORDED is the subject's own
+  // terminal (console mode); REENACTED is rebuilt from the command log of a run that had none, and says so.
+  // Nothing is loaded until it is asked for: the terminal and the recording arrive on the first play or scrub.
+  const SCOPE = { recorded: ['Recorded', "the subject's own terminal, recorded as it ran"], reenacted: ['Reenacted', 'rebuilt from the command log: the commands and their output are real, the screen is a reconstruction'] };
+  function consoleBlock(a, o, span) {
+    const c = a.console; if (!c) return '';
+    const head = (note) => `<h3 class="wr-label">The console <span>${note}</span></h3>`;
+    if (c.private) return `${head('withheld')}<p class="wr-fnote">Private room: a terminal is nothing but output, so its console is not shown here.</p>`;
+    const kind = SCOPE[c.mode] || SCOPE.reenacted;
+    if (c.cast == null && !o.castUrl) return `${head(kind[1])}<p class="wr-fnote">${c.left_out ? 'This recording is too long to carry inside an exported file.' : 'The recording is not part of this file.'} It plays in the control room, on the attempt's own page.</p>`;
+    const total = Math.max(1, a.agent_s || c.duration || 1), shape = `${(c.cols * 0.6).toFixed(1)} / ${(c.rows * 1.3).toFixed(1)}`;
+    return `${head(kind[1])}
+      <div class="wr-scope is-${esc(c.mode)}" data-console="${esc(a.run_id)}" data-total="${total}" data-span="${span}">
+        <div class="wr-scope-rail"><span class="wr-scope-title">Console</span><span class="wr-scope-mode" title="${esc(kind[1])}">${kind[0]}</span>
+          <span class="wr-scope-time"><b>00:00</b> / ${clock(total)}</span></div>
+        <div class="wr-scope-glass" style="aspect-ratio:${shape}">
+          <button type="button" class="wr-scope-start" data-act="play"><i aria-hidden="true"></i><span>Play the console</span><small>or run the pointer along the tape above</small></button>
+          <div class="wr-scope-term" aria-hidden="true"></div>
+        </div>
+        <div class="wr-scope-bar">
+          <button type="button" class="wr-scope-btn" data-act="play" aria-label="Play"><i aria-hidden="true"></i></button>
+          <div class="wr-scope-track" role="slider" tabindex="0" aria-label="Position in the attempt, in seconds" aria-valuemin="0" aria-valuemax="${Math.round(total)}" aria-valuenow="0">
+            ${tapeSVG(a.tape || [], { span: total, laneH: 3, probes: false })}${(c.markers || []).map((m) => `<span class="wr-scope-flag" style="left:${Math.min(100, ((m.t + c.lead) / total) * 100)}%" title="${clock(m.t + c.lead)}  ${esc(m.label)}"></span>`).join('')}<span class="wr-scope-cursor"></span></div>
+          <div class="wr-scope-rate" role="radiogroup" aria-label="Playback speed">${[1, 4, 16].map((n) => `<button type="button" role="radio" aria-checked="${n === 4}" data-rate="${n}">${n}×</button>`).join('')}</div>
+        </div>
+      </div>`;
+  }
+  let playerLoading = null;
+  function loadPlayer(o) {
+    if (window.AsciinemaPlayer) return Promise.resolve(window.AsciinemaPlayer);
+    if (!o.player) return Promise.reject(new Error('no terminal'));
+    playerLoading = playerLoading || new Promise((ok, fail) => {
+      const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = `${o.player}.css`; document.head.append(l);
+      const s = document.createElement('script'); s.src = `${o.player}.min.js`;
+      s.onload = () => (window.AsciinemaPlayer ? ok(window.AsciinemaPlayer) : fail(new Error('no terminal'))); s.onerror = () => { playerLoading = null; fail(new Error('no terminal')); };
+      document.head.append(s);
+    });
+    return playerLoading;
+  }
+  function wireConsoles(root, o, find) {
+    const live = new Map();   // scope element -> its state, once it has been asked for
+    const clampT = (t, st) => Math.min(st.total, Math.max(0, t));
+    const now = (st) => {
+      if (st.anchor) {
+        const t = st.anchor.t + ((performance.now() - st.anchor.at) / 1000) * st.rate;
+        if (t >= st.total) { st.pos = st.total; st.anchor = null; paint(st); } else st.pos = t;
+      }
+      return st.pos;
+    };
+    const paint = (st) => { const on = !!st.anchor; st.el.classList.toggle('is-playing', on); st.el.querySelectorAll('[data-act="play"]').forEach((b) => b.setAttribute('aria-label', on ? 'Pause' : 'Play')); };
+    // seeks collapse into the latest one, so a fast scrub never queues up behind itself
+    const seekTerm = (st, c) => {
+      if (!st.player || (Math.abs(c - st.at) < 0.02 && st.want == null)) return;
+      st.want = c; if (st.busy) return; st.busy = true;
+      (async () => { while (st.want != null && st.player) { const w = st.want; st.want = null; try { await st.player.seek(w); st.at = w; } catch (e) { /* past either end */ } } st.busy = false; })();
+    };
+    let raf = 0;
+    const frame = () => {
+      raf = 0; let busy = false;
+      live.forEach((st) => {
+        const t = now(st), p = `${(t / st.total) * 100}%`;
+        if (st.shown !== t) {
+          st.shown = t; st.time.textContent = clock(t); st.cursor.style.left = p; st.track.setAttribute('aria-valuenow', String(Math.round(t)));
+          if (st.tapeCursor) st.tapeCursor.style.left = `${(t / st.span) * 100}%`;
+          seekTerm(st, Math.max(0, t - st.lead));
+        }
+        if (st.anchor || st.busy) busy = true;
+      });
+      if (busy) kick();
+    };
+    const kick = () => { if (!raf) raf = requestAnimationFrame(frame); };
+    const open = (el) => {
+      if (live.has(el)) return live.get(el);
+      const a = find(el.dataset.console), c = a.console, strip = el.closest('.wr-room').querySelector('.wr-tape-strip');
+      const st = { el, total: Number(el.dataset.total), span: Number(el.dataset.span), lead: c.lead || 0, pos: 0, rate: 4, anchor: null, at: -1, want: null, busy: false, player: null,
+        time: el.querySelector('.wr-scope-time b'), cursor: el.querySelector('.wr-scope-cursor'), track: el.querySelector('.wr-scope-track'), tapeCursor: null };
+      if (strip) { st.tapeCursor = document.createElement('i'); st.tapeCursor.className = 'wr-tape-cursor'; strip.append(st.tapeCursor); strip.classList.add('is-scrub'); }
+      live.set(el, st); el.classList.add('is-loading');
+      const term = el.querySelector('.wr-scope-term');
+      st.ready = Promise.all([loadPlayer(o), c.cast != null ? c.cast : fetch(o.castUrl(a.run_id), { credentials: 'same-origin' }).then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))])
+        .then(([AP, text]) => {
+          st.player = AP.create({ data: text }, term, { controls: false, theme: 'hypercube', cols: c.cols, rows: c.rows, fit: 'width', preload: true, autoPlay: false, poster: 'npt:0', terminalLineHeight: 1.3,
+            terminalFontFamily: '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace' });
+          el.classList.remove('is-loading'); el.classList.add('is-ready'); st.shown = null; kick();
+        }, () => { el.classList.remove('is-loading'); el.classList.add('is-lost'); el.querySelector('.wr-scope-start span').textContent = 'The recording could not be loaded'; el.querySelector('.wr-scope-start small').textContent = ''; });
+      return st;
+    };
+    const seek = (st, t) => { st.pos = clampT(t, st); if (st.anchor) st.anchor = { t: st.pos, at: performance.now() }; kick(); };
+    const play = (st, on) => {
+      if (on && st.pos >= st.total - 0.05) st.pos = 0;
+      now(st); st.anchor = on ? { t: st.pos, at: performance.now() } : null; paint(st); kick();
+    };
+    const frac = (el, e) => { const r = el.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); };
+    root.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('.wr-scope [data-act="play"], .wr-scope [data-rate]'); if (!b) return;
+      const fresh = !live.has(b.closest('.wr-scope')), st = open(b.closest('.wr-scope'));
+      if (b.dataset.rate) {
+        now(st); st.rate = Number(b.dataset.rate); if (st.anchor) st.anchor = { t: st.pos, at: performance.now() };
+        st.el.querySelectorAll('[data-rate]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+      } else if (fresh) st.ready.then(() => st.player && play(st, true)); else play(st, !st.anchor);
+    });
+    const scrub = (e, down) => {
+      const track = e.target.closest && e.target.closest('.wr-scope-track');
+      if (track) {
+        if (down) { e.preventDefault(); track.setPointerCapture(e.pointerId); }
+        if (down || track.hasPointerCapture(e.pointerId)) { const st = open(track.closest('.wr-scope')); seek(st, frac(track, e) * st.total); }
+        return;
+      }
+      // the attempt's own tape scrubs its console too: on a click always, under a moving pointer once it is open
+      const strip = e.target.closest && e.target.closest('.wr-tape-strip'); if (!strip || e.target.closest('a')) return;
+      const el = strip.closest('.wr-room').querySelector('.wr-scope'); if (!el || (!down && (!live.has(el) || e.pointerType === 'touch'))) return;
+      const st = open(el), box = strip.querySelector('.tp') || strip;
+      seek(st, frac(box, e) * st.span);
+    };
+    root.addEventListener('pointerdown', (e) => scrub(e, true));
+    root.addEventListener('pointermove', (e) => scrub(e, false));
+    root.addEventListener('keydown', (e) => {
+      const track = e.target.closest && e.target.closest('.wr-scope-track'); if (!track) return;
+      const step = e.shiftKey ? 30 : 5, d = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : e.key === 'Home' ? -1e9 : e.key === 'End' ? 1e9 : e.key === ' ' ? 0 : null;
+      if (d == null) return; e.preventDefault();
+      const st = open(track.closest('.wr-scope')); if (d) seek(st, now(st) + d); else play(st, !st.anchor);
+    });
+  }
+
   // Opening a file fetches it once.
   function wireFiles(root) {
     root.addEventListener('toggle', (e) => {
@@ -208,9 +333,10 @@
     if (src) { try { const u = new URL(src, location.href); if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(src) || u.origin !== location.origin) src = null; } catch (e) { src = null; } }
     const base = src ? new URL('..', new URL(src, location.href)).href : '';
     // this page lives in report/, one level below the control room, so server addresses (/api/...) go up one
-    const o = { resolve: (u) => (/^\/api\//.test(u) ? `..${u}` : /^(data:|https?:|\/)/.test(u) || !base ? u : base + u), fileUrl: !embedded && key ? (id, path) => `../api/runs/${id}/output/files/${String(path).replace(/^\//, '').split('/').map(encodeURIComponent).join('/')}` : null, runHref: !embedded && (key || src) ? (id) => `../index.html${src ? `?fixtures=${encodeURIComponent(base)}` : ''}#/run/${id}?replay=1` : null };
+    const o = { resolve: (u) => (/^\/api\//.test(u) ? `..${u}` : /^(data:|https?:|\/)/.test(u) || !base ? u : base + u), fileUrl: !embedded && key ? (id, path) => `../api/runs/${id}/output/files/${String(path).replace(/^\//, '').split('/').map(encodeURIComponent).join('/')}` : null, castUrl: !embedded && key ? (id) => `../api/runs/${encodeURIComponent(id)}/console.cast` : null, player: embedded ? null : '../vendor/asciinema-player-3.19.0', runHref: !embedded && (key || src) ? (id) => `../index.html${src ? `?fixtures=${encodeURIComponent(base)}` : ''}#/run/${id}?replay=1` : null };
     wireFiles(root);
-    const show = (R) => { document.title = `${R.label} · report`; render(R, root, o); if (location.hash) { const el = document.getElementById(location.hash.slice(1)); if (el) el.scrollIntoView(); } };
+    let shown = null; wireConsoles(root, o, (id) => (shown ? shown.attempts.find((a) => a.run_id === id) : null));
+    const show = (R) => { shown = R; document.title = `${R.label} · report`; render(R, root, o); if (location.hash) { const el = document.getElementById(location.hash.slice(1)); if (el) el.scrollIntoView(); } };
     if (embedded) { try { const d = JSON.parse(embedded); show(d.report || d); } catch (e) { fault(root, 'The report data in this file could not be read.'); } return; }
     if (!src && !key) { fault(root, q.get('src') ? 'That source is not allowed: ?src= takes a relative address on this same server.' : 'Open this page with ?key=<campaign id or s-label>, or export a report from the control room.'); return; }
     const url = src || `../api/reports/${encodeURIComponent(key)}`;
