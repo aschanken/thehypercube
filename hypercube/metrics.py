@@ -403,6 +403,15 @@ def compute(run_dir: Path) -> dict:
     model["latency_p50_s"], model["latency_p95_s"] = _pct(lat, 0.5), _pct(lat, 0.95)
     in_model_s = round(sum(lat), 2) if lat else None
     model["llm_errors"] = sum(1 for e in transcript if e["kind"] == "llm.error")
+    from .modellog import summarize as recorded_calls  # model.jsonl, from runs with --model-log
+    rec = recorded_calls(run_dir)
+    if rec is not None:
+        model.update({k: rec[k] for k in ("calls", "tokens_in", "tokens_out", "seconds", "errors")})
+        model["by_model_tag"] = rec["by_tag"]
+        in_model_s = rec["seconds"]
+        if not model["requests"]:
+            model.update({"requests": rec["calls"], "input": rec["tokens_in"], "output": rec["tokens_out"],
+                          "source": "recorder"})
     model["total_tokens"] = model["input"] + model["output"] + model["cache_read"] + model["cache_write"]
     # Cache reads are cheap and dominate long agent loops; "fresh" tokens compare harnesses more fairly.
     model["fresh_tokens"] = model["input"] + model["output"] + model["cache_write"]

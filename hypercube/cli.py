@@ -44,6 +44,7 @@ def _diagnostics(a) -> runner.Diagnostics:
         phase_types=[x.strip() for x in phases.split(",") if x.strip()] if phases else None,
         grader_detail=a.grader_detail or a.diagnose,
         budget_exempt_tags=list(a.budget_exempt_tag or []),
+        model_log=a.model_log,
     )
 
 
@@ -257,6 +258,9 @@ def main(argv=None):
                                 "event types that count as status (default busy,status)")
             d.add_argument("--grader-detail", action="store_true",
                            help="save each failed check's full assertion, expected, actual and output in grades.json")
+            d.add_argument("--model-log", metavar="UPSTREAM_URL",
+                           help="record every model call through a host-side pass-through proxy to UPSTREAM_URL; the "
+                                "agent gets HC_MODEL_URL (and HC_MODEL_BASE) to call instead; writes model.jsonl")
             d.add_argument("--budget-exempt-tag", action="append", metavar="TAG",
                            help="experiments only: commands tagged ': TAG;' don't count toward the budget; the run "
                                 "is marked not comparable")
