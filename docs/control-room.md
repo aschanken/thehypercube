@@ -123,7 +123,8 @@ passed, score, failure_class, agent_s, budget_s, commands, max_commands, actions
 marks the reference solution and the do-nothing agent; `lost` is a run whose process died mid-way.
 
 `Campaign`: `{id, label, status: queued|running|paused|done|stopped|failed, stopping, pausing: {now, asked}|null,
-paused: {at, reason: paused|interrupted, note}|null, resumes, resumed, requeued, created, started, ended, config:
+paused: {at, reason: paused|interrupted|inference, note, model?: {url, lost_at, detail, cut, answers, checked, seen,
+restart: {command, used, max, last, code}|null}}|null, model_server, resumes, resumed, requeued, created, started, ended, config:
 LaunchConfig, run_ids, current: [{run_id, task, phase}], progress: {total, done, passed, failed}, score, tokens,
 cost_usd, reported, report, error}`. `report` is true once `runs/_reports/<id>/report.json` exists. Campaigns run one at a time, oldest first; `parallel` sets how many rooms one
 campaign occupies at once.
@@ -464,6 +465,29 @@ A campaign whose process ends with attempts left when nobody asked (the machine 
 killed) is paused too, with `paused.reason: interrupted`, and picked up again by itself as soon as Docker answers
 (after a reboot the control room can be up before Docker is). Its lost attempts are re-run. If its process ends
 three times in a row without grading anything new, the campaign is marked `failed` instead.
+
+### Losing the model
+
+A campaign whose model server stops answering (llama.cpp crashed, ran out of memory, was restarted) is paused with
+`paused.reason: inference` (`hypercube/inference.py`). While an agent works, `hypercube run` probes the server every
+5 s (`/health`, else the model list; a 5xx such as llama.cpp's 503 while loading counts as no answer). The server is
+the one named by `--model-server` (`config.model_server`), else the run's own address for its model when that is on
+this machine, the LAN or the tailnet: the `--model-log` upstream, the openai-tools endpoint, a URL in the agent
+command, a console relay port. A paid API is not watched; `off` turns the watch off.
+
+An attempt during which a probe failed, or whose server does not answer when its agent ends, is cut off and
+recorded as `stopped` and `paused` with `manifest.inference_lost` (`RunSummary.inference_lost`: `{url, detail,
+first_failure, failed_probes, answers_now}`). It is never a verdict and runs again. Two failed probes in a row cut
+every attempt under way off at once; an attempt does not start while the server is silent. The process writes
+`runs/_campaigns/<id>/inference.json` and exits with 75. The control room then asks the server every 15 s
+(`paused.model.answers`, `checked`, `seen`) and starts the campaign again, ahead of anything queued, once it
+answers; a queued campaign that does not need that server is not held up meanwhile. These pauses never count as
+strikes.
+
+`config.model_restart` (`--model-restart`) is a shell command that restarts the server, such as
+`llamactl restart <profile>`. When the server has been silent for 20 s, the control room runs it (output in
+`runs/_campaigns/<id>/model-restart.log`), at most twice per campaign and 5 minutes apart (`paused.model.restart`:
+`{command, used, max, last, code}`). After that the campaign waits for a person to bring the model back.
 
 In the interface (`static/js/components/hold.js`, `static/css/hold.css`) the top bar carries **Hold** on every
 page. It offers "Hold after this attempt" (the default) and "Hold now", which is confirmed the way a stop is,
