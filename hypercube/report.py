@@ -316,12 +316,21 @@ def export(runs_dir: Path, path: Path, recompute: bool = False) -> int:
     return len(rows)
 
 
+def _dashes(v):
+    """Every missing value shown as "-", without touching strings that merely contain "null" (`>/dev/null`)."""
+    if isinstance(v, dict):
+        return {k: _dashes(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_dashes(x) for x in v]
+    return "-" if v is None else v
+
+
 def show(run_dir: Path, recompute: bool = False) -> str:
     """One run's metrics, readable."""
     m = metricsmod.load(run_dir, recompute)
     if not m:
         return f"no metrics for {run_dir}"
-    m = json.loads(json.dumps(m).replace("null", '"-"'))
+    m = _dashes(m)
     o, t, a, md, c = m["outcome"], m["time"], m["actions"], m["model"], m["changes"]
     lines = [f"{m['run_id']}  task={m['task']}  who={who(m)}",
              f"outcome   {'PASS' if o['passed'] else 'FAIL'} score={o['score']} class={o['failure_class']}"
