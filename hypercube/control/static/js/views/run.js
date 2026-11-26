@@ -15,7 +15,11 @@ import { clockStr, LANE_NAME, score, bytes, FAILURE, dur } from '../lib/fmt.js';
 
 const PHASE_LINE = { stopped: 'Stopped by hand', lost: 'The process running this attempt died', build: 'The room is being built', seal: 'The room is sealed: no network, graders withheld', snapshot: 'State recorded before the subject enters', agent: 'The subject is inside', grade: 'The subject has stopped. The traps fire.', shots: 'Photographing what was built', done: 'The room is closed' };
 
-function Row({ it, fresh, open, onOpen, dead }) {
+// Cut off by a hold rather than stopped by hand: the manifest says so (`paused`); a page that watched it happen
+// has an older summary, and knows from the campaign, which a stop would have ended and a hold only pauses.
+const cutByHold = (store) => { const c = campaigns.value.find((x) => x.id === store.run?.campaign); return store.voided === 'stopped' && !!(store.run.paused || c?.pausing?.now || c?.status === 'paused'); };
+
+function Row({ it, fresh, open, onOpen, dead, held }) {
   const t = it.t != null ? clockStr(it.t) : '';
   if (it.type === 'action') {
     const a = it.a;
@@ -27,7 +31,7 @@ function Row({ it, fresh, open, onOpen, dead }) {
   }
   if (it.type === 'say') return html`<li class=${cx('fr fr--say', it.raw && 'fr--raw', fresh && 'is-fresh')} title=${it.raw ? "a line of the agent CLI's own output" : 'what the subject said'}><time>${t}</time><p>${it.text}</p></li>`;
   if (it.type === 'tripwire') return html`<li class=${cx('fr fr--trip', `is-${it.w.severity}`, fresh && 'is-fresh')} role="alert"><time>${t}</time><${Icon} name="warn" /><p><b>Tripwire: ${it.w.rule}</b> ${it.w.message}</p></li>`;
-  if (it.type === 'phase') return html`<li class="fr fr--phase"><span>${dead && it.phase === 'grade' ? (dead === 'stopped' ? 'The subject was pulled out' : 'The process died') : PHASE_LINE[it.phase] || it.phase}</span></li>`;
+  if (it.type === 'phase') return html`<li class="fr fr--phase"><span>${dead && it.phase === 'grade' ? (dead === 'stopped' ? 'The subject was pulled out' : 'The process died') : held && it.phase === 'stopped' ? 'Cut off: the cube was held' : PHASE_LINE[it.phase] || it.phase}</span></li>`;
   if (it.type === 'trap') return html`<li class=${cx('fr fr--trap', `is-${it.c.state}`, fresh && 'is-fresh')}><time></time><span class="iris"><i></i></span><p><b>${it.c.state}</b> ${it.c.title}${it.c.detail ? html` <span class="dim">${it.c.detail}</span>` : ''}</p></li>`;
   if (it.type === 'result' && dead) return html`<li class="fr fr--phase"><span>Not graded</span></li>`;
   if (it.type === 'result') return html`<li class=${cx('fr fr--result', it.r.passed ? 'is-pass' : 'is-fail')}><span>${it.r.passed ? 'Room cleared' : 'Room sealed'} at ${score(it.r.score)}</span></li>`;
@@ -60,7 +64,7 @@ function Feed({ store }) {
   return html`<section class="feed panel" aria-label="Activity">
     <header class="feed-head"><${Seg} small value=${tab} options=${tabs} onChange=${setTab} label="What to show" />${store.task?.private_output && html`<span class="private-tag" title="This room is private. On your own machine you see its commands and output in full. A report, the export and the Warden only ever get each action's kind, timing and exit code."><${Icon} name="lock" size=${12} /> private room: shown here, withheld in reports</span>`}</header>
     <${NowLine} store=${store} />
-    ${tab === 'activity' && html`<ol class="feed-list" aria-live="off">${items.map((it) => html`<${Row} key=${it.key} it=${it} fresh=${store.fresh.has(it.key)} open=${open === it.key} onOpen=${setOpen} dead=${store.voided} />`)}
+    ${tab === 'activity' && html`<ol class="feed-list" aria-live="off">${items.map((it) => html`<${Row} key=${it.key} it=${it} fresh=${store.fresh.has(it.key)} open=${open === it.key} onOpen=${setOpen} dead=${store.voided} held=${cutByHold(store)} />`)}
       ${!items.length && html`<li class="fr fr--phase"><span>Nothing has happened yet</span></li>`}</ol>`}
     ${tab === 'files' && html`<ul class="filelist">${files.length ? files.map((f) => html`<li><${Icon} name="file" /><code>${f.path}</code><span class="filelist-n">${f.writes ? html`<b class="is-write">${f.writes} written</b>` : ''}${f.reads ? html`<b>${f.reads} read</b>` : ''}</span><span class="dim">${bytes(f.bytes)} · ${clockStr(f.last)}</span></li>`) : html`<li class="quiet">No files touched yet.</li>`}</ul>`}
     ${tab === 'trip' && html`<ul class="triplist">${store.tripwires.length ? store.tripwires.map((w) => html`<li class=${`is-${w.severity}`}><${Icon} name="warn" /><div><b>${w.rule}</b> <span class="dim">at ${clockStr(w.t)} · ${w.severity}</span><p>${w.message}</p></div></li>`) : html`<li class="quiet">No tripwire has fired. Tripwires never change a score; they mark things worth a look.</li>`}</ul>`}
@@ -73,8 +77,11 @@ function Verdict({ store }) {
   const r = store.result, run = store.run, camp = run.campaign;
   const link = camp && html`<span class="verdict-links"><${Btn} href=${`#/campaign/${camp}`} icon="arrow">The campaign<//></span>`;
   // two endings that are not verdicts: stopped by hand, and a process that died. Neither was graded.
+  // cut off by a hold: neither a verdict nor someone's stop. It is run again from the start.
+  const c = campaigns.value.find((x) => x.id === camp), again = c && ['paused', 'running', 'queued'].includes(c.status);
+  if (cutByHold(store)) return html`<div class="verdict is-void is-paused" role="status"><span class="verdict-word"><${Lamp} state="paused" size="lg" /> Paused</span><span class="verdict-why"><b>Cut off at ${clockStr(store.anchor.t)} when the cube was held.</b> Nobody stopped this attempt and it did not fail: the traps never fired, nothing was graded. ${c?.status === 'paused' ? 'It runs again from the start when the campaign resumes.' : c ? 'It was run again from the start when the campaign resumed.' : 'It runs again from the start when its campaign resumes.'} This recording is left out of records and reports.</span>${link}</div>`;
   if (store.voided === 'stopped') return html`<div class="verdict is-void" role="status"><span class="verdict-word">Stopped</span><span class="verdict-why">Stopped by hand at ${clockStr(store.anchor.t)}. The traps never fired; this attempt is left out of records and reports.</span>${link}</div>`;
-  if (store.voided === 'lost') return html`<div class="verdict is-void" role="status"><span class="verdict-word">Lost</span><span class="verdict-why">The process running this attempt died mid-way, at ${clockStr(store.anchor.t)}. Nothing was graded.</span>${link}</div>`;
+  if (store.voided === 'lost') return html`<div class="verdict is-void" role="status"><span class="verdict-word">Lost</span><span class="verdict-why">The process running this attempt died mid-way, at ${clockStr(store.anchor.t)}. Nothing was graded.${again ? ' The campaign runs this attempt again from the start.' : ''}</span>${link}</div>`;
   if (!r) return null;
   const lethal = store.traps.filter((c) => c.required && c.state === 'sprung');
   return html`<div class=${cx('verdict', r.passed ? 'is-pass' : 'is-fail')} role="status">
@@ -122,13 +129,14 @@ export function RunView({ id, query }) {
   if (err) return html`<${Fault} error=${err} />`;
   if (!store.ready) return html`<div class="chamber">${store.link === 'lost' ? html`<${Fault} error=${`No answer for this run yet (try ${store.lostTries || 1}). Either the server is down or there is no run called ${id}. Still trying.`} />` : html`<${Loading} what="Opening the hatch" />`}</div>`;
   const { run, task } = store, camp = campaigns.value.find((c) => c.id === run.campaign);
+  store.heldCut = cutByHold(store);      // the instruments and the trap wall word a cut-off attempt differently from a stop
   const grading = ['grade', 'shots', 'done'].includes(store.phase);
   return html`<div class=${cx('chamber runview', grading && 'is-grading', store.result && !store.voided && (store.result.passed ? 'is-cleared' : 'is-sealed'), store.link === 'lost' && 'is-lost')}>
     <header class="run-head">
       <a class="run-back" href=${camp ? `#/campaign/${camp.id}` : '#/'} aria-label="Back"><${Icon} name="back" /></a>
       <${Numeral} n=${des(task.id)} class="numeral--xl" />
       <div class="run-id"><h1>${task.title}</h1>
-        <p><${LiveLamp} store=${store} /> subject <b>${run.label}</b>${run.provider && !run.baseline ? html`<${ClassTag} provider=${run.provider} />` : ''}${camp ? html` · <a class="link" href=${`#/campaign/${camp.id}`}>attempt ${camp.run_ids.indexOf(run.run_id) + 1} of ${camp.progress.total}</a>` : ''} · <a class="link" href=${`#/room/${task.id}`}>dossier</a></p></div>
+        <p><${LiveLamp} store=${store} /> subject <b>${run.label}</b>${run.provider && !run.baseline ? html`<${ClassTag} provider=${run.provider} />` : ''}${camp ? html` · <a class="link" href=${`#/campaign/${camp.id}`}>${run.stopped || run.lost || camp.run_ids.indexOf(run.run_id) >= camp.progress.total ? `campaign ${camp.label}` : `attempt ${camp.run_ids.indexOf(run.run_id) + 1} of ${camp.progress.total}`}</a>` : ''} · <a class="link" href=${`#/room/${task.id}`}>dossier</a></p></div>
       <${PhaseRail} store=${store} />
       ${replay ? html`<${Transport} ctl=${ctl} store=${store} speed=${speed} setSpeed=${setSpeed} />` : store.ended && html`<${Btn} href=${`#/run/${run.run_id}?replay=1`} icon="replay">Replay<//>`}
     </header>

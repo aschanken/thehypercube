@@ -103,6 +103,9 @@ const realApi = {
   campaign: (id) => get(`/api/campaigns/${id}`),
   launch: (cfg) => send('POST', '/api/campaigns', cfg),
   stop: (id) => send('POST', `/api/campaigns/${id}/stop`),
+  hold: () => get('/api/hold'),
+  pause: (now) => send('POST', '/api/pause', { now: !!now }),      // hold the cube; `now` cuts the attempt under way off
+  resume: () => send('POST', '/api/resume'),
   forecast: (q) => get(`/api/forecast${qs({ tasks: (q.tasks || []).join(','), label: q.label, repeat: q.repeat })}`),
   presets: () => get('/api/presets'),
   validate: (cfg) => send('POST', '/api/campaigns/validate', cfg),
@@ -125,7 +128,7 @@ const realApi = {
   claude: () => get('/api/claude'),
   setClaude: (body) => send('PUT', '/api/claude', body),
   login: (key) => send('POST', '/api/login', { key }),
-  stream: (onBatch) => sse('/api/stream', ['hello', 'campaign', 'run', 'pulse', 'report'], onBatch),
+  stream: (onBatch) => sse('/api/stream', ['hello', 'campaign', 'run', 'pulse', 'report', 'hold'], onBatch),
   runLive: (id, opts, onBatch) => runStream(id, opts || {}, onBatch),
   // the intercom: POST /api/operator/{sid} with {text, form}; an event stream that ends with `done`
   operator(sid, text, form, onEvent) {

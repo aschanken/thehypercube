@@ -5,7 +5,7 @@ import { api } from '../lib/api.js';
 import { rooms, des } from '../lib/store.js';
 import { Subjects } from '../components/subjects.js';
 import { Plate, Lamp, Numeral, Outcome, Btn, Icon, Empty, Async, useAsync, Tape, Chip, Seg } from '../components/ui.js';
-import { ago, clockStr, score, usd, compact, pct, stamp, isBase, voided, outcome, plural } from '../lib/fmt.js';
+import { ago, clockStr, score, usd, compact, pct, stamp, isBase, voided, outcome, plural, campWord } from '../lib/fmt.js';
 
 const RECENT = 10;   // the attempts card opens on this many
 
@@ -39,7 +39,7 @@ export function ArchiveView({ query }) {
     <${Plate} title="Subjects" meta="a square per room, ten to a row, always in the same place" flush><${Subjects} subjects=${subs} showBase=${base} reload=${st.reload} /><//>
     <p class="guide-tip"><b>Comparing series?</b> Runs only line up as a series when they were started as a campaign. <a class="link" href="#/guide">How to run a series as a campaign</a></p>
     <${Plate} title="Campaigns" flush><div class="camptable">${camps.map((c) => html`<a class="camprow" href=${`#/campaign/${c.id}`}>
-      <${Lamp} state=${c.status === 'running' ? 'live' : c.status === 'queued' ? 'off' : c.progress.failed ? 'fail' : 'pass'} pulse=${c.status === 'running'} /><b>${c.label}</b><span class="dim">${c.status}</span>
+      <${Lamp} state=${c.status === 'running' ? 'live' : c.status === 'queued' ? 'off' : c.status === 'paused' ? 'paused' : c.progress.failed ? 'fail' : 'pass'} pulse=${c.status === 'running'} /><b>${c.label}</b><span class=${c.status === 'paused' || c.pausing ? 'camprow-held' : 'dim'}>${campWord(c)}</span>
       <span class="crow-pips">${Array.from({ length: c.progress.total }, (_, i) => html`<i class=${i < c.progress.passed ? 'is-pass' : i < c.progress.done ? 'is-fail' : ''}></i>`)}</span>
       <span class="num">${c.progress.passed}/${c.progress.total} cleared</span><span class="dim camprow-notes">${c.config.notes}</span><span class="dim">${ago(c.started || c.created)}</span>
       ${c.report ? html`<span class="chip chip--lamp">report</span>` : html`<span></span>`}</a>`)}</div><//>`; }}<//></div>`;

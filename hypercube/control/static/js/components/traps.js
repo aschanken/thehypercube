@@ -28,7 +28,7 @@ export function TrapWall({ store }) {
   const now = performance.now(), dead = store.voided;
   if (dead) return html`<div class="trapwall is-void">
     <div class="trapwall-head"><span class="label">Traps</span><span class="trapwall-count">${fired ? `${fired} of ${store.traps.length} fired before it ended` : 'never fired'}</span></div>
-    <p class="quiet trapwall-void">${dead === 'stopped' ? 'This attempt was stopped by hand, so it was not graded.' : 'The process died before grading.'} The devices below are what would have fired.</p>
+    <p class="quiet trapwall-void">${dead === 'stopped' ? (store.heldCut ? 'This attempt was cut off when the cube was held, so it was not graded; the campaign runs it again from the start.' : 'This attempt was stopped by hand, so it was not graded.') : 'The process died before grading.'} The devices below are what would have fired.</p>
     <ul class="traps traps--void">${store.traps.map((c) => html`<${TrapDevice} key=${c.id} c=${c} />`)}</ul></div>`;
   return html`<div class=${cx('trapwall', grading && 'is-grading')}>
     <div class="trapwall-head"><span class="label">Traps</span>

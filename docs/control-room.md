@@ -465,6 +465,18 @@ killed) is paused too, with `paused.reason: interrupted`, and picked up again by
 (after a reboot the control room can be up before Docker is). Its lost attempts are re-run. If its process ends
 three times in a row without grading anything new, the campaign is marked `failed` instead.
 
+In the interface (`static/js/components/hold.js`, `static/css/hold.css`) the top bar carries **Hold** on every
+page. It offers "Hold after this attempt" (the default) and "Hold now", which is confirmed the way a stop is,
+because it throws the attempt under way away. While the cube is held every page wears the lock bar under the top
+bar: since when, then either amber ("Holding" or "Cutting off": what is still under way, do not shut down yet, and
+a way to cut it off or take the hold back) or steel ("Cube held": nothing is under way, it is safe to shut down,
+the command that stops the service, what each paused campaign has graded and has left, how many queued campaigns
+wait, and Release). A notice, and a browser notification if they are on, says when the held cube goes quiet. A
+paused campaign's page says how many attempts are graded and kept and marks the room and attempt it picks up at;
+an `interrupted` one says nobody asked for it and that it resumes by itself. Its path is drawn in the order the
+process works in, a room's attempts one after another. An attempt cut off by a hold reads "Paused: runs again"
+on its own page and in lists, never "stopped by hand".
+
 `hypercube pause --wait` returns once nothing is under way; then `systemctl --user stop hypercube-control` (or a
 shutdown) cuts nothing off. Restarting the control room alone never needs a pause: campaigns are separate
 processes (`KillMode=process`) and are picked up again when it comes back.

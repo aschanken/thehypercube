@@ -215,7 +215,7 @@
 .runtable-room { display: inline-flex; align-items: center; gap: 10px; } .runtable-room span { max-width: 210px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); } .runtable-room:hover span { color: var(--ink); }
 .runtable-tape { width: 26%; min-width: 180px; } .runtable-tape .tp { height: 20px; } .runtable-act { display: flex; gap: 2px; justify-content: flex-end; }
 .more { width: 100%; height: 40px; border-top: 1px solid var(--seam); font: 600 var(--t-11) var(--f-ui); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2); } .more:hover { background: var(--panel-2); color: var(--ink); }
-.camprow { display: grid; grid-template-columns: 12px 150px 70px minmax(60px, auto) 100px minmax(0, 1fr) 80px 60px; gap: 12px; align-items: center; padding: 9px var(--s-4); border-top: 1px solid var(--seam); font-size: var(--t-13); }
+.camprow { display: grid; grid-template-columns: 12px 150px 84px minmax(60px, auto) 100px minmax(0, 1fr) 80px 60px; gap: 12px; align-items: center; padding: 9px var(--s-4); border-top: 1px solid var(--seam); font-size: var(--t-13); }
 .camprow:hover { background: var(--panel-2); } .camprow-notes { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-12); } .camprow .crow-pips { flex-wrap: wrap; }
 
 /* ===== launch bay ======================================================================================= */
