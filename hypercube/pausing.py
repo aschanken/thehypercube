@@ -13,7 +13,10 @@ process starts no new attempt; with a pause "now" it is also sent SIGTERM).
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
+
+INFERENCE_EXIT = 75   # `hypercube run` ends with this when attempts lost their model (EX_TEMPFAIL): try again later
 
 
 def campaign_dir(runs_dir: Path, campaign: str) -> Path:
@@ -53,3 +56,24 @@ def graded(runs_dir: Path, campaign: str) -> dict[str, set[int]]:
 def remaining(tasks: list[str], repeat: int, done: dict[str, set[int]]) -> list[tuple[str, tuple[int, int]]]:
     """The (task, (attempt, of)) pairs still to run, in the campaign's order."""
     return [(t, (i, repeat)) for t in tasks for i in range(1, repeat + 1) if i not in done.get(t, set())]
+
+
+def inference_file(runs_dir: Path, campaign: str) -> Path:
+    """Written by the campaign's process when attempts were cut off because the model server stopped answering:
+    the control room holds the campaign until that server answers again (hypercube/inference.py)."""
+    return campaign_dir(runs_dir, campaign) / "inference.json"
+
+
+def note_inference(runs_dir: Path, campaign: str, info: dict) -> None:
+    p = inference_file(runs_dir, campaign)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps({**info, "at": info.get("at") or time.time()}))
+    tmp.replace(p)
+
+
+def inference_lost(runs_dir: Path, campaign: str) -> dict | None:
+    try:
+        return json.loads(inference_file(runs_dir, campaign).read_text())
+    except (OSError, ValueError):
+        return None
