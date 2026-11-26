@@ -189,13 +189,17 @@ def cmd_run(a):
     cut = [r["manifest"]["inference_lost"] for r in done if r["manifest"].get("inference_lost")]
     if watch is not None:
         watch.stop()
-    if cut:
+    if watch is not None and watch.lost and not cut:   # it went away between attempts: none was cut, none started
+        cut_n, last = 0, watch.lost
+    else:
+        cut_n, last = len(cut), (cut[-1] if cut else None)
+    if last:
         # not verdicts: a campaign is held until the model answers again, then runs these attempts again
-        print(f"{len(cut)} attempt(s) lost their model and were not graded"
+        print(f"{cut_n} attempt(s) lost their model and were not graded"
               + ("; the campaign waits for the model server, then runs them again" if a.campaign
                  else "; run them again once the model server answers"), flush=True)
         if a.campaign:
-            pausing.note_inference(settings.runs_dir, a.campaign, {**cut[-1], "cut": len(cut), "at": time.time(),
+            pausing.note_inference(settings.runs_dir, a.campaign, {**last, "cut": cut_n, "at": time.time(),
                                                                     "lost": bool(watch and watch.lost)})
         sys.exit(pausing.INFERENCE_EXIT)
     results = [r["result"] for r in done]

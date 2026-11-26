@@ -563,8 +563,8 @@ class Campaigns:
                     # its model server stopped answering: the attempts it cut off are not verdicts. It waits for the
                     # server (or for the cube to be released, if it is also held), then runs them again.
                     c.update(status="paused", paused_at=now, pause_reason="inference", inference=lost,
-                             pause_note=f"{lost.get('cut') or 1} attempt(s) cut off when the model server at {lost.get('url')} "
-                                        f"stopped answering ({lost.get('detail') or 'no answer'})")
+                             pause_note=(f"{lost['cut']} attempt(s) cut off when" if lost.get("cut") else "no attempt started after")
+                             + f" the model server at {lost.get('url')} stopped answering ({lost.get('detail') or 'no answer'})")
                     self._model_seen.pop(lost.get("url") or "", None)   # ask afresh before starting it again
                 elif c.get("pause_requested"):
                     c.update(status="paused", paused_at=now, pause_reason="paused", pause_note=None)

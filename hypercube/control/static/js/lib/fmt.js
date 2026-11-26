@@ -31,5 +31,9 @@ export const FAILURE = { timeout: 'time ran out', agent_error: 'the agent crashe
 // the reference solution and the do-nothing agent are baselines, not subjects
 export const isBase = (r) => r.baseline ?? ['reference', 'noop'].includes(r.agent?.adapter);
 export const voided = (r) => !!(r.stopped || r.lost);
+// paused because its model server stopped answering: nobody's doing, no verdict, and it resumes by itself
+export const lostModel = (c) => c?.status === 'paused' && c.paused?.reason === 'inference';
+// a time of day to the second, for things that are probed: 14:32:07
+export const hms = (t) => (ms(t) ? new Date(ms(t)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : '–');
 // a campaign's status as one word and one lamp. Paused is not an ending: it shows two bars, never a verdict.
-export const campWord = (c) => (c.pausing ? (c.pausing.now ? 'cutting off' : 'holding') : c.stopping && c.status === 'running' ? 'stopping' : c.status === 'paused' && c.paused?.reason === 'interrupted' ? 'interrupted' : c.status);
+export const campWord = (c) => (c.pausing ? (c.pausing.now ? 'cutting off' : 'holding') : c.stopping && c.status === 'running' ? 'stopping' : c.status === 'paused' && c.paused?.reason === 'interrupted' ? 'interrupted' : lostModel(c) ? 'model lost' : c.status);
