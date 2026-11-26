@@ -339,7 +339,7 @@ def _hold_lines(h: dict) -> list[str]:
 
 def _when(ts) -> str:
     from datetime import datetime
-    return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M") if ts else "?"
+    return datetime.fromtimestamp(ts).astimezone().strftime("%Y-%m-%d %H:%M %Z") if ts else "?"
 
 
 def cmd_pause(a):

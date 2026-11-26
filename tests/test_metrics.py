@@ -125,3 +125,18 @@ def test_redact_checks_the_domain_text_uris_and_keys():
                      "c": {"w@gmail.com": 1}}, [])
     assert out["a"] == "[email] y@mail.anthropic.com" and out["b"] == "data:text/plain,[email]"
     assert list(out["c"]) == ["[email]"] and n == 3
+
+
+def test_an_unfinished_wall_command_has_no_duration(tmp_path):
+    """A console room records a command the shell never finished as exec.end with duration null."""
+    t0 = 1000.0
+    trace = [{"ts": t0, "source": "harness", "kind": "agent.start", "data": {}},
+             {"ts": t0 + 2, "source": "agent", "kind": "exec.end", "data": {"cmd": "ls", "exit_code": 0, "duration": 1}},
+             {"ts": t0 + 9, "source": "agent", "kind": "exec.end",
+              "data": {"cmd": "npm test", "exit_code": None, "duration": None, "observed": "wall", "unfinished": True}},
+             {"ts": t0 + 10, "source": "harness", "kind": "agent.end", "data": {}}]
+    (tmp_path / "trace.jsonl").write_text("".join(json.dumps(e) + "\n" for e in trace))
+    (tmp_path / "manifest.json").write_text(json.dumps({"run_id": "r", "task": {"id": "t"}, "agent": {"adapter": "console"},
+                                                         "limits": {"timeout_minutes": 10, "max_commands": 100}}))
+    m = metrics.compute(tmp_path)
+    assert m["actions"]["exec"] == 2

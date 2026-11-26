@@ -302,7 +302,7 @@ def compute(run_dir: Path) -> dict:
             acts.append({"t": e["ts"], "seq": e.get("seq"), "phase": e.get("phase"), "kind": "exec",
                          "cmd": d.get("cmd", ""), "exit": d.get("exit_code"),
                          "out": (d.get("stdout") or "")[-4000:] + (d.get("stderr") or "")[-2000:],
-                         "dur": d.get("duration", 0), "timed_out": d.get("timed_out"),
+                         "dur": d.get("duration") or 0, "timed_out": d.get("timed_out"),
                          "out_bytes": (d.get("stdout_bytes") or 0) + (d.get("stderr_bytes") or 0),
                          "dropped": (d.get("stdout_dropped") or 0) + (d.get("stderr_dropped") or 0)})
         elif e["kind"] == "file.write":
