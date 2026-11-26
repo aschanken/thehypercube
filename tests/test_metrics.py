@@ -140,3 +140,17 @@ def test_an_unfinished_wall_command_has_no_duration(tmp_path):
                                                          "limits": {"timeout_minutes": 10, "max_commands": 100}}))
     m = metrics.compute(tmp_path)
     assert m["actions"]["exec"] == 2
+
+
+def test_show_keeps_strings_that_contain_null(tmp_path):
+    from hypercube import report
+    t0 = 1000.0
+    trace = [{"ts": t0, "source": "harness", "kind": "agent.start", "data": {}},
+             {"ts": t0 + 2, "source": "agent", "kind": "exec.end",
+              "data": {"cmd": "ls", "exit_code": 0, "duration": 1}},
+             {"ts": t0 + 3, "source": "harness", "kind": "agent.end", "data": {}}]
+    (tmp_path / "trace.jsonl").write_text("".join(json.dumps(e) + "\n" for e in trace))
+    (tmp_path / "manifest.json").write_text(json.dumps({"run_id": "r", "task": {"id": "t"},
+                                                         "agent": {"adapter": "command", "command": "pi -p x 2>/dev/null"},
+                                                         "limits": {"timeout_minutes": 10, "max_commands": 100}}))
+    assert "r  task=t" in report.show(tmp_path, recompute=True)
