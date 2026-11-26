@@ -123,12 +123,21 @@ def cmd_run(a):
     import signal
     from concurrent.futures import ThreadPoolExecutor
 
+    from . import pausing
+
     jobs = []
     for t in _tasks(a.tasks):
         if t.status != "ready":
             print(f"skip {t.id} ({t.status})")
             continue
         jobs += [(t, (i + 1, a.repeat)) for i in range(a.repeat)]
+    if a.resume:
+        if not a.campaign:
+            sys.exit("--resume picks a campaign up where it left off: give its --campaign id")
+        done = pausing.graded(settings.runs_dir, a.campaign)
+        todo = set(pausing.remaining([t.id for t, _ in jobs], a.repeat, done))
+        print(f"resuming {a.campaign}: {len(jobs) - len(todo)} of {len(jobs)} attempts already graded", flush=True)
+        jobs = [j for j in jobs if (j[0].id, j[1]) in todo]
     if a.shuffle:
         random.shuffle(jobs)
     if len(jobs) > 1 and a.label and not a.campaign and a.agent not in ("noop", "reference"):
@@ -136,13 +145,20 @@ def cmd_run(a):
               "      hypercube campaign start --label ... --agent-cmd ... all    (see `hypercube campaign start -h`)",
               file=sys.stderr)
     # SIGTERM (the control room's stop) winds every run down cleanly: sandboxes destroyed, runs recorded as stopped.
-    signal.signal(signal.SIGTERM, lambda *_: runner.STOP.set())
+    # With the campaign's pause file there, it is a pause "now": the interrupted runs are re-run on resume.
+    def wind_down(*_):
+        if pausing.pause_asked(settings.runs_dir, a.campaign):
+            runner.STOP_REASON = "paused"
+        runner.STOP.set()
+    signal.signal(signal.SIGTERM, wind_down)
 
     diag = _diagnostics(a)
 
     def one(job):
         t, rep = job
         if runner.STOP.is_set():
+            return None
+        if pausing.pause_asked(settings.runs_dir, a.campaign):   # paused: the runs under way finish, no new one starts
             return None
         return runner.run(t, _adapter(a), keep=a.keep, timeout_minutes=a.timeout, label=a.label, campaign=a.campaign,
                           max_commands=a.max_commands, cpus=a.cpus, memory=a.memory, diagnostics=diag,
@@ -299,11 +315,46 @@ def cmd_campaign(a):
     print(f"watch it: {base}/#/campaign/{c['id']}")
     if a.wait:
         import time
-        while c.get("status") in ("queued", "running"):
+        while c.get("status") in ("queued", "running", "paused"):   # paused is not ended: it resumes
             time.sleep(5)
             c = _control(f"/api/campaigns/{c['id']}", url=a.url)
         print(_campaign_line(c))
         sys.exit(0 if c.get("status") == "done" else 1)
+
+
+def _hold_lines(h: dict) -> list[str]:
+    out = [f"the cube is {'held since ' + _when(h['since']) if h.get('held') else 'running freely'}"
+           + (" (paused now: attempts under way were cut off and run again on resume)" if h.get("now") else "")]
+    if h.get("running"):
+        out.append(f"still finishing: {', '.join(h['running'])}" + (" (it starts no new attempt)" if h.get("held") else ""))
+    if h.get("paused"):
+        out.append(f"paused, resumes first: {', '.join(h['paused'])}")
+    if h.get("queued"):
+        out.append(f"queued behind it: {h['queued']}")
+    if h.get("held"):
+        out.append("nothing is under way: safe to shut the control room or the machine down" if h.get("quiet")
+                   else "work is still under way: wait for it (`hypercube pause --wait`) before shutting the machine down")
+    return out
+
+
+def _when(ts) -> str:
+    from datetime import datetime
+    return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M") if ts else "?"
+
+
+def cmd_pause(a):
+    h = _control("/api/pause", {"now": a.now}, url=a.url)
+    if a.wait:
+        import time
+        while not h.get("quiet"):
+            time.sleep(3)
+            h = _control("/api/hold", url=a.url)
+    print("\n".join(_hold_lines(h)))
+
+
+def cmd_resume(a):
+    h = _control("/api/resume", {}, url=a.url)
+    print("\n".join(_hold_lines(h)))
 
 
 def cmd_shots(a):
@@ -385,6 +436,8 @@ def build_parser():
             r.add_argument("--parallel", type=int, default=1, help="runs at once (resource metrics are cleanest at 1)")
             r.add_argument("--shuffle", action="store_true", help="run the tasks in a random order")
             r.add_argument("--campaign", help="an id tying these runs to one launch (set by the control room)")
+            r.add_argument("--resume", action="store_true",
+                           help="with --campaign: run only the attempts that campaign has no graded run for yet")
             c = r.add_argument_group("console mode (--agent console: the agent works inside the room; README, \"Console mode\")")
             c.add_argument("--agent-kit", metavar="NAME", help="the agent's kit, built with `hypercube kit` (or any image with an /opt/agent volume)")
             c.add_argument("--agent-allow", action="append", metavar="HOSTS", help="hosts the agent's model calls may reach, comma-separated")
@@ -447,6 +500,17 @@ def build_parser():
     for x in cps.choices.values():
         x.add_argument("--url", help="the control room's address (default http://127.0.0.1:7480, or HC_CONTROL_URL)")
     cp.set_defaults(fn=cmd_campaign)
+    pz = sub.add_parser("pause", help="hold the cube: the running campaign starts no new attempt, so it can be shut down",
+                        description="Holds the cube through the control room. The attempt under way finishes (or, with "
+                                    "--now, is cut off and run again on resume), nothing new starts, and the hold "
+                                    "survives a restart of the control room or the machine. `hypercube resume` releases it.")
+    pz.add_argument("--now", action="store_true", help="cut the attempts under way off now; they run again from the start on resume")
+    pz.add_argument("--wait", action="store_true", help="block until nothing is under way (safe to shut down)")
+    pz.set_defaults(fn=cmd_pause)
+    rs = sub.add_parser("resume", help="release the cube: a paused campaign carries on from its next unfinished attempt")
+    rs.set_defaults(fn=cmd_resume)
+    for x in (pz, rs):
+        x.add_argument("--url", help="the control room's address (default http://127.0.0.1:7480, or HC_CONTROL_URL)")
     sh = sub.add_parser("shots", help="take the screenshots of finished runs that have none, from the files they left")
     sh.add_argument("run_ids", nargs="*", help="runs to photograph (default: every finished run without screenshots)")
     sh.add_argument("--task", help="only runs of this room")

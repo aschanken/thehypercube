@@ -145,6 +145,7 @@ class Store:
             "campaign": man.get("campaign") or live.get("campaign"),
             "started": _iso(started), "started_ts": started, "ended": _iso(ended), "ended_ts": ended,
             "live": running, "lost": lost, "stopped": bool(man.get("stopped")),
+            "paused": bool(man.get("paused")),
             "phase": "lost" if lost else (live.get("phase") if running else "done"),
             "phase_started": live.get("phase_started") if running else None,
             "deadline": live.get("deadline") if running else None,

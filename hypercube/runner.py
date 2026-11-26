@@ -31,6 +31,7 @@ from .trace import EventLog, Phases
 # Set to ask every run in this process to wind down: the agent is stopped, grading is skipped, the sandbox is
 # destroyed and the run is recorded as stopped. `hypercube run` sets it on SIGTERM (the control room's stop).
 STOP = threading.Event()
+STOP_REASON = "stopped"  # "paused" when the campaign was paused: the run is re-run when it resumes
 _BUILD_LOCK = threading.Lock()  # parallel runs share image layers; build them one at a time
 
 
@@ -338,7 +339,9 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         sb.collect_logs(run_dir / "container-logs" / "after-grading")
     except RunStopped as e:
         manifest["stopped"] = str(e)
-        trace.emit("harness", "run.stopped", reason=str(e))
+        if STOP_REASON == "paused":
+            manifest["paused"] = True   # not a verdict: the campaign runs this attempt again when it resumes
+        trace.emit("harness", "run.stopped", reason=str(e), paused=STOP_REASON == "paused")
         result = {"task": task.id, "passed": False, "score": 0.0, "infra_errors": ["stopped"], "checks": []}
         say("stopped")
     except Exception as e:
@@ -371,6 +374,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         except Exception as e:  # metrics must never cost a run its result
             (run_dir / "metrics.error.txt").write_text(f"{type(e).__name__}: {e}\n{traceback.format_exc()}")
         live.set("done", ended=time.time(), result={"passed": bool(result.get("passed")), "score": result.get("score"),
-                                                    "stopped": bool(manifest.get("stopped"))})
+                                                    "stopped": bool(manifest.get("stopped")),
+                                                    "paused": bool(manifest.get("paused"))})
     say(f"{'PASS' if result.get('passed') else 'FAIL'} score={result.get('score')} -> {run_dir}")
     return {"run_dir": str(run_dir), "manifest": manifest, "result": result}
