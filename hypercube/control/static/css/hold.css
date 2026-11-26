@@ -1,0 +1,74 @@
+/* Holding the cube: the control in the top bar, the lock bar every page wears while it is held, and how a paused
+   campaign and a cut-off attempt read. A hold is not an outcome: it is steel (ink), two bars, and hatching; amber
+   only while work under way is still finishing. See docs/design/control-room-design.md, "States". */
+
+/* two bars: paused. A square lamp like the others, readable without colour */
+.lamp--paused { background: linear-gradient(90deg, var(--ink-2) 0 34%, transparent 34% 66%, var(--ink-2) 66%); }
+.lamp--lg { width: 16px; height: 16px; }
+
+/* --- top bar ------------------------------------------------------------------------------------------- */
+.holdctl { position: relative; display: flex; }
+.holdbtn { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border: 1px solid var(--seam-2); color: var(--ink-2); font: 600 var(--t-11)/1 var(--f-ui); letter-spacing: .1em; text-transform: uppercase; transition: border-color var(--d-latch), color var(--d-latch); }
+.holdbtn:hover, .holdbtn.is-open { border-color: var(--ink); color: var(--ink); }
+.livechip.is-held { border-color: var(--ink-2); color: var(--ink); font: 600 var(--t-11)/1 var(--f-ui); letter-spacing: .1em; text-transform: uppercase; }
+.livechip.is-held.is-busy { border-color: var(--lamp); color: var(--lamp); }
+.holdpop { position: absolute; right: 0; top: calc(100% + 12px); z-index: 40; width: 400px; display: grid; gap: var(--s-3); padding: var(--s-4); background: #12161a; color: var(--ink-2); border: 1px solid var(--seam-2); border-top: 3px solid var(--ink); font-size: var(--t-13); line-height: 1.45; box-shadow: 0 18px 40px -12px #000; animation: holdpop var(--d-latch) var(--e-latch); }
+@keyframes holdpop { from { transform: translateY(-6px); opacity: 0; } }
+.holdpop-title { font: 900 var(--t-28)/.9 var(--f-stencil); text-transform: uppercase; letter-spacing: .02em; color: var(--ink); }
+.holdpop-opt { display: grid; gap: 6px; padding-top: var(--s-3); border-top: 1px solid var(--seam); } .holdpop-opt .btn { justify-self: start; }
+.holdpop-note { padding-top: var(--s-3); border-top: 1px solid var(--seam); } .holdpop-note b { color: var(--ink); } .holdpop-note.is-danger b { color: var(--fail); }
+.holdpop-acts { display: flex; gap: 8px; flex-wrap: wrap; } .hold-who { color: var(--ink-3); }
+
+/* --- the lock bar --------------------------------------------------------------------------------------- */
+.holdbar { position: relative; background: #0b0e10; color: var(--ink-2); border-bottom: 1px solid var(--seam-2); padding: 14px var(--gutter) 12px; scroll-margin-top: var(--bar);
+  background-image: repeating-linear-gradient(135deg, transparent 0 10px, rgba(116, 128, 127, .09) 10px 20px); }
+.holdbar.is-busy { background-color: var(--lamp-wash); background-image: none; border-bottom-color: var(--lamp); }
+/* the bar itself: driven across from the left when the cube is held, and it stops dead */
+.holdbar::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--ink); transform-origin: left; animation: bolt var(--d-slide) var(--e-slide) both; }
+.holdbar.is-busy::before { background: var(--lamp); }
+.holdbar-plate { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: var(--s-2) var(--s-4); align-items: center; }
+.holdbar-bolt { display: grid; place-items: center; width: 44px; height: 44px; background: var(--ink); color: #0b0e10; } .holdbar.is-busy .holdbar-bolt { background: var(--lamp); }
+.holdbar-word { display: grid; gap: 4px; padding-right: var(--s-4); border-right: 1px solid var(--seam-2); align-self: stretch; align-content: center; }
+.holdbar-word b { font: 900 var(--t-40)/.82 var(--f-stencil); text-transform: uppercase; letter-spacing: .02em; color: var(--ink); white-space: nowrap; } .holdbar.is-busy .holdbar-word b { color: var(--lamp); }
+.holdbar-word span { font: 500 var(--t-11)/1.2 var(--f-mono); color: var(--ink-3); white-space: nowrap; }
+.holdbar-text { display: grid; gap: 3px; font-size: var(--t-13); line-height: 1.45; max-width: 96ch; }
+.holdbar-lead { display: flex; align-items: center; gap: 8px; font-size: var(--t-14); font-weight: 600; color: var(--ink); }
+.holdbar code { font: 500 var(--t-12) var(--f-mono); color: var(--ink); background: #080a0c; border: 1px solid var(--seam); padding: 1px 6px; user-select: all; white-space: nowrap; }
+.holdbar-acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; } .holdbar-acts .confirm { justify-content: flex-end; max-width: 420px; }
+.holdbar .link, .holdpop .link { color: var(--ink); }
+
+/* the mechanism is locked: nothing slides, nothing sways */
+.app.is-cube-held .mark-live, .app.is-cube-held .structure-spin { animation-play-state: paused; }
+.held-word { color: var(--ink); font-weight: 600; } .queue-note { font-size: var(--t-11); color: var(--ink-3); padding: 0 0 8px 22px; }
+.camprow-held { font-weight: 600; }
+
+/* --- a paused campaign ---------------------------------------------------------------------------------- */
+.holdnote { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3) var(--s-5); align-items: center; padding: 12px var(--s-4); border: 1px solid var(--seam-2); border-left: 4px solid var(--ink); background: var(--panel);
+  background-image: repeating-linear-gradient(135deg, transparent 0 10px, color-mix(in srgb, var(--ink-3) 9%, transparent) 10px 20px); }
+.holdnote.is-holding { border-left-color: var(--lamp); background-image: none; } .holdnote.is-cut { border-left-color: var(--fail); }
+.holdnote-word { display: flex; align-items: center; gap: 10px; font: 900 var(--t-28)/.9 var(--f-stencil); text-transform: uppercase; letter-spacing: .02em; color: var(--ink); white-space: nowrap; }
+.holdnote.is-holding .holdnote-word { color: var(--lamp); }
+.holdnote-text { display: grid; gap: 3px; font-size: var(--t-13); line-height: 1.45; color: var(--ink-2); max-width: 100ch; } .holdnote-text b { color: var(--ink); font-weight: 600; }
+.pathroom.is-held .pathroom-tile { background: transparent; border-style: dashed; color: var(--ink-3); } .pathroom.is-held .numeral { color: var(--ink-3); }
+.pathroom.is-pickup .pathroom-tile { border: 2px solid var(--ink); background-image: repeating-linear-gradient(135deg, transparent 0 8px, color-mix(in srgb, var(--ink-3) 14%, transparent) 8px 16px); }
+.pathroom.is-pickup .pathroom-top .icon { color: var(--ink); }
+.pathroom-rep { font: 500 var(--t-10) var(--f-mono); font-style: normal; color: var(--ink-3); margin-right: 2px; }
+.pathroom-last { font-size: var(--t-11); color: var(--lamp-ink); }
+
+/* --- a cut-off attempt ---------------------------------------------------------------------------------- */
+.verdict.is-paused { border-color: var(--ink-2); } .verdict.is-paused .verdict-word { display: flex; align-items: center; gap: 12px; color: var(--ink); }
+.verdict.is-paused .verdict-why b { color: var(--ink); font-weight: 600; }
+
+@media (max-width: 1180px) {
+  .holdbar-plate { grid-template-columns: auto minmax(0, 1fr); } .holdbar-word { border-right: 0; padding-right: 0; }
+  .holdbar-text, .holdbar-acts { grid-column: 1 / -1; } .holdbar-acts { justify-content: flex-start; } .holdbar-acts .confirm { justify-content: flex-start; max-width: none; }
+  .holdnote { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
+}
+@media (max-width: 720px) {
+  .holdbtn span { display: none; } .holdbtn { padding: 0 7px; } .livechip.is-held { padding: 0 7px; } .livechip.is-held span { display: none; } .topbar-right > .livechip { flex: none; }
+  .holdpop { position: fixed; left: var(--gutter); right: var(--gutter); top: calc(var(--bar) + 8px); width: auto; }
+  .holdbar-word b { font-size: var(--t-28); } .holdbar-bolt { width: 36px; height: 36px; }
+  .holdbar code { white-space: normal; overflow-wrap: anywhere; }
+  .holdbar-acts .btn { flex: 1; justify-content: center; } .holdbar-acts .confirm .btn { flex: none; }
+  .holdnote-word { font-size: var(--t-20); }
+}

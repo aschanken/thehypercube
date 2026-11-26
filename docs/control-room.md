@@ -70,6 +70,8 @@ picks them up again when it comes back.
 | `runs/<run id>/live.json` | the runner, at every phase change | `{run_id, task, label, campaign, pid, phase, phase_started, phases, started, deadline, max_commands, ended}` |
 | `runs/_campaigns/<id>/campaign.json` | the server | the launch config, status, timestamps, pid, run ids |
 | `runs/_campaigns/<id>/console.log` | the campaign process | the CLI's own output |
+| `runs/_campaigns/hold.json` | the server | `{since, now}` while the cube is held |
+| `runs/_campaigns/<id>/pause` | the server | empty; while it is there the campaign process starts no new attempt |
 | `runs/_reports/<key>/report.json` | the server and the Warden | one report: the digested record, judgments, findings and the narrative |
 | `runs/_reports/<key>/status.json` | the server | `{state: judging\|done\|failed, note, log: [{t, note}], started, updated}` |
 
@@ -103,7 +105,10 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `POST /api/campaigns` | body `LaunchConfig`; validates, queues, returns `Campaign`. A bad config is a 422 with `fields: {"agent.command": "why", ...}` keyed by form field |
 | `POST /api/campaigns/validate` | the same check without launching: `{ok, config, fields}` |
 | `GET /api/campaigns/{id}/console` | `{text}`: the tail of the campaign process's own output |
-| `POST /api/campaigns/{id}/stop` | stops a running campaign (its current sandbox is torn down) or drops a queued one |
+| `POST /api/campaigns/{id}/stop` | stops a running campaign (its current sandbox is torn down), or drops a queued or paused one |
+| `GET /api/hold` | `Hold`: whether the cube is held, and what is still under way. See "Pausing" |
+| `POST /api/pause` | body `{now: bool}` (optional); holds the cube, returns `Hold` |
+| `POST /api/resume` | releases the cube, returns `Hold` |
 | `GET /api/forecast?tasks=a,b&label=x&repeat=n` | `{minutes, cost_usd, tokens, basis: "label"|"all"|"limits", per_task: {...}}` |
 | `GET /api/presets` | `{saved: [{name, label, agent, notes}], archive: [{label, agent, runs, last}]}`: subjects saved by hand, and every subject the archive has seen |
 | `PUT /api/presets/{name}`, `DELETE /api/presets/{name}` | save or remove a subject: `{label, agent: AgentConfig, notes}` |
@@ -112,15 +117,19 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `GET /api/runs/{id}/live?replay=0|1&speed=1..64&start=0` | SSE, one run: see Run events. A finished run with `replay=1` is played back with its own timing, sped up |
 
 `RunSummary`: `{run_id, task, room, title, category, difficulty, label, subject, baseline, agent: {adapter, model,
-command}, campaign, started, started_ts, ended, ended_ts, live, lost, stopped, phase, phase_started, deadline,
+command}, campaign, started, started_ts, ended, ended_ts, live, lost, stopped, paused, phase, phase_started, deadline,
 passed, score, failure_class, agent_s, budget_s, commands, max_commands, actions, tokens, cost_usd, checks:
 {total, passed, failed, skipped}, traps: {<check id>: disarmed|sprung|shrouded}, shots}`. `subject` is the label, or the agent when a run has none; `baseline`
 marks the reference solution and the do-nothing agent; `lost` is a run whose process died mid-way.
 
-`Campaign`: `{id, label, status: queued|running|done|stopped|failed, stopping, created, started, ended, config:
+`Campaign`: `{id, label, status: queued|running|paused|done|stopped|failed, stopping, pausing: {now, asked}|null,
+paused: {at, reason: paused|interrupted, note}|null, resumes, resumed, requeued, created, started, ended, config:
 LaunchConfig, run_ids, current: [{run_id, task, phase}], progress: {total, done, passed, failed}, score, tokens,
 cost_usd, reported, report, error}`. `report` is true once `runs/_reports/<id>/report.json` exists. Campaigns run one at a time, oldest first; `parallel` sets how many rooms one
 campaign occupies at once.
+
+`Hold`: `{held, since, now, running: [campaign id], paused: [campaign id], queued, quiet}`. `quiet` is true when
+nothing is under way, so the control room and the machine can go down without cutting an attempt off.
 
 `LaunchConfig`:
 
@@ -294,7 +303,8 @@ action's kind, timing and exit code.
 
 | type | data |
 |---|---|
-| `hello` | `{campaigns: [Campaign], live: [RunSummary], now}` |
+| `hello` | `{campaigns: [Campaign], live: [RunSummary], hold: Hold, now}` |
+| `hold` | `Hold`, whenever it changes |
 | `campaign` | `Campaign`, whenever it changes |
 | `run` | `RunSummary`, when a run starts, changes phase or ends |
 | `pulse` | `{run_id, ts, kind, exit_code}` for each finished action of any live run, for ambient activity |
@@ -432,6 +442,44 @@ reports leave out. A process that has not gone after 45 seconds is killed and it
 Stopped and lost runs are not attempts: they do not count in a room's record, a subject's history or a
 campaign's `progress`, and are never the ghost. A campaign whose process dies is marked `failed`, and the
 sandboxes its unfinished runs left behind are removed.
+
+## Pausing
+
+The cube can be held, to shut the control room or the machine down and carry on later where it left off.
+`POST /api/pause` (the Hold button, or `hypercube pause`) writes `runs/_campaigns/hold.json` and the running
+campaign's `pause` file:
+
+- By default the attempts under way finish and are graded as usual; the campaign process starts no new one and
+  ends, and the campaign is `paused`.
+- With `now`, the process is also sent SIGTERM: the attempts under way are cut off, recorded as stopped with
+  `manifest.paused` (`RunSummary.paused`), and run again from the start on resume. They are never a verdict.
+- While the cube is held nothing starts: not the paused campaign, not anything queued. The hold is a file, so it
+  outlives a restart of the control room and of the machine.
+
+`POST /api/resume` (or `hypercube resume`) removes it. A campaign still finishing its attempts carries on as if
+nothing had happened. A paused one is started again ahead of anything queued, as `hypercube run ... --resume`,
+which runs only the (room, attempt) pairs that have no graded run yet; `resumes` counts how often.
+
+A campaign whose process ends with attempts left when nobody asked (the machine went down, the process was
+killed) is paused too, with `paused.reason: interrupted`, and picked up again by itself as soon as Docker answers
+(after a reboot the control room can be up before Docker is). Its lost attempts are re-run. If its process ends
+three times in a row without grading anything new, the campaign is marked `failed` instead.
+
+In the interface (`static/js/components/hold.js`, `static/css/hold.css`) the top bar carries **Hold** on every
+page. It offers "Hold after this attempt" (the default) and "Hold now", which is confirmed the way a stop is,
+because it throws the attempt under way away. While the cube is held every page wears the lock bar under the top
+bar: since when, then either amber ("Holding" or "Cutting off": what is still under way, do not shut down yet, and
+a way to cut it off or take the hold back) or steel ("Cube held": nothing is under way, it is safe to shut down,
+the command that stops the service, what each paused campaign has graded and has left, how many queued campaigns
+wait, and Release). A notice, and a browser notification if they are on, says when the held cube goes quiet. A
+paused campaign's page says how many attempts are graded and kept and marks the room and attempt it picks up at;
+an `interrupted` one says nobody asked for it and that it resumes by itself. Its path is drawn in the order the
+process works in, a room's attempts one after another. An attempt cut off by a hold reads "Paused: runs again"
+on its own page and in lists, never "stopped by hand".
+
+`hypercube pause --wait` returns once nothing is under way; then `systemctl --user stop hypercube-control` (or a
+shutdown) cuts nothing off. Restarting the control room alone never needs a pause: campaigns are separate
+processes (`KillMode=process`) and are picked up again when it comes back.
 
 ## From a terminal
 

@@ -3,6 +3,12 @@
 A campaign runs as its own detached process, so it outlives the server and the browser. Its state is a JSON
 file under runs/_campaigns/<id>/, and its runs are found by the campaign id each run records, so a restarted
 server picks everything up again. Campaigns run one at a time, oldest first.
+
+The cube can be held (paused): the running campaign finishes the attempt under way (or, paused "now", has it cut
+off and re-run later), nothing new starts, and the hold outlives the control room and the machine. Released, the
+paused campaign carries on from its first attempt without a verdict, ahead of anything queued. A campaign whose
+process dies without being asked (the machine went down) is paused the same way and resumes by itself once
+Docker answers again. See hypercube/pausing.py.
 """
 
 from __future__ import annotations
@@ -19,6 +25,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .. import pausing
 from ..config import REPO_ROOT
 from . import subjects as subjectsmod
 from .store import Store, pid_alive
@@ -32,6 +39,17 @@ LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
 MEMORY = re.compile(r"^\d+(\.\d+)?[kmgKMG]?[bB]?$")
 STOP_GRACE = 45  # seconds a stopped campaign gets to tear its sandboxes down before it is killed
+STRIKES = 3      # a campaign whose process keeps ending with nothing new graded is given up on after this many
+
+
+def docker_ready() -> bool:
+    """Whether Docker answers: after a reboot the control room can be up before it, and a run started then would
+    be filed as a harness error instead of an attempt."""
+    try:
+        return subprocess.run(["docker", "version", "--format", "{{.Server.Version}}"], capture_output=True,
+                              timeout=15).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 class ConfigError(ValueError):
@@ -228,6 +246,8 @@ class Campaigns:
         self.dir = store.runs_dir / "_campaigns"
         self._procs: dict[str, subprocess.Popen] = {}
         self._lock = threading.RLock()
+        self.ready = docker_ready   # tests replace it
+        self._ready_seen = (0.0, False)
 
     # ---------------- storage ----------------
     def _path(self, cid: str) -> Path:
@@ -258,7 +278,8 @@ class Campaigns:
         runs = self.store.runs(campaign=c["id"])
         done = [r for r in runs if not r["live"] and not r["lost"] and not r["stopped"]]   # graded attempts only
         total = len(c["config"]["tasks"]) * c["config"]["repeat"]
-        out = {k: c.get(k) for k in ("id", "label", "status", "created", "started", "ended", "config", "error", "pid", "reported")}
+        out = {k: c.get(k) for k in ("id", "label", "status", "created", "started", "ended", "config", "error", "pid", "reported",
+                                     "resumes", "resumed")}
         out.update(run_ids=[r["run_id"] for r in reversed(runs)],
                    current=[{"run_id": r["run_id"], "task": r["task"], "phase": r["phase"]} for r in runs if r["live"]],
                    progress={"total": total, "done": len(done), "passed": sum(1 for r in done if r["passed"]),
@@ -267,6 +288,11 @@ class Campaigns:
                    tokens=sum(r["tokens"] or 0 for r in done) or None,
                    cost_usd=round(sum(r["cost_usd"] or 0 for r in done), 4) or None,
                    stopping=bool(c.get("stop_requested")) and c["status"] == "running",
+                   pausing=({"now": bool(c.get("pause_now")), "asked": c["pause_requested"]}
+                            if c.get("pause_requested") and c["status"] == "running" and not c.get("stop_requested") else None),
+                   paused=({"at": c.get("paused_at"), "reason": c.get("pause_reason") or "paused", "note": c.get("pause_note")}
+                           if c["status"] == "paused" else None),
+                   requeued=sum(1 for r in runs if r.get("paused") or (r["lost"] and c["status"] in ("paused", "running"))),
                    report=(self.store.runs_dir / "_reports" / c["id"] / "report.json").exists())
         if with_runs:
             out["runs"] = list(reversed(runs))
@@ -311,7 +337,9 @@ class Campaigns:
         key_env = c["config"]["agent"].get("api_key_env")
         if key_env and os.environ.get(key_env):
             env["HC_AGENT_API_KEY"] = os.environ[key_env]
-        cmd = argv(c["config"], c["id"], self.python)
+        resume = c["status"] == "paused"
+        cmd = argv(c["config"], c["id"], self.python) + (["--resume"] if resume else [])
+        pausing.pause_file(self.store.runs_dir, c["id"]).unlink(missing_ok=True)
         try:
             log = open(d / "console.log", "ab")
             proc = subprocess.Popen(cmd, cwd=self.cwd, env=env, stdin=subprocess.DEVNULL, stdout=log,
@@ -322,7 +350,11 @@ class Campaigns:
             self._save(c)
             return
         self._procs[c["id"]] = proc
-        c.update(status="running", started=time.time(), pid=proc.pid)
+        if resume:
+            c.update(resumes=(c.get("resumes") or 0) + 1, resumed=time.time(), paused_at=None, pause_reason=None,
+                     pause_note=None)
+        c.update(status="running", started=c.get("started") or time.time(), pid=proc.pid,
+                 graded_at_start=sum(map(len, pausing.graded(self.store.runs_dir, c["id"]).values())))
         self._save(c)
 
     def mark(self, cid: str, **fields) -> None:
@@ -332,11 +364,78 @@ class Campaigns:
             c.update(fields)
             self._save(c)
 
+    # ---------------- holding the cube ----------------
+    def _hold_path(self) -> Path:
+        return self.dir / "hold.json"
+
+    def _hold(self) -> dict | None:
+        try:
+            return json.loads(self._hold_path().read_text())
+        except (OSError, ValueError):
+            return None
+
+    def _hold_view(self) -> dict:
+        h = self._hold()
+        cs = [self._load(i) for i in self._ids()]
+        running = [c["id"] for c in cs if c["status"] == "running"]
+        return {"held": bool(h), "since": (h or {}).get("since"), "now": bool((h or {}).get("now")),
+                "running": running,
+                "paused": [c["id"] for c in sorted(cs, key=lambda c: c["created"]) if c["status"] == "paused"],
+                "queued": sum(1 for c in cs if c["status"] == "queued"),
+                # nothing is under way: the control room, and the machine, can go down without cutting anything off
+                "quiet": not running}
+
+    def hold(self) -> dict:
+        with self._lock:
+            self.tick()
+            return self._hold_view()
+
+    def pause(self, now: bool = False) -> dict:
+        """Hold the cube. The running campaign finishes the attempts under way and starts no new one; with `now`,
+        they are cut off and recorded as paused, to be run again from the start when the cube is released."""
+        with self._lock:
+            h = self._hold() or {"since": time.time(), "now": False}
+            h["now"] = bool(h.get("now") or now)
+            self.dir.mkdir(parents=True, exist_ok=True)
+            tmp = self._hold_path().with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(h))
+            tmp.replace(self._hold_path())
+            for cid in self._ids():
+                c = self._load(cid)
+                if c["status"] != "running" or c.get("stop_requested"):
+                    continue
+                pausing.pause_file(self.store.runs_dir, cid).touch()
+                c["pause_requested"] = c.get("pause_requested") or time.time()
+                if now and not c.get("pause_now"):
+                    c["pause_now"] = time.time()
+                    try:
+                        os.kill(c["pid"], signal.SIGTERM)
+                    except (OSError, TypeError):
+                        pass
+                self._save(c)
+            self.tick()
+            return self._hold_view()
+
+    def resume(self) -> dict:
+        """Release the cube: a campaign still finishing its attempts simply carries on, a paused one starts again
+        from where it was, then the queue moves as before."""
+        with self._lock:
+            self._hold_path().unlink(missing_ok=True)
+            for cid in self._ids():
+                c = self._load(cid)
+                if c["status"] == "running" and c.get("pause_requested") and not c.get("pause_now"):
+                    pausing.pause_file(self.store.runs_dir, cid).unlink(missing_ok=True)
+                    c["pause_requested"] = None
+                    self._save(c)
+            self.tick()
+            return self._hold_view()
+
     def stop(self, cid: str) -> dict:
         with self._lock:
             c = self._load(cid)
-            if c["status"] == "queued":
+            if c["status"] in ("queued", "paused"):
                 c.update(status="stopped", ended=time.time())
+                pausing.pause_file(self.store.runs_dir, cid).unlink(missing_ok=True)
             elif c["status"] == "running" and not c.get("stop_requested"):
                 c["stop_requested"] = time.time()
                 try:
@@ -367,21 +466,43 @@ class Campaigns:
                 for r in runs:   # a process that died mid-run leaves its sandbox behind
                     if r["lost"] and not c.get("config", {}).get("keep"):
                         cleanup_sandbox(r["run_id"])
-                finished = [r for r in runs if not r["live"] and not r["lost"]]
+                graded = sum(map(len, pausing.graded(self.store.runs_dir, c["id"]).values()))
                 total = len(c["config"]["tasks"]) * c["config"]["repeat"]
+                now = time.time()
                 if c.get("stop_requested"):
-                    status = "stopped"
-                elif len(finished) >= total:
-                    status = "done"
+                    c.update(status="stopped", ended=now)
+                elif graded >= total:
+                    c.update(status="done", ended=now)
+                elif c.get("pause_requested"):
+                    c.update(status="paused", paused_at=now, pause_reason="paused", pause_note=None)
                 else:
-                    status = "failed"
-                    c["error"] = f"the campaign process ended after {len(finished)} of {total} runs; see its console log"
-                c.update(status=status, ended=time.time())
+                    # it ended with attempts left and nobody asked: the machine went down, or the process was
+                    # killed. Pick it up again, unless it keeps ending without grading anything new.
+                    c["strikes"] = 0 if graded > (c.get("graded_at_start") or 0) else (c.get("strikes") or 0) + 1
+                    if c["strikes"] >= STRIKES:
+                        c.update(status="failed", ended=now,
+                                 error=f"the campaign process ended {STRIKES} times in a row without grading an attempt "
+                                       f"({graded} of {total} graded); see its console log")
+                    else:
+                        c.update(status="paused", paused_at=now, pause_reason="interrupted",
+                                 pause_note=f"its process ended with {total - graded} of {total} attempts left")
+                c.update(pause_requested=None, pause_now=None)
+                if c["status"] != "paused":
+                    pausing.pause_file(self.store.runs_dir, c["id"]).unlink(missing_ok=True)
                 self._save(c)
-            if not any(c["status"] == "running" for c in cs):
-                queued = sorted((c for c in cs if c["status"] == "queued"), key=lambda c: c["created"])
-                if queued:
-                    self._start(queued[0])
+            if not any(c["status"] == "running" for c in cs) and not self._hold():
+                # a paused campaign picks up again before anything queued after it
+                waiting = sorted((c for c in cs if c["status"] == "paused"), key=lambda c: c["created"]) + \
+                    sorted((c for c in cs if c["status"] == "queued"), key=lambda c: c["created"])
+                if waiting and self._docker_ok():
+                    self._start(waiting[0])
+
+    def _docker_ok(self) -> bool:
+        at, ok = self._ready_seen
+        if ok or time.time() - at > 20:   # asked again at most every 20 s while it is not answering
+            ok = bool(self.ready())
+            self._ready_seen = (time.time(), ok)
+        return ok
 
     def _kill(self, c: dict) -> None:
         try:

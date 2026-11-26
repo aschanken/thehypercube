@@ -82,6 +82,14 @@ The answer carries the campaign's `id`; `GET {BASE}/api/campaigns/<id>` follows 
 - A campaign's page shows its rooms and links to its report.
 - A report compares the subject's attempts with every other subject's latest attempt in the same rooms.
 
+## Pausing and picking up again
+
+Hold the cube (the Hold control, or `hypercube pause`) before shutting the control room or the machine down. The
+attempt under way finishes and is graded, nothing new starts, and the hold stays through a restart. Release it
+(`hypercube resume`) and the campaign carries on from its next unfinished attempt. `hypercube pause --now` cuts
+the attempt under way off instead; it is run again from the start, never scored. If the machine goes down without
+a pause, the campaign picks itself up once Docker is back.
+
 ## For agents working in this repository
 
 If you are a Claude session asked to evaluate, compare or benchmark something with TheHypercube, start a

@@ -167,6 +167,10 @@ All off by default; `run` and `campaign start` take the same ones.
   quoted in reports. Real chat logs never go into the repo, a run, an image or a cloud model.
 - Never serve anything of Hypercube's on the root of d3sktop's tailnet host, and never enable Tailscale Funnel.
 - Stop a campaign only from its page or the stop API, and say so.
+- A campaign can be `paused`: Aaron held the cube (`hypercube pause`), or the machine went down mid-campaign. Its
+  graded attempts stand and it carries on from the next unfinished one when the cube is released; attempts cut
+  off by the pause are re-run, never scored. Don't release a hold you didn't set (`hypercube resume`): tell Aaron
+  the cube is held instead. `GET $BASE/api/hold` says whether it is.
 - When done, tell Aaron: the campaign id and page, which subject and setup ran, anything that didn't behave as
   described here, and anything you changed in your own harness or launcher to make it work.
 
@@ -179,10 +183,12 @@ disagree, so it is current as of the repo's main.
 - `hypercube doctor`: checks Docker, images and optional tools.
 - `hypercube build [tasks]`: builds room images.
 - `hypercube validate [tasks]`: proves each room (noop fails, reference scores 1.0). `--keep`.
-- `hypercube run <tasks>`: one or more attempts outside a campaign. `--agent` (noop, reference, command, openai-tools, console), `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--model`, `--api-key`, `--max-steps`, `--timeout` (minutes), `--repeat`, `--label`, `--max-commands`, `--cpus`, `--memory`, `--parallel`, `--shuffle`, `--campaign` (set by the control room), `--keep`; console: `--agent-kit`, `--agent-allow`, `--agent-relay`, `--agent-env`, `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`, `--model-log`, `--budget-exempt-tag`.
+- `hypercube run <tasks>`: one or more attempts outside a campaign. `--agent` (noop, reference, command, openai-tools, console), `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--model`, `--api-key`, `--max-steps`, `--timeout` (minutes), `--repeat`, `--label`, `--max-commands`, `--cpus`, `--memory`, `--parallel`, `--shuffle`, `--campaign` (set by the control room), `--resume` (with `--campaign`: only the attempts it has no graded run for; set by the control room), `--keep`; console: `--agent-kit`, `--agent-allow`, `--agent-relay`, `--agent-env`, `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`, `--model-log`, `--budget-exempt-tag`.
 - `hypercube campaign start [tasks|all]`: queue a series. `--harness`, `--model`, `--setup`, `--label`, `--notes`, `--agent` (command, console, openai-tools, noop, reference), `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--max-steps`, `--repeat`, `--parallel`, `--shuffle`, `--timeout`, `--max-commands`, `--no-report`, `--wait`, `--url`; console: `--agent-kit`, `--agent-allow`, `--agent-relay`, `--agent-env` (name only), `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`, `--model-log`.
 - `hypercube campaign list`: every campaign, newest first. `--url`.
 - `hypercube campaign status <id>`: one campaign. `--url`.
+- `hypercube pause`: hold the cube (the running campaign starts no new attempt; the hold survives restarts). `--now` (cut the attempts under way off; they run again on resume), `--wait` (until nothing is under way), `--url`.
+- `hypercube resume`: release the cube; a paused campaign carries on from its next unfinished attempt. `--url`.
 - `hypercube report`: results across runs. `--by` (task, agent), `--label`, `--spread`, `--format` (text, md, json, csv), `--baselines`, `--recompute`, `--runs`, `--html` (an interactive page), `--versus`, `--title`, `--no-redact`.
 - `hypercube compare <A> <B>`: two labels side by side with noise flags. `--format`, `--runs`, `--include-not-comparable`.
 - `hypercube metrics <run_dirs>`: every metric for runs. `--recompute`.

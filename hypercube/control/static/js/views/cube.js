@@ -2,10 +2,10 @@
 // recent campaigns. Machine world.
 import { html, cx, useState, useEffect, useMemo, useRef } from '../lib/h.js';
 import { api } from '../lib/api.js';
-import { rooms, campaigns, liveRuns, onPulse, des } from '../lib/store.js';
+import { rooms, campaigns, liveRuns, onPulse, des, hold } from '../lib/store.js';
 import { Structure } from '../components/structure.js';
 import { Plate, Lamp, Numeral, Outcome, Btn, Icon, Empty, Fault, Loading, useAsync, Vernier } from '../components/ui.js';
-import { ago, clockStr, mins, pct, score, lane, usd, isBase, voided, outcome, plural } from '../lib/fmt.js';
+import { ago, clockStr, mins, pct, score, lane, usd, isBase, voided, outcome, plural, campWord } from '../lib/fmt.js';
 
 const CATS = ['build', 'ops', 'debug', 'data', 'forensics', 'algorithm'];
 const rate = (r) => (r.record.attempts ? r.record.passes / r.record.attempts : -1);
@@ -39,11 +39,11 @@ function Occupied({ run }) {
 }
 
 const CampaignRow = ({ c }) => html`<a class="crow" href=${`#/campaign/${c.id}`}>
-  <${Lamp} state=${c.status === 'running' ? 'live' : c.status === 'queued' ? 'off' : c.status === 'stopped' && !c.progress.done ? 'stopped' : c.status === 'failed' && !c.progress.done ? 'lost' : c.progress.failed ? (c.progress.passed ? 'mixed' : 'fail') : 'pass'} pulse=${c.status === 'running'} />
+  <${Lamp} state=${c.status === 'running' ? 'live' : c.status === 'queued' ? 'off' : c.status === 'paused' ? 'paused' : c.status === 'stopped' && !c.progress.done ? 'stopped' : c.status === 'failed' && !c.progress.done ? 'lost' : c.progress.failed ? (c.progress.passed ? 'mixed' : 'fail') : 'pass'} pulse=${c.status === 'running'} />
   <span class="crow-label">${c.label}</span>
   <span class="crow-pips">${Array.from({ length: c.progress.total }, (_, i) => html`<i class=${i < c.progress.passed ? 'is-pass' : i < c.progress.done ? 'is-fail' : ''}></i>`)}</span>
-  <span class="crow-num">${c.status === 'queued' ? `${c.progress.total} attempts` : c.status === 'stopped' || c.status === 'failed' ? `${c.status} · ${c.progress.passed}/${c.progress.total}` : `${c.progress.passed}/${c.progress.total}`}</span>
-  <span class="crow-when">${c.status === 'queued' ? 'queued' : c.status === 'running' ? 'running' : ago(c.ended || c.started)}</span></a>`;
+  <span class="crow-num">${c.status === 'queued' ? `${c.progress.total} attempts` : c.status === 'paused' ? `${c.progress.done}/${c.progress.total} graded` : c.status === 'stopped' || c.status === 'failed' ? `${c.status} · ${c.progress.passed}/${c.progress.total}` : `${c.progress.passed}/${c.progress.total}`}</span>
+  <span class="crow-when">${c.status === 'queued' ? (hold.value?.held ? 'held' : 'queued') : c.status === 'running' ? campWord(c) : c.status === 'paused' ? campWord(c) : ago(c.ended || c.started)}</span></a>`;
 
 export function CubeView() {
   const list = rooms.value, live = liveRuns.value, camps = campaigns.value;
@@ -59,7 +59,8 @@ export function CubeView() {
   const pips = (r) => (byRoom.get(r.id) || []).slice(0, 5).reverse().map((x) => (x.passed ? 'pass' : 'fail'));
   const focus = list.find((r) => r.id === hot) || list.find((r) => r.id === occupied[0]) || list[0];
   const subjects = (labels.data || []).filter((l) => !isBase(l));
-  const queue = camps.filter((c) => c.status === 'queued'), recent = camps.filter((c) => c.status !== 'queued').slice(0, 6);
+  const held = !!hold.value?.held, parked = camps.filter((c) => c.status === 'paused').reverse();      // paused campaigns go first when the cube is released
+  const queue = camps.filter((c) => c.status === 'queued').reverse(), recent = camps.filter((c) => c.status !== 'queued' && c.status !== 'paused').slice(0, 6);
   const stageRef = useRef();
   if (!list.length) return html`<${Loading} what="Reading the structure" />`;
   const sorted = order.map((id) => list.find((r) => r.id === id));
@@ -78,7 +79,7 @@ export function CubeView() {
 
     <section class="cube-stage" ref=${stageRef} aria-label="The structure">
       <header class="cube-stage-head"><div><h1 class="stencil">The structure</h1>
-        <p class="cube-stage-sub">${live.length ? `${live.length} room${live.length > 1 ? 's' : ''} occupied` : 'No room occupied'} · ${subject ? html`lamps show <b>${subject}</b>` : 'lamps show whether any subject has cleared the room'} · drag to turn</p></div>
+        <p class="cube-stage-sub">${held ? html`<b class="held-word">held: nothing new starts</b> · ` : ''}${live.length ? `${live.length} room${live.length > 1 ? 's' : ''} occupied` : 'No room occupied'} · ${subject ? html`lamps show <b>${subject}</b>` : 'lamps show whether any subject has cleared the room'} · drag to turn</p></div>
         <div class="legend"><span><${Lamp} state="live" /> occupied</span><span><${Lamp} state="pass" /> cleared</span><span><${Lamp} state="fail" /> sealed</span><span><${Lamp} state="off" /> unvisited</span></div></header>
       <${Structure} rooms=${list} order=${order} docked=${occupied} lamp=${lampOf} hot=${hot} onHot=${setHot} href=${(r) => `#/room/${r.id}`} pips=${pips} roomOfRun=${(id) => live.find((r) => r.run_id === id)?.task} />
       ${focus && html`<div class="readout" aria-live="polite">
@@ -94,14 +95,16 @@ export function CubeView() {
 
     <aside class="cube-rail">
       <${Plate} title="Occupied now" meta=${live.length ? `${live.length} live` : null} class=${cx('plate--live', live.length && 'has-live')}>
-        ${live.length ? live.map((r) => html`<${Occupied} key=${r.run_id} run=${r} />`) : html`<${Empty} title="Every room is empty">Nothing is running. Send a subject in from the launch bay.<//>`}
+        ${live.length ? live.map((r) => html`<${Occupied} key=${r.run_id} run=${r} />`) : held ? html`<${Empty} title="The cube is held">No room is occupied and none will be until the cube is released.<//>` : html`<${Empty} title="Every room is empty">Nothing is running. Send a subject in from the launch bay.<//>`}
       <//>
-      <${Plate} title="Queue" meta=${queue.length ? `${queue.length} waiting` : 'empty'}>
-        ${queue.length ? queue.map((c) => html`<${CampaignRow} c=${c} />`) : html`<p class="quiet">${live.length ? 'Nothing is waiting behind the current campaign.' : 'Nothing is waiting.'}</p>`}
+      <${Plate} title="Queue" meta=${parked.length + queue.length ? `${parked.length ? `${parked.length} paused${queue.length ? ', ' : ''}` : ''}${queue.length ? `${queue.length} waiting` : ''}${held ? ' · held' : ''}` : held ? 'empty · held' : 'empty'} class=${cx(held && 'plate--held')}>
+        ${parked.map((c) => html`<${CampaignRow} key=${c.id} c=${c} />`)}
+        ${parked.length > 0 && html`<p class="queue-note">${held ? 'Picks up first when the cube is released.' : parked[0].paused?.reason === 'interrupted' ? 'Picks up by itself as soon as Docker answers.' : 'Picks up next, ahead of the queue.'}</p>`}
+        ${queue.length ? queue.map((c) => html`<${CampaignRow} key=${c.id} c=${c} />`) : parked.length ? '' : html`<p class="quiet">${live.length ? 'Nothing is waiting behind the current campaign.' : 'Nothing is waiting.'}</p>`}
         <${Btn} href="#/launch" kind="lamp" icon="plus">New campaign<//>
       <//>
       <${Plate} title="Recent campaigns" actions=${html`<a class="link" href="#/archive">archive</a>`}>
-        ${runs.error ? html`<${Fault} error=${runs.error} retry=${runs.reload} />` : recent.length ? recent.map((c) => html`<${CampaignRow} c=${c} />`) : html`<${Empty} title="No campaigns yet">The archive fills as subjects pass through.<//>`}
+        ${runs.error ? html`<${Fault} error=${runs.error} retry=${runs.reload} />` : recent.length ? recent.map((c) => html`<${CampaignRow} c=${c} />`) : html`<${Empty} title=${camps.length ? 'None finished yet' : 'No campaigns yet'}>The archive fills as subjects pass through.<//>`}
       <//>
     </aside>
   </div>`;

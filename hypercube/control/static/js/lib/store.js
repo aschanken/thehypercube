@@ -10,6 +10,7 @@ export const liveRuns = signal([]);         // [RunSummary] that are live
 export const bootError = signal(null);
 export const link = signal('opening');      // the global stream: opening | live | lost
 export const reports = signal({});          // {key: {state, note}} as the Warden works, from the global stream
+export const hold = signal(null);            // Hold: {held, since, now, running, paused, queued, quiet}; null until the stream says
 export const notices = signal([]);          // short in-app notices: [{id, text, href, tone}]
 export const roomById = computed(() => new Map(rooms.value.map((r) => [r.id, r])));
 export const des = (id) => roomById.value.get(id)?.designation || '··';
@@ -54,6 +55,16 @@ export async function loadRooms() {
 }
 const refreshRooms = () => { clearTimeout(tasksTimer); tasksTimer = setTimeout(() => loadRooms().catch(() => {}), 600); };
 
+// --- holding the cube --------------------------------------------------------------------------------------
+// Held and nothing under way: the moment the owner is waiting for before shutting down, so it is announced.
+function setHold(h) {
+  const was = hold.value;
+  hold.value = h;
+  if (was && h.held && h.quiet && !(was.held && was.quiet)) announce('The cube is held and nothing is under way: safe to shut down.', '#/');
+}
+export const holdCube = async (now) => setHold(await api.pause(now));
+export const releaseCube = async () => setHold(await api.resume());
+
 let stream = null;
 export async function boot() {
   try {
@@ -63,12 +74,17 @@ export async function boot() {
     stream?.close();
     stream = api.stream((batch) => {
       for (const { type, data } of batch) {
-        if (type === 'hello') { campaigns.value = data.campaigns.slice().sort(byCreated); liveRuns.value = data.live; if (link.value === 'lost') refreshRooms(); link.value = 'live'; }
+        if (type === 'hello') { campaigns.value = data.campaigns.slice().sort(byCreated); liveRuns.value = data.live; if (data.hold) setHold(data.hold); if (link.value === 'lost') refreshRooms(); link.value = 'live'; }
+        else if (type === 'hold') setHold(data);
         else if (type === '_lost') link.value = 'lost';
         else if (type === 'campaign') {
           const was = campaigns.value.find((c) => c.id === data.id);
           campaigns.value = [data, ...campaigns.value.filter((c) => c.id !== data.id)].sort(byCreated);
           const over = (c) => c && ['done', 'stopped', 'failed'].includes(c.status);
+          if (was && was.status !== 'paused' && data.status === 'paused') {
+            const p = data.progress, cut = data.paused?.reason === 'interrupted';
+            announce(`${data.label} ${cut ? 'was interrupted' : 'is paused'}: ${p.done} of ${p.total} attempts graded and kept${cut ? '. It picks up by itself.' : '.'}`, `#/campaign/${data.id}`, cut ? 'fail' : undefined);
+          }
           if (was && !over(was) && over(data)) {
             const p = data.progress;
             announce(data.status === 'done' ? `${data.label} is out: ${p.passed} of ${p.total} rooms cleared.` : data.status === 'stopped' ? `${data.label} was stopped.` : `${data.label}: the campaign failed. ${data.error || ''}`, `#/campaign/${data.id}`, data.status === 'failed' ? 'fail' : undefined);

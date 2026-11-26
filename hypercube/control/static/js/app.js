@@ -2,9 +2,10 @@
 // (cube, archive, launch bay, campaign); light is the inside of a room (a run, a dossier, the report).
 import { html, render, cx, useState, useEffect } from './lib/h.js';
 import { FIXTURES } from './lib/api.js';
-import { session, liveRuns, boot, bootError, des, link, notices, dismiss, notifyOn, notifyState, toggleNotify } from './lib/store.js';
+import { session, liveRuns, hold, boot, bootError, des, link, notices, dismiss, notifyOn, notifyState, toggleNotify } from './lib/store.js';
 import { soundOn, toggleSound } from './lib/sound.js';
 import { Mark, Icon, Lamp, Fault, Loading } from './components/ui.js';
+import { HoldControl, HoldBar } from './components/hold.js';
 import { CubeView } from './views/cube.js';
 import { RunView } from './views/run.js';
 import { RoomView } from './views/room.js';
@@ -36,6 +37,7 @@ function TopBar({ tab }) {
     <nav aria-label="Main">${nav.map(([id, href, name]) => html`<a href=${href} class=${cx(tab === id && 'is-here')} aria-current=${tab === id ? 'page' : undefined}>${name}</a>`)}</nav>
     <span class="topbar-right">
       ${live.length ? html`<a class="livechip" href=${`#/run/${live[0].run_id}`}><${Lamp} state="live" pulse /><span>room ${des(live[0].task)}</span><b>${live[0].label}</b></a>` : html`<span class="livechip is-idle"><${Lamp} state="off" /><span>idle</span></span>`}
+      ${s?.signed_in && html`<${HoldControl} />`}
       ${link.value === 'lost' && html`<span class="livechip is-lost" role="status" title="The connection to the server dropped. The page keeps trying; what you see may be stale."><${Lamp} state="fail" pulse /><span>reconnecting</span></span>`}
       ${notifyState() !== 'unsupported' && html`<button type="button" class="iconbtn" aria-pressed=${String(notifyOn.value)} disabled=${notifyState() === 'denied'} aria-label=${notifyOn.value ? 'Browser notifications on' : 'Browser notifications off'} title=${notifyState() === 'denied' ? 'Notifications are blocked for this site in the browser' : notifyOn.value ? 'Notifying when a campaign ends or a report is filed' : 'Notify me when a campaign ends or a report is filed'} onClick=${toggleNotify}><${Icon} name=${notifyOn.value ? 'bell' : 'belloff'} /></button>`}
       <button type="button" class="iconbtn" aria-pressed=${String(soundOn.value)} aria-label=${soundOn.value ? 'Sound on' : 'Sound off'} title="Sound" onClick=${toggleSound}><${Icon} name=${soundOn.value ? 'sound' : 'mute'} /></button>
@@ -54,9 +56,10 @@ function App() {
   if (gate) hit = { el: () => html`<${AirlockView} />`, world: 'machine', tab: 'airlock' };
   const world = hit?.world || 'machine';
   useEffect(() => { document.documentElement.dataset.world = world; }, [world]);
-  return html`<div class=${cx('app', `world-${world}`, hit?.tab === 'airlock' && 'is-airlock')}>
+  return html`<div class=${cx('app', `world-${world}`, hit?.tab === 'airlock' && 'is-airlock', hold.value?.held && 'is-cube-held')}>
     <a class="skip" href="#main">Skip to content</a>
     ${hit?.tab !== 'airlock' && html`<${TopBar} tab=${hit?.tab} />`}
+    ${hit?.tab !== 'airlock' && s?.signed_in && html`<${HoldBar} />`}
     ${FIXTURES && html`<div class="fixture-flag" title="This page is fed by design fixtures, not a server">fixtures</div>`}
     <main id="main" class=${`view view--${world}`} key=${route.path}>
       ${bootError.value ? html`<${Fault} error=${bootError.value} retry=${() => { bootError.value = null; boot(); }} />` : !s ? html`<${Loading} what="Waking the mechanism" />` : hit ? hit.el() : html`<${Fault} error=${`There is no room at ${route.path}`} />`}

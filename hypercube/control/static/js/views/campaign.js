@@ -2,15 +2,15 @@
 // Machine world.
 import { html, cx, useEffect, useState } from '../lib/h.js';
 import { api } from '../lib/api.js';
-import { rooms, des, campaigns, liveRuns, reports, session } from '../lib/store.js';
+import { rooms, des, campaigns, liveRuns, reports, session, hold } from '../lib/store.js';
 import { Plate, Lamp, Numeral, Outcome, Btn, Icon, Async, useAsync, Tape, Stat } from '../components/ui.js';
-import { ago, clockStr, score, usd, compact, mins, FAILURE, outcome } from '../lib/fmt.js';
+import { ago, clockStr, score, usd, compact, mins, FAILURE, outcome, campWord, plural, ms } from '../lib/fmt.js';
 
 export function CampaignView({ id }) {
   const st = useAsync(async () => { const c = await api.campaign(id); const [tapes, con] = await Promise.all([api.tapes(c.runs.map((r) => r.run_id)), api.console?.(id).catch(() => null)]); return { c, tapes, con }; }, [id]);
   const [confirm, setConfirm] = useState(false), [act, setAct] = useState(null);
   // follow it: when the stream says the campaign moved (a room entered or left, a status change), fetch it again
-  const cur = campaigns.value.find((x) => x.id === id), sig = cur ? `${cur.status}/${cur.run_ids?.length}/${cur.progress?.done}/${(cur.current || []).map((x) => x.run_id + x.phase).join()}` : '';
+  const cur = campaigns.value.find((x) => x.id === id), sig = cur ? `${cur.status}/${cur.resumes || 0}/${cur.pausing ? 1 : 0}/${cur.run_ids?.length}/${cur.progress?.done}/${(cur.current || []).map((x) => x.run_id + x.phase).join()}` : '';
   useEffect(() => { if (sig && st.data) st.reload(); }, [sig]);
   const [con2, setCon2] = useState(null);
   useEffect(() => { if (cur?.status !== 'running' || !api.console) return undefined; const t = setInterval(() => api.console(id).then(setCon2).catch(() => {}), 3000); return () => clearInterval(t); }, [cur?.status]);
@@ -21,40 +21,61 @@ export function CampaignView({ id }) {
     const con = con2 || con0;
     const c = { ...c0, ...(campaigns.value.find((x) => x.id === id) || {}), runs: c0.runs };
     const cfg = c.config, list = rooms.value, ids = cfg.tasks[0] === 'all' ? list.map((r) => r.id) : cfg.tasks;
-    const plan = []; for (let k = 0; k < cfg.repeat; k++) ids.forEach((t) => plan.push({ task: t, rep: k + 1 }));
-    const used = new Set();
-    const steps = plan.map((p) => { const r = c.runs.find((x) => x.task === p.task && !used.has(x.run_id)); if (r) used.add(r.run_id); const live = r && liveRuns.value.find((x) => x.run_id === r.run_id); return { ...p, run: live ? { ...r, ...live } : r }; });
-    const running = c.status === 'running', over = ['done', 'stopped', 'failed'].includes(c.status), done = c.runs.filter((r) => !r.live);
-    const filed = c.report || rep?.state === 'done', judging = rep?.state === 'judging' && !filed, graded = done.filter((r) => !r.stopped && !r.lost).length;
+    // The order the process works in: each room's attempts one after another (cli.cmd_run). A slot holds, in this
+    // order of preference: a graded attempt, the one under way, and only once the campaign is over an attempt that
+    // was cut off. While it can still resume, a cut-off attempt is not an outcome: its slot is still to run, and
+    // carries the cut-off run as a note.
+    const h0 = hold.value, ended = ['done', 'stopped', 'failed'].includes(c.status), paused = c.status === 'paused';
+    const plan = []; ids.forEach((t) => { for (let k = 0; k < cfg.repeat; k++) plan.push({ task: t, rep: k + 1 }); });
+    const byTask = new Map(); c.runs.forEach((r) => { const live = liveRuns.value.find((x) => x.run_id === r.run_id), v = live ? { ...r, ...live } : r, b = byTask.get(r.task) || byTask.set(r.task, { graded: [], live: [], cut: [] }).get(r.task); (v.live ? b.live : v.stopped || v.lost ? b.cut : b.graded).push(v); });
+    const steps = plan.map((p) => { const b = byTask.get(p.task) || { graded: [], live: [], cut: [] }; const run = b.graded.shift() || b.live.shift() || (ended ? b.cut.shift() : undefined); return { ...p, run }; });
+    if (!ended) byTask.forEach((b, t) => { const s = steps.find((x) => x.task === t && (!x.run || x.run.live)); if (s && b.cut.length) s.cut = b.cut; });
+    const next = !ended && cfg.order !== 'shuffled' ? steps.findIndex((x) => !x.run) : -1, toGo = steps.filter((x) => !x.run || x.run.live).length;
+    const cutting = !!c.pausing && (c.pausing.now || !!h0?.now);
+    const pick = next >= 0 && !cutting ? { ...steps[next], room: list.find((x) => x.id === steps[next].task) } : null, h = h0;
+    const running = c.status === 'running', over = ended, done = c.runs.filter((r) => !r.live);
+    const filed = c.report || rep?.state === 'done', judging = rep?.state === 'judging' && !filed, graded = done.filter((r) => !r.stopped && !r.lost).length, cutOff = done.length - graded;
     const cost = done.reduce((a, r) => a + (r.cost_usd || 0), 0), time = done.reduce((a, r) => a + r.agent_s, 0);
     return html`
     <header class="page-head"><div><p class="label"><a class="link" href="#/archive">archive</a> / campaign ${c.id}</p><h1 class="stencil">${c.label}</h1>
-        <p class="page-sub"><${Lamp} state=${running ? 'live' : c.status === 'queued' ? 'off' : c.status === 'stopped' ? 'stopped' : c.status === 'failed' || c.progress.failed ? 'fail' : 'pass'} pulse=${running} /> ${c.stopping && running ? 'stopping' : c.status}${c.started ? ` · entered ${ago(c.started)}` : ` · created ${ago(c.created)}`}${cfg.notes ? html` · <em>${cfg.notes}</em>` : ''}</p></div>
+        <p class="page-sub"><${Lamp} state=${running ? 'live' : c.status === 'queued' ? 'off' : paused ? 'paused' : c.status === 'stopped' ? 'stopped' : c.status === 'failed' || c.progress.failed ? 'fail' : 'pass'} pulse=${running} /> ${cutting ? 'cutting off' : campWord(c)}${c.status === 'queued' && h?.held ? ' · waiting for the cube to be released' : ''}${c.started ? ` · entered ${ago(c.started)}` : ` · created ${ago(c.created)}`}${c.resumes ? ` · resumed ${c.resumes === 1 ? 'once' : `${c.resumes} times`}${c.resumed ? `, last ${ago(c.resumed)}` : ''}` : ''}${cfg.notes ? html` · <em>${cfg.notes}</em>` : ''}</p></div>
       <div class="page-actions">
         ${filed ? html`<${Btn} href=${`#/report/${c.id}`} kind="lamp" icon="arrow">Read the report<//>`
           : judging ? html`<${Btn} href=${`#/report/${c.id}`} icon="arrow"><${Lamp} state="live" pulse /> The Warden is at work<//>`
           : over && graded ? html`<span class="quiet">No report yet.</span><${Btn} onClick=${() => write(false)} disabled=${act === 'writing'} title="Free: the harness writes the numbers, no model is asked">Write it, numbers only<//>${session.value?.claude?.ready ? html`<${Btn} onClick=${() => write(true)} disabled=${act === 'writing'} title="The Warden reads every tape and writes the story. This uses Claude and costs money.">Ask the Warden<//>` : ''}`
           : !over && cfg.warden?.enabled ? html`<span class="quiet">The Warden reports when the path ends.</span>` : over && !graded ? html`<span class="quiet">Nothing was graded, so there is nothing to report.</span>` : ''}
-        ${(running || c.status === 'queued') && (c.stopping || act === 'stopping' ? html`<span class="quiet" role="status">Stopping: the sandbox is being torn down.</span>` : confirm ? html`<span class="confirm">Stop it? The current sandbox is torn down. <${Btn} kind="danger" onClick=${stop}>Stop<//> <${Btn} onClick=${() => setConfirm(false)}>Keep going<//></span>` : html`<${Btn} icon="stop" onClick=${() => setConfirm(true)}>${running ? 'Stop the campaign' : 'Drop from the queue'}<//>`)}
+        ${(running || c.status === 'queued' || paused) && (c.stopping || act === 'stopping' ? html`<span class="quiet" role="status">Stopping: the sandbox is being torn down.</span>` : confirm ? html`<span class="confirm">${paused ? `Abandon it? The ${plural(toGo, 'attempt')} still to go ${toGo === 1 ? 'is' : 'are'} never run; it cannot be resumed after this.` : 'Stop it? The current sandbox is torn down.'} <${Btn} kind="danger" onClick=${stop}>${paused ? 'Abandon' : 'Stop'}<//> <${Btn} onClick=${() => setConfirm(false)}>${paused ? 'Keep it paused' : 'Keep going'}<//></span>` : html`<${Btn} icon="stop" onClick=${() => setConfirm(true)}>${running ? 'Stop the campaign' : paused ? 'Abandon the campaign' : 'Drop from the queue'}<//>`)}
       </div></header>
     ${act && act !== 'writing' && act !== 'stopping' && html`<p class="field-problem" role="alert"><${Icon} name="warn" size=${12} /> ${act}</p>`}
     ${rep?.state === 'failed' && html`<p class="field-problem" role="alert"><${Icon} name="warn" size=${12} /> The report could not be written. ${rep.note || ''}</p>`}
     ${c.error && html`<p class="field-problem" role="alert"><${Icon} name="warn" size=${12} /> ${c.error}</p>`}
+    ${(paused || c.pausing) && html`<section class=${cx('holdnote', paused ? (c.paused.reason === 'interrupted' ? 'is-cut' : 'is-paused') : 'is-holding')} role="status">
+      <span class="holdnote-word">${paused ? html`<${Lamp} state="paused" size="lg" /> ${c.paused.reason === 'interrupted' ? 'Interrupted' : 'Paused'}` : html`<${Lamp} state="live" pulse size="lg" /> ${cutting ? 'Cutting off' : 'Holding'}`}</span>
+      <div class="holdnote-text">
+        ${paused ? html`
+          <p>${c.paused.reason === 'interrupted' ? html`<b>Nobody asked for this:</b> ${c.paused.note || 'its process ended with attempts left'}, ${ago(c.paused.at)}. The machine went down or the process was killed.` : html`<b>Paused ${ago(c.paused.at)}</b> when the cube was held.`} The campaign is not over.</p>
+          <p><b>${graded} of ${c.progress.total}</b> attempts are graded and kept; they are not run again. <b>${toGo}</b> to go.${cutOff ? ` ${cutOff === 1 ? 'One try was' : `${cutOff} tries were`} cut off part-way: not graded, not a failure. ${cutOff === 1 ? 'That attempt runs' : 'Those attempts run'} again from the start.` : ''}</p>
+          <p>${pick ? html`It picks up at <b>room ${pick.room?.designation}, attempt ${pick.rep} of ${cfg.repeat}</b>` : 'It picks up with the attempts that have no verdict yet'}${h?.held ? ' when the cube is released, ahead of anything queued.' : c.paused.reason === 'interrupted' ? ' by itself, as soon as Docker answers.' : ' as soon as nothing else is running, ahead of anything queued.'}</p>`
+        : cutting ? html`<p>The cube was held <b>now</b>: the attempt under way is being cut off. It is not graded and runs again from the start after release. Attempts already graded are kept.</p>`
+        : html`<p>The cube was held ${ago(c.pausing.asked)}. The attempt under way <b>finishes and is graded as usual</b>; no new one starts after it${pick ? html`, so the campaign will pause before <b>room ${pick.room?.designation}, attempt ${pick.rep} of ${cfg.repeat}</b>` : ''}.</p>`}
+      </div>
+    </section>`}
     <div class="statrow">
-      <${Stat} label="Rooms" value=${graded} unit=${`/ ${c.progress.total}`} sub=${running ? `${(c.current || []).length || 1} occupied now` : c.status} />
-      <${Stat} label="Cleared" value=${c.progress.passed} tone="pass" sub=${`${Math.max(0, graded - c.progress.passed)} sealed${done.length > graded ? ` · ${done.length - graded} not graded` : ''}`} />
+      <${Stat} label="Rooms" value=${graded} unit=${`/ ${c.progress.total}`} sub=${c.pausing ? (cutting ? 'cutting off' : 'finishing, then pauses') : running ? `${(c.current || []).length || 1} occupied now` : paused ? `paused · ${toGo} to go` : c.status} />
+      <${Stat} label="Cleared" value=${c.progress.passed} tone="pass" sub=${`${Math.max(0, graded - c.progress.passed)} sealed${cutOff ? (c.status === 'done' ? ` · ${cutOff} cut off and run again` : ended ? ` · ${cutOff} not graded` : ` · ${cutOff} cut off, ${cutOff === 1 ? 'runs' : 'run'} again`) : ''}`} />
       <${Stat} label="Time inside" value=${mins(time)} sub="agent time, rooms finished" />
       <${Stat} label="Cost" value=${usd(cost)} sub=${`${compact(done.reduce((a, r) => a + r.tokens, 0))} tokens`} />
     </div>
-    <${Plate} title="The path" meta=${`${plan.length} room${plan.length === 1 ? '' : 's'}${cfg.repeat > 1 ? `, ${cfg.repeat} attempts each` : ''}, ${cfg.order}${cfg.parallel > 1 ? `, ${cfg.parallel} at once` : ''}`} class="path-plate">
-      <ol class="path">${steps.map((s, i) => { const r = s.run, room = list.find((x) => x.id === s.task), o = r && outcome(r), state = !r ? (over ? 'never' : 'ahead') : o === 'live' ? 'now' : o === 'none' ? 'fail' : o;
+    <${Plate} title="The path" meta=${`${ids.length} room${ids.length === 1 ? '' : 's'}${cfg.repeat > 1 ? `, ${cfg.repeat} attempts each, a room at a time` : ''}, ${cfg.order}${cfg.parallel > 1 ? `, ${cfg.parallel} at once` : ''}`} class="path-plate">
+      <ol class="path">${steps.map((s, i) => { const r = s.run, room = list.find((x) => x.id === s.task), o = r && outcome(r), held = !r && !over && (paused || c.pausing), at = i === next && held && !cutting, state = !r ? (over ? 'never' : at ? 'pickup' : held ? 'held' : 'ahead') : o === 'live' ? 'now' : o === 'none' ? 'fail' : o;
         return html`<li key=${i} class=${cx('pathroom', `is-${state}`)}>
-          <a class="pathroom-tile" href=${r ? `#/run/${r.run_id}` : `#/room/${s.task}`} aria-current=${state === 'now' ? 'step' : undefined}>
-            <span class="pathroom-top"><${Numeral} n=${room?.designation} />${state === 'now' ? html`<${Lamp} state="live" pulse />` : state !== 'ahead' && state !== 'never' ? html`<${Lamp} state=${state} />` : html`<span class="pathroom-n">${i + 1}</span>`}</span>
-            <span class="pathroom-title">${room?.title}</span>
+          <a class="pathroom-tile" href=${r ? `#/run/${r.run_id}` : s.cut ? `#/run/${s.cut[s.cut.length - 1].run_id}` : `#/room/${s.task}`} aria-current=${state === 'now' ? 'step' : undefined}>
+            <span class="pathroom-top"><${Numeral} n=${room?.designation} />${state === 'now' ? html`<${Lamp} state="live" pulse />` : state === 'pickup' ? html`<${Icon} name="lock" size=${14} />` : state !== 'ahead' && state !== 'never' && state !== 'held' ? html`<${Lamp} state=${state} />` : html`<span class="pathroom-n">${i + 1}</span>`}</span>
+            <span class="pathroom-title">${cfg.repeat > 1 ? html`<i class="pathroom-rep">${s.rep}/${cfg.repeat}</i> ` : ''}${room?.title}</span>
             ${r ? html`<span class="pathroom-tape"><${Tape} tape=${tapes[r.run_id]} lanes=${2} span=${r.live ? r.budget_s * 0.5 : undefined} /></span>
               <span class="pathroom-out">${r.live ? html`<b>${r.phase === 'agent' ? 'subject inside' : r.phase}</b><span>${r.deadline ? `${clockStr(Math.max(0, r.deadline - Date.now() / 1000))} left` : clockStr(r.agent_s)} · ${r.commands} cmds</span>` : state === 'stopped' || state === 'lost' ? html`<b>${state}</b><span>${r.agent_s ? `${clockStr(r.agent_s)} · ` : ''}${r.commands != null ? `${r.commands} cmds · ` : ''}not graded</span>` : html`<b>${r.passed ? 'cleared' : 'sealed'} ${score(r.score)}</b><span>${clockStr(r.agent_s)} · ${r.commands} cmds${r.passed ? '' : ` · ${FAILURE[r.failure_class] || ''}`}</span>`}</span>`
-              : html`<span class="pathroom-out"><b>${state === 'never' ? 'never entered' : 'ahead'}</b><span>${state === 'never' ? `the campaign ${c.status === 'done' ? 'ended' : c.status} first` : `${room?.limits.timeout_minutes} min on the clock`}</span></span>`}
+              : html`<span class="pathroom-out"><b>${state === 'never' ? 'never entered' : state === 'pickup' ? (paused ? 'picks up here' : 'pauses here') : state === 'held' ? 'waiting' : 'ahead'}</b><span>${state === 'never' ? `the campaign ${c.status === 'done' ? 'ended' : c.status} first` : s.cut ? `cut off${s.cut.length > 1 ? ` ${s.cut.length} times` : s.cut[0].agent_s ? ` at ${clockStr(s.cut[0].agent_s)}` : ''} · runs again from the start` : `${room?.limits.timeout_minutes} min on the clock`}</span></span>`}
+            ${r?.live && c.pausing && html`<span class="pathroom-last">${cutting ? 'being cut off: runs again' : 'last attempt before the hold'}</span>`}
             ${state === 'now' && html`<span class="pathroom-enter">Enter the room <${Icon} name="arrow" /></span>`}
           </a></li>`; })}</ol>
     <//>

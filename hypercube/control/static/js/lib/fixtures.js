@@ -4,6 +4,8 @@
 // &at=120 (seconds of extra live time already elapsed)  &state=signed-out|no-claude|empty|error
 import { setClock } from './fmt.js';
 
+let HOLD = { held: false, since: null, now: false, running: [], paused: [], queued: 0, quiet: true };
+
 export function fixtureApi(framePump, params) {
   // where the fixtures live: ?fixtures=<url>, or docs/design/board/fixtures when served from the repo root
   const BASE = new URL(params.get('fixtures') || '../../../docs/design/board/fixtures/', new URL('.', location.href)).href.replace(/\/?$/, '/');
@@ -105,6 +107,10 @@ export function fixtureApi(framePump, params) {
     reportUrl: (key) => `report/index.html?src=${encodeURIComponent(`${BASE}reports/${key}.json`)}`,
     resolve: (url) => (/^(https?:|data:|\/)/.test(url) ? url : BASE + url),
     login: async () => ({ ok: true }),
+    // the hold lives only in this page: the board has no server to keep it
+    hold: async () => HOLD,
+    pause: async (now) => (HOLD = { ...HOLD, held: true, since: HOLD.since || Date.now() / 1000, now: !!now }),
+    resume: async () => (HOLD = { ...HOLD, held: false, since: null, now: false }),
 
     // the whole cube: hello, then a pulse for each action the live run finishes
     stream(onBatch) {

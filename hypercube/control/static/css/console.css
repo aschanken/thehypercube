@@ -27,7 +27,7 @@
 .scope-row > .panel--tape { display: grid; }
 .scope-row .livetape { grid-template-rows: minmax(0, 1fr) auto; } .scope-row .livetape-strip { min-height: 148px; } .scope-row .livetape-strip canvas { position: absolute; inset: 0; height: 100%; }
 .scope-row .livetape-lanes { grid-template-rows: 14px repeat(6, var(--lane, 12px)) 12px 1fr; }
-.scope { background: var(--bg); border: 1px solid #14181a; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; position: relative; box-shadow: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 10px 24px -18px rgba(8, 10, 12, .9); }
+.scope { background: var(--bg); border: 1px solid #14181a; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; position: relative; box-shadow: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 10px 24px -18px rgba(8, 10, 12, .9); }
 .scope-rail { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--seam); }
 .scope-title { font: 800 15px/1 var(--f-stencil); letter-spacing: .14em; text-transform: uppercase; color: var(--ink); }
 .scope-mode { display: inline-flex; align-items: center; gap: 6px; height: 18px; padding: 0 7px; font: 700 10px/1 var(--f-ui); letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; cursor: help; }
@@ -117,6 +117,7 @@ html.has-viewport { overflow: hidden; }
   .viewport-keys { display: none; }
 }
 @media (max-width: 720px) {
+  .scope-rail { flex-wrap: wrap; row-gap: 4px; }
   .viewport { padding: 0; } .viewport-frame { height: 100%; border: 0; } .viewport-what span { display: none; } .viewport-glass { padding: 6px; }
   .viewport-deck { flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; } .viewport-deck .track { order: 5; flex-basis: 100%; } .viewport-deck .seg { margin-left: auto; }
   .viewport-deck .scope-time b { font-size: 24px; }

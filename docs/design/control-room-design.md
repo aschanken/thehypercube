@@ -167,6 +167,7 @@ Source of truth: `static/js/components/`. All are plain Preact function componen
 | TrapDevice, TrapWall | `traps.js` | one trap; the wall that fires at grading with the score bar |
 | Structure | `structure.js` | the lattice in CSS 3D; the solver is `lib/lattice.js` |
 | Field (latch), Seal, Intercom | `views/launch.js` | launch bay parts |
+| HoldControl, HoldBar | `hold.js` | the top bar's Hold button and its two choices; the lock bar every page wears while the cube is held |
 | Loading, Empty, Fault | `ui.js` | the three non-data states |
 
 ## 9. Screens
@@ -219,6 +220,8 @@ alone and the layout does not look broken. While the Warden works the page shows
 | signed out | everything routes to the airlock |
 | stream lost | the run view shows a pale amber banner ("Stream lost. Reconnecting (try N)"), the live tag turns hollow and reads "reconnecting", the clock and gauges hold their last values and dim; the top bar shows a "reconnecting" chip when the global stream drops. The stream reopens by itself with a growing delay (0.8 s to 8 s); on return the history is refilled as backlog (no animation, no sound, no duplicates) and the clock re-anchors to the server's time. A replay resumes from where it had got to |
 | stopped | not a verdict: a hatched grey banner "Stopped", the time it was stopped at, "not graded"; the traps stay armed under "never fired". Left out of records, bests and reports. In lists and on the campaign path it is a hatched tile, never red |
+| held | the mechanism is locked. A lock bar is driven across under the top bar on every page and stays until release. Steel (ink) with hatching and the stencil "Cube held" when nothing is under way: that is the state in which it is safe to shut down, and the bar says so with the command. Amber, "Holding" or "Cutting off", while an attempt is still finishing or being torn down. The mark stops sliding and the structure stops swaying. The top bar's Hold button becomes a "held" chip |
+| paused | not an ending and not an outcome: a lamp of two bars, never green or red. The campaign page carries a hatched note (graded and kept, to go, where it picks up) and the path marks one tile "picks up here" with a lock; the tiles after it are "waiting". An attempt cut off by a hold is "Paused: runs again", hatched like stopped but worded as nobody's doing. `interrupted` (the machine went down) is the same note with a red edge and "nobody asked for this" |
 | lost | the same treatment as stopped, with "Lost: the process running this attempt died" |
 | Claude unknown | neutral, never an error: the Operator panel reads "will try" and shows the server's sentence; the input is enabled. Only `ready: false` turns the panel off, with the reason and "the form works by hand" |
 | private room | in the room and on its runs a labelled note says that this machine shows commands and output while reports, exports and the Warden get kinds, timing and exit codes only |

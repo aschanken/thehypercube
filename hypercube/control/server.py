@@ -379,6 +379,20 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     async def campaign_stop(cid: str):
         return await bg(campaigns.stop, cid)
 
+    # ---------------- holding the cube ----------------
+    @app.get("/api/hold")
+    async def hold_get():
+        return await bg(campaigns.hold)
+
+    @app.post("/api/pause")
+    async def hold_pause(request: Request):
+        body = await request.json() if (await request.body()) else {}
+        return await bg(campaigns.pause, bool((body or {}).get("now")))
+
+    @app.post("/api/resume")
+    async def hold_resume():
+        return await bg(campaigns.resume)
+
     # ---------------- presets ----------------
     @app.get("/api/presets")
     async def preset_list():
@@ -467,7 +481,9 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
                 return campaigns.list(), store.runs(live=True)
 
             cs, live = await bg(snapshot)
-            yield sse({"type": "hello", "campaigns": cs, "live": live, "now": time.time()})
+            hold = await bg(campaigns.hold)
+            yield sse({"type": "hello", "campaigns": cs, "live": live, "hold": hold, "now": time.time()})
+            sent_h = json.dumps(hold, sort_keys=True)
             sent_c = {c["id"]: json.dumps(c, sort_keys=True, default=str) for c in cs}
             sent_r = {r["run_id"]: json.dumps(r, sort_keys=True, default=str) for r in live}
             tails: dict[str, Tail] = {}
@@ -482,6 +498,10 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
                 await asyncio.sleep(1.0)
                 cs, live = await bg(snapshot)
                 out = []
+                hold = await bg(campaigns.hold)
+                if json.dumps(hold, sort_keys=True) != sent_h:
+                    sent_h = json.dumps(hold, sort_keys=True)
+                    out.append({"type": "hold", **hold})
                 for c in cs:
                     j = json.dumps(c, sort_keys=True, default=str)
                     if sent_c.get(c["id"]) != j:
