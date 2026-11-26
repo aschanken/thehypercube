@@ -5,7 +5,8 @@ import { api } from '../lib/api.js';
 import { rooms, campaigns, liveRuns, onPulse, des, hold } from '../lib/store.js';
 import { Structure } from '../components/structure.js';
 import { Plate, Lamp, Numeral, Outcome, Btn, Icon, Empty, Fault, Loading, useAsync, Vernier } from '../components/ui.js';
-import { ago, clockStr, mins, pct, score, lane, usd, isBase, voided, outcome, plural, campWord } from '../lib/fmt.js';
+import { ago, clockStr, mins, pct, score, lane, usd, isBase, voided, outcome, plural, campWord, lostModel } from '../lib/fmt.js';
+import { modelLine, bare } from '../components/modelwatch.js';
 
 const CATS = ['build', 'ops', 'debug', 'data', 'forensics', 'algorithm'];
 const rate = (r) => (r.record.attempts ? r.record.passes / r.record.attempts : -1);
@@ -60,6 +61,7 @@ export function CubeView() {
   const focus = list.find((r) => r.id === hot) || list.find((r) => r.id === occupied[0]) || list[0];
   const subjects = (labels.data || []).filter((l) => !isBase(l));
   const held = !!hold.value?.held, parked = camps.filter((c) => c.status === 'paused').reverse();      // paused campaigns go first when the cube is released
+  const calm = parked.filter((c) => !lostModel(c)), waitingModel = parked.find(lostModel);
   const queue = camps.filter((c) => c.status === 'queued').reverse(), recent = camps.filter((c) => c.status !== 'queued' && c.status !== 'paused').slice(0, 6);
   const stageRef = useRef();
   if (!list.length) return html`<${Loading} what="Reading the structure" />`;
@@ -95,11 +97,11 @@ export function CubeView() {
 
     <aside class="cube-rail">
       <${Plate} title="Occupied now" meta=${live.length ? `${live.length} live` : null} class=${cx('plate--live', live.length && 'has-live')}>
-        ${live.length ? live.map((r) => html`<${Occupied} key=${r.run_id} run=${r} />`) : held ? html`<${Empty} title="The cube is held">No room is occupied and none will be until the cube is released.<//>` : html`<${Empty} title="Every room is empty">Nothing is running. Send a subject in from the launch bay.<//>`}
+        ${live.length ? live.map((r) => html`<${Occupied} key=${r.run_id} run=${r} />`) : held ? html`<${Empty} title="The cube is held">No room is occupied and none will be until the cube is released.<//>` : waitingModel ? html`<${Empty} title="Waiting for a model">No room is occupied: <a class="link" href=${`#/campaign/${waitingModel.id}`}>${waitingModel.label}</a> lost its model server and picks up when it answers.<//>` : html`<${Empty} title="Every room is empty">Nothing is running. Send a subject in from the launch bay.<//>`}
       <//>
       <${Plate} title="Queue" meta=${parked.length + queue.length ? `${parked.length ? `${parked.length} paused${queue.length ? ', ' : ''}` : ''}${queue.length ? `${queue.length} waiting` : ''}${held ? ' · held' : ''}` : held ? 'empty · held' : 'empty'} class=${cx(held && 'plate--held')}>
-        ${parked.map((c) => html`<${CampaignRow} key=${c.id} c=${c} />`)}
-        ${parked.length > 0 && html`<p class="queue-note">${held ? 'Picks up first when the cube is released.' : parked[0].paused?.reason === 'interrupted' ? 'Picks up by itself as soon as Docker answers.' : 'Picks up next, ahead of the queue.'}</p>`}
+        ${parked.map((c) => html`<${CampaignRow} key=${c.id} c=${c} />${lostModel(c) && html`<p class="queue-note queue-note--model">Its model server at <code>${bare(c.paused.model?.url)}</code> stopped answering ${ago(c.paused.at)}. ${modelLine(c.paused.model)} ${held ? 'It picks up once the server answers and the cube is released.' : 'It picks up by itself when the server answers. Campaigns that do not need that server go ahead.'}</p>`}`)}
+        ${calm.length > 0 && html`<p class="queue-note">${held ? 'Picks up first when the cube is released.' : calm[0].paused?.reason === 'interrupted' ? 'Picks up by itself as soon as Docker answers.' : 'Picks up next, ahead of the queue.'}</p>`}
         ${queue.length ? queue.map((c) => html`<${CampaignRow} key=${c.id} c=${c} />`) : parked.length ? '' : html`<p class="quiet">${live.length ? 'Nothing is waiting behind the current campaign.' : 'Nothing is waiting.'}</p>`}
         <${Btn} href="#/launch" kind="lamp" icon="plus">New campaign<//>
       <//>

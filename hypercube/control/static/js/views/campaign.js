@@ -4,7 +4,8 @@ import { html, cx, useEffect, useState } from '../lib/h.js';
 import { api } from '../lib/api.js';
 import { rooms, des, campaigns, liveRuns, reports, session, hold } from '../lib/store.js';
 import { Plate, Lamp, Numeral, Outcome, Btn, Icon, Async, useAsync, Tape, Stat } from '../components/ui.js';
-import { ago, clockStr, score, usd, compact, mins, FAILURE, outcome, campWord, plural, ms } from '../lib/fmt.js';
+import { ago, clockStr, score, usd, compact, mins, FAILURE, outcome, campWord, plural, ms, lostModel } from '../lib/fmt.js';
+import { ModelNote, bare } from '../components/modelwatch.js';
 
 export function CampaignView({ id }) {
   const st = useAsync(async () => { const c = await api.campaign(id); const [tapes, con] = await Promise.all([api.tapes(c.runs.map((r) => r.run_id)), api.console?.(id).catch(() => null)]); return { c, tapes, con }; }, [id]);
@@ -49,7 +50,8 @@ export function CampaignView({ id }) {
     ${act && act !== 'writing' && act !== 'stopping' && html`<p class="field-problem" role="alert"><${Icon} name="warn" size=${12} /> ${act}</p>`}
     ${rep?.state === 'failed' && html`<p class="field-problem" role="alert"><${Icon} name="warn" size=${12} /> The report could not be written. ${rep.note || ''}</p>`}
     ${c.error && html`<p class="field-problem" role="alert"><${Icon} name="warn" size=${12} /> ${c.error}</p>`}
-    ${(paused || c.pausing) && html`<section class=${cx('holdnote', paused ? (c.paused.reason === 'interrupted' ? 'is-cut' : 'is-paused') : 'is-holding')} role="status">
+    ${lostModel(c) ? html`<${ModelNote} c=${c} graded=${graded} toGo=${toGo} cutOff=${cutOff} pick=${pick} repeat=${cfg.repeat} held=${!!h?.held} />`
+    : (paused || c.pausing) && html`<section class=${cx('holdnote', paused ? (c.paused.reason === 'interrupted' ? 'is-cut' : 'is-paused') : 'is-holding')} role="status">
       <span class="holdnote-word">${paused ? html`<${Lamp} state="paused" size="lg" /> ${c.paused.reason === 'interrupted' ? 'Interrupted' : 'Paused'}` : html`<${Lamp} state="live" pulse size="lg" /> ${cutting ? 'Cutting off' : 'Holding'}`}</span>
       <div class="holdnote-text">
         ${paused ? html`
@@ -74,7 +76,7 @@ export function CampaignView({ id }) {
             <span class="pathroom-title">${cfg.repeat > 1 ? html`<i class="pathroom-rep">${s.rep}/${cfg.repeat}</i> ` : ''}${room?.title}</span>
             ${r ? html`<span class="pathroom-tape"><${Tape} tape=${tapes[r.run_id]} lanes=${2} span=${r.live ? r.budget_s * 0.5 : undefined} /></span>
               <span class="pathroom-out">${r.live ? html`<b>${r.phase === 'agent' ? 'subject inside' : r.phase}</b><span>${r.deadline ? `${clockStr(Math.max(0, r.deadline - Date.now() / 1000))} left` : clockStr(r.agent_s)} · ${r.commands} cmds</span>` : state === 'stopped' || state === 'lost' ? html`<b>${state}</b><span>${r.agent_s ? `${clockStr(r.agent_s)} · ` : ''}${r.commands != null ? `${r.commands} cmds · ` : ''}not graded</span>` : html`<b>${r.passed ? 'cleared' : 'sealed'} ${score(r.score)}</b><span>${clockStr(r.agent_s)} · ${r.commands} cmds${r.passed ? '' : ` · ${FAILURE[r.failure_class] || ''}`}</span>`}</span>`
-              : html`<span class="pathroom-out"><b>${state === 'never' ? 'never entered' : state === 'pickup' ? (paused ? 'picks up here' : 'pauses here') : state === 'held' ? 'waiting' : 'ahead'}</b><span>${state === 'never' ? `the campaign ${c.status === 'done' ? 'ended' : c.status} first` : s.cut ? `cut off${s.cut.length > 1 ? ` ${s.cut.length} times` : s.cut[0].agent_s ? ` at ${clockStr(s.cut[0].agent_s)}` : ''} · runs again from the start` : `${room?.limits.timeout_minutes} min on the clock`}</span></span>`}
+              : html`<span class="pathroom-out"><b>${state === 'never' ? 'never entered' : state === 'pickup' ? (paused ? 'picks up here' : 'pauses here') : state === 'held' ? 'waiting' : 'ahead'}</b><span>${state === 'never' ? `the campaign ${c.status === 'done' ? 'ended' : c.status} first` : s.cut ? `${s.cut.some((x) => x.inference_lost) ? 'lost its model' : 'cut off'}${s.cut.length > 1 ? ` ${s.cut.length} times` : s.cut[0].agent_s ? ` at ${clockStr(s.cut[0].agent_s)}` : ''} · runs again from the start` : `${room?.limits.timeout_minutes} min on the clock`}</span></span>`}
             ${r?.live && c.pausing && html`<span class="pathroom-last">${cutting ? 'being cut off: runs again' : 'last attempt before the hold'}</span>`}
             ${state === 'now' && html`<span class="pathroom-enter">Enter the room <${Icon} name="arrow" /></span>`}
           </a></li>`; })}</ol>
@@ -83,7 +85,9 @@ export function CampaignView({ id }) {
       <${Plate} title="Terms"><dl class="terms">
         <div><dt>Adapter</dt><dd>${cfg.agent.adapter}</dd></div><div class="terms-wide"><dt>Command</dt><dd><code>${cfg.agent.command || cfg.agent.model || '–'}</code></dd></div>
         <div><dt>Clock</dt><dd>${cfg.limits.timeout_minutes ? `${cfg.limits.timeout_minutes} min` : "each room's own"}</dd></div><div><dt>Commands</dt><dd>${cfg.limits.max_commands || "each room's own"}</dd></div>
-        <div><dt>Sandbox</dt><dd>${cfg.resources.cpus || cfg.resources.memory ? `${cfg.resources.cpus || '–'} cpu · ${cfg.resources.memory || '–'}` : "each room's own"}</dd></div><div><dt>Warden</dt><dd>${cfg.warden?.enabled ? 'will judge and report' : 'off'}</dd></div></dl><//>
+        <div><dt>Sandbox</dt><dd>${cfg.resources.cpus || cfg.resources.memory ? `${cfg.resources.cpus || '–'} cpu · ${cfg.resources.memory || '–'}` : "each room's own"}</dd></div><div><dt>Warden</dt><dd>${cfg.warden?.enabled ? 'will judge and report' : 'off'}</dd></div>
+        ${c.model_server && html`<div class="terms-wide"><dt>Model server</dt><dd><code>${bare(c.model_server)}</code> <span class="terms-note">${over ? 'was watched while a subject worked' : 'watched while a subject works: an attempt that loses it is not scored and runs again'}</span></dd></div>`}
+        ${cfg.model_restart && html`<div class="terms-wide"><dt>Restart command</dt><dd><code>${cfg.model_restart}</code> <span class="terms-note">run twice at most if the server stays silent</span></dd></div>`}</dl><//>
       <${Plate} title="Console" meta="the campaign process's own output"><pre class="console">${con?.text || 'No output yet.'}</pre><//>
     </div>`; }}<//></div>`;
 }

@@ -8,7 +8,9 @@ The cube can be held (paused): the running campaign finishes the attempt under w
 off and re-run later), nothing new starts, and the hold outlives the control room and the machine. Released, the
 paused campaign carries on from its first attempt without a verdict, ahead of anything queued. A campaign whose
 process dies without being asked (the machine went down) is paused the same way and resumes by itself once
-Docker answers again. See hypercube/pausing.py.
+Docker answers again. A campaign whose model server stopped answering (hypercube/inference.py) is paused the same
+way, its cut-off attempts are not verdicts, and it resumes by itself once that server answers again. See
+hypercube/pausing.py.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .. import pausing
+from .. import inference, pausing
 from ..config import REPO_ROOT
 from . import subjects as subjectsmod
 from .store import Store, pid_alive
@@ -40,6 +42,10 @@ ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
 MEMORY = re.compile(r"^\d+(\.\d+)?[kmgKMG]?[bB]?$")
 STOP_GRACE = 45  # seconds a stopped campaign gets to tear its sandboxes down before it is killed
 STRIKES = 3      # a campaign whose process keeps ending with nothing new graded is given up on after this many
+MODEL_RECHECK = 15  # seconds between asking a paused campaign's model server whether it answers again
+RESTARTS = 2        # times a campaign's model restart command is run, at most; after that it waits for a person
+RESTART_AFTER = 20  # seconds a model server may stay silent before its restart command is run
+RESTART_GAP = 300   # seconds a restarted server gets to load its model before the command is run again
 
 
 def docker_ready() -> bool:
@@ -201,6 +207,14 @@ def validate(raw: dict, task_ids: list[str]) -> dict:
     if upstream and not re.match(r"^https?://", upstream):
         err["diagnostics.model_log"] = "the model server's http(s) address, such as http://127.0.0.1:8091"
     out["diagnostics"]["model_log"] = upstream or None
+    ms = str(raw.get("model_server") or "").strip()
+    if ms and ms.lower() not in inference.OFF and not re.match(r"^https?://[^\s]+$", ms):
+        err["model_server"] = "the model server's http(s) address, such as http://127.0.0.1:8091, or off"
+    out["model_server"] = ms or None
+    mr = str(raw.get("model_restart") or "").strip()
+    if len(mr) > 1000:
+        err["model_restart"] = "up to 1000 characters"
+    out["model_restart"] = mr or None
     out["keep"] = bool(raw.get("keep"))
     w = raw.get("warden") if isinstance(raw.get("warden"), dict) else {}
     out["warden"] = {"enabled": bool(w.get("enabled", True))}
@@ -228,6 +242,7 @@ def argv(config: dict, campaign_id: str, python: str = sys.executable) -> list[s
     dg = config.get("diagnostics") or {}          # a campaign saved before diagnostics has none
     cmd += [f for f, k in (("--checkpoints", "checkpoints"), ("--phases", "phases"), ("--grader-detail", "grader_detail")) if dg.get(k)]
     cmd += ["--model-log", dg["model_log"]] if dg.get("model_log") else []
+    cmd += ["--model-server", config["model_server"]] if config.get("model_server") else []
     if config["order"] == "shuffled":
         cmd.append("--shuffle")
     if config["keep"]:
@@ -240,6 +255,13 @@ def argv(config: dict, campaign_id: str, python: str = sys.executable) -> list[s
     return cmd
 
 
+def model_server(config: dict) -> str | None:
+    """The model server a campaign's runs watch, exactly as `hypercube run` will choose it."""
+    a = config.get("agent") or {}
+    return inference.server_for(explicit=config.get("model_server"), model_log=(config.get("diagnostics") or {}).get("model_log"),
+                                endpoint=a.get("endpoint"), command=a.get("command"), relays=a.get("relay"))
+
+
 class Campaigns:
     def __init__(self, store: Store, python: str = sys.executable, cwd: Path = REPO_ROOT):
         self.store, self.python, self.cwd = store, python, Path(cwd)
@@ -248,6 +270,9 @@ class Campaigns:
         self._lock = threading.RLock()
         self.ready = docker_ready   # tests replace it
         self._ready_seen = (0.0, False)
+        self.model_probe = lambda url: inference.probe(url, timeout=3)   # tests replace it
+        self._model_seen: dict[str, tuple[float, bool, str]] = {}
+        self._restarters: dict[str, subprocess.Popen] = {}
 
     # ---------------- storage ----------------
     def _path(self, cid: str) -> Path:
@@ -290,13 +315,71 @@ class Campaigns:
                    stopping=bool(c.get("stop_requested")) and c["status"] == "running",
                    pausing=({"now": bool(c.get("pause_now")), "asked": c["pause_requested"]}
                             if c.get("pause_requested") and c["status"] == "running" and not c.get("stop_requested") else None),
-                   paused=({"at": c.get("paused_at"), "reason": c.get("pause_reason") or "paused", "note": c.get("pause_note")}
+                   paused=({"at": c.get("paused_at"), "reason": c.get("pause_reason") or "paused", "note": c.get("pause_note"),
+                            **({"model": self._model_view(c)} if c.get("pause_reason") == "inference" else {})}
                            if c["status"] == "paused" else None),
+                   model_server=model_server(c["config"]),
                    requeued=sum(1 for r in runs if r.get("paused") or (r["lost"] and c["status"] in ("paused", "running"))),
                    report=(self.store.runs_dir / "_reports" / c["id"] / "report.json").exists())
         if with_runs:
             out["runs"] = list(reversed(runs))
         return out
+
+    def _model_view(self, c: dict) -> dict:
+        url = model_server(c["config"]) or (c.get("inference") or {}).get("url")
+        seen = self._model_seen.get(url or "")
+        rs = c.get("model_restarts") or []
+        return {"url": url, "lost_at": (c.get("inference") or {}).get("at"), "detail": (c.get("inference") or {}).get("detail"),
+                "cut": (c.get("inference") or {}).get("cut"), "answers": seen[1] if seen else None,
+                "checked": seen[0] if seen else None, "seen": seen[2] if seen else None,
+                "restart": ({"command": c["config"]["model_restart"], "used": len(rs), "max": RESTARTS,
+                             "last": rs[-1]["at"] if rs else None, "code": rs[-1].get("code") if rs else None}
+                            if c["config"].get("model_restart") else None)}
+
+    def _restart_model(self, c: dict) -> bool:
+        """Run a paused campaign's model restart command (once the server has been silent RESTART_AFTER seconds,
+        at most RESTARTS times, RESTART_GAP apart). Its output goes to model-restart.log beside the campaign."""
+        cmd = c["config"].get("model_restart")
+        rs = c.setdefault("model_restarts", [])
+        if rs and rs[-1].get("code") is None:      # the last one: still running?
+            proc = self._restarters.get(c["id"])
+            code = proc.poll() if proc else -1
+            if code is None:
+                return False
+            rs[-1]["code"] = code
+            self._restarters.pop(c["id"], None)
+            self._save(c)
+        now = time.time()
+        if (not cmd or len(rs) >= RESTARTS or now - (c.get("paused_at") or now) < RESTART_AFTER
+                or (rs and now - rs[-1]["at"] < RESTART_GAP)):
+            return False
+        d = self._path(c["id"]).parent
+        try:
+            with open(d / "model-restart.log", "ab") as log:
+                log.write(f"\n--- {datetime.now(timezone.utc).isoformat()} $ {cmd}\n".encode())
+                log.flush()
+                proc = subprocess.Popen(cmd, shell=True, cwd=self.cwd, stdin=subprocess.DEVNULL, stdout=log,
+                                        stderr=subprocess.STDOUT, start_new_session=True)
+        except OSError as e:
+            rs.append({"at": now, "code": -1, "error": str(e)})
+            self._save(c)
+            return False
+        self._restarters[c["id"]] = proc
+        rs.append({"at": now, "code": None, "pid": proc.pid})
+        self._save(c)
+        return True
+
+    def _model_ok(self, c: dict) -> bool:
+        """Whether a campaign's model server answers (asked at most every MODEL_RECHECK seconds). A campaign with no
+        server to watch is always ready."""
+        url = model_server(c["config"]) or (c.get("inference") or {}).get("url")
+        if not url:
+            return True
+        at, ok, what = self._model_seen.get(url, (0.0, False, ""))
+        if time.time() - at > MODEL_RECHECK:
+            ok, what = self.model_probe(url)
+            self._model_seen[url] = (time.time(), ok, what)
+        return ok
 
     def list(self) -> list[dict]:
         with self._lock:
@@ -340,6 +423,7 @@ class Campaigns:
         resume = c["status"] == "paused"
         cmd = argv(c["config"], c["id"], self.python) + (["--resume"] if resume else [])
         pausing.pause_file(self.store.runs_dir, c["id"]).unlink(missing_ok=True)
+        pausing.inference_file(self.store.runs_dir, c["id"]).unlink(missing_ok=True)
         try:
             log = open(d / "console.log", "ab")
             proc = subprocess.Popen(cmd, cwd=self.cwd, env=env, stdin=subprocess.DEVNULL, stdout=log,
@@ -436,6 +520,7 @@ class Campaigns:
             if c["status"] in ("queued", "paused"):
                 c.update(status="stopped", ended=time.time())
                 pausing.pause_file(self.store.runs_dir, cid).unlink(missing_ok=True)
+                pausing.inference_file(self.store.runs_dir, cid).unlink(missing_ok=True)
             elif c["status"] == "running" and not c.get("stop_requested"):
                 c["stop_requested"] = time.time()
                 try:
@@ -469,10 +554,18 @@ class Campaigns:
                 graded = sum(map(len, pausing.graded(self.store.runs_dir, c["id"]).values()))
                 total = len(c["config"]["tasks"]) * c["config"]["repeat"]
                 now = time.time()
+                lost = pausing.inference_lost(self.store.runs_dir, c["id"])
                 if c.get("stop_requested"):
                     c.update(status="stopped", ended=now)
                 elif graded >= total:
                     c.update(status="done", ended=now)
+                elif lost:
+                    # its model server stopped answering: the attempts it cut off are not verdicts. It waits for the
+                    # server (or for the cube to be released, if it is also held), then runs them again.
+                    c.update(status="paused", paused_at=now, pause_reason="inference", inference=lost,
+                             pause_note=(f"{lost['cut']} attempt(s) cut off when" if lost.get("cut") else "no attempt started after")
+                             + f" the model server at {lost.get('url')} stopped answering ({lost.get('detail') or 'no answer'})")
+                    self._model_seen.pop(lost.get("url") or "", None)   # ask afresh before starting it again
                 elif c.get("pause_requested"):
                     c.update(status="paused", paused_at=now, pause_reason="paused", pause_note=None)
                 else:
@@ -494,6 +587,15 @@ class Campaigns:
                 # a paused campaign picks up again before anything queued after it
                 waiting = sorted((c for c in cs if c["status"] == "paused"), key=lambda c: c["created"]) + \
                     sorted((c for c in cs if c["status"] == "queued"), key=lambda c: c["created"])
+                # one waiting on a model server that does not answer yet is passed over (its restart command, if
+                # it has one, is run): the next can go
+                ready = []
+                for w in waiting:
+                    if self._model_ok(w):
+                        ready.append(w)
+                    elif w["status"] == "paused" and w.get("pause_reason") == "inference" and self._restart_model(w):
+                        self._model_seen.pop(model_server(w["config"]) or "", None)
+                waiting = ready
                 if waiting and self._docker_ok():
                     self._start(waiting[0])
 

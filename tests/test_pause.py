@@ -36,9 +36,22 @@ if os.environ.get("HC_FAKE_CRASH"):
 jobs = pausing.remaining(tasks, repeat, pausing.graded(runs, cid) if "--resume" in args else {})
 stop = []
 signal.signal(signal.SIGTERM, lambda *_: stop.append(pausing.pause_asked(runs, cid)))
-for task, (i, n) in jobs:
+lose = int(os.environ.get("HC_FAKE_LOSE_AFTER") or 0)   # the model server dies after this many attempts, once
+lost_once = runs / "_fake-lost"
+for k, (task, (i, n)) in enumerate(jobs):
     if stop or pausing.pause_asked(runs, cid):
         break
+    if lose and k == lose and not lost_once.exists():
+        lost_once.touch()
+        rid = f"{task}-fake-{time.time_ns()}"
+        (runs / rid).mkdir(parents=True)
+        info = {"url": "http://127.0.0.1:8091", "detail": "ConnectionRefusedError: refused"}
+        (runs / rid / "manifest.json").write_text(json.dumps({
+            "run_id": rid, "label": "fake", "campaign": cid, "task": {"id": task, "title": "T"}, "agent": {"adapter": "noop"},
+            "started": "2027-01-15T08:00:00+00:00", "ended": "2027-01-15T08:01:00+00:00", "repeat": {"index": i, "of": n},
+            "stopped": "inference lost", "paused": True, "inference_lost": info, "result": {"passed": False, "score": 0.0}}))
+        pausing.note_inference(runs, cid, {**info, "cut": 1})
+        sys.exit(pausing.INFERENCE_EXIT)
     rid = f"{task}-fake-{time.time_ns()}"
     d = runs / rid
     d.mkdir(parents=True)
@@ -209,3 +222,77 @@ def test_remaining_skips_graded_attempts_only(tmp_path):
     done = pausing.graded(tmp_path, cid)
     assert done == {"a": {1}, "b": {1}}
     assert pausing.remaining(["a", "b"], 2, done) == [("a", (2, 2)), ("b", (2, 2))]
+
+
+def test_a_campaign_that_loses_its_model_waits_for_it_then_runs_the_cut_attempt_again(cube, monkeypatch):
+    make, runs = cube
+    monkeypatch.setenv("HC_FAKE_SECONDS", "0.2")
+    monkeypatch.setenv("HC_FAKE_LOSE_AFTER", "1")
+    c = make()
+    up = [1]
+    probes = []
+    c.model_probe = lambda url: (probes.append(url), (bool(up), "HTTP 200" if up else "ConnectionRefusedError"))[1]
+    monkeypatch.setattr(camp, "MODEL_RECHECK", 0)
+    cid = c.create({"label": "fake", "tasks": ["calc-web"], "repeat": 3, "agent": {"adapter": "noop"},
+                    "diagnostics": {"model_log": "http://127.0.0.1:8091"}})["id"]
+    v = until(c, cid, lambda v: v["status"] == "paused" or (v["status"] == "running" and up.clear()))
+    assert v["paused"]["reason"] == "inference" and "8091" in v["paused"]["note"]
+    assert v["paused"]["model"]["url"] == "http://127.0.0.1:8091" and v["paused"]["model"]["cut"] == 1
+    assert graded(runs, cid) == 1 and v["progress"]["done"] == 1 and v["requeued"] == 1   # the cut one is not a 0
+    time.sleep(0.4)
+    v = c.get(cid)
+    assert v["status"] == "paused" and v["paused"]["model"]["answers"] is False and v.get("strikes") is None
+    up.append(1)                                    # llama.cpp is back
+    v = until(c, cid, lambda v: v["status"] == "done")
+    assert graded(runs, cid) == 3 and v["resumes"] == 1 and v["progress"] == {"total": 3, "done": 3, "passed": 3, "failed": 0}
+    assert not pausing.inference_file(runs, cid).exists()
+
+
+def test_a_campaign_waiting_for_its_model_does_not_hold_up_one_that_needs_none(cube, monkeypatch):
+    make, runs = cube
+    monkeypatch.setenv("HC_FAKE_SECONDS", "0.2")
+    monkeypatch.setenv("HC_FAKE_LOSE_AFTER", "1")
+    c = make()
+    up = [1]
+    c.model_probe = lambda url: (bool(up), "refused")
+    a = c.create({"label": "fake", "tasks": ["calc-web"], "repeat": 2, "agent": {"adapter": "noop"},
+                  "diagnostics": {"model_log": "http://127.0.0.1:8091"}})["id"]
+    until(c, a, lambda v: v["status"] == "paused" or (v["status"] == "running" and up.clear()))
+    b = launch(c, repeat=1)
+    until(c, b, lambda v: v["status"] == "done")
+    assert c.get(a)["status"] == "paused"
+
+
+def test_a_restart_command_brings_the_model_back_at_most_twice(cube, monkeypatch, tmp_path):
+    make, runs = cube
+    monkeypatch.setenv("HC_FAKE_SECONDS", "0.2")
+    monkeypatch.setenv("HC_FAKE_LOSE_AFTER", "1")
+    monkeypatch.setattr(camp, "MODEL_RECHECK", 0)
+    monkeypatch.setattr(camp, "RESTART_AFTER", 0)
+    monkeypatch.setattr(camp, "RESTART_GAP", 0)
+    flag = tmp_path / "engine-up"
+    flag.touch()
+    c = make()
+    c.model_probe = lambda url: (flag.exists(), "ok" if flag.exists() else "refused")
+    cid = c.create({"label": "fake", "tasks": ["calc-web"], "repeat": 2, "agent": {"adapter": "noop"},
+                    "diagnostics": {"model_log": "http://127.0.0.1:8091"},
+                    "model_restart": f"echo restarting; touch {flag}"})["id"]
+    until(c, cid, lambda v: v["status"] == "paused" or (v["status"] == "running" and flag.unlink(missing_ok=True)))
+    v = until(c, cid, lambda v: v["status"] == "done")
+    rec = c._load(cid)
+    assert len(rec["model_restarts"]) == 1 and graded(runs, cid) == 2
+    assert "restarting" in (runs / "_campaigns" / cid / "model-restart.log").read_text()
+
+    # a restart that does not help is tried RESTARTS times, then the campaign waits for a person
+    (runs / "_fake-lost").unlink()
+    flag.unlink(missing_ok=True)
+    c.model_probe = lambda url: (False, "refused")
+    cid = c.create({"label": "fake", "tasks": ["calc-web"], "repeat": 3, "agent": {"adapter": "noop"},
+                    "diagnostics": {"model_log": "http://127.0.0.1:8091"}, "model_restart": "true"})["id"]
+    c._model_seen.clear()
+    c.model_probe = lambda url: (True, "ok")
+    until(c, cid, lambda v: v["status"] == "paused" or (v["status"] == "running" and setattr(c, "model_probe", lambda u: (False, "refused"))))
+    v = until(c, cid, lambda v: (v["paused"]["model"]["restart"] or {}).get("used") == camp.RESTARTS
+              and v["paused"]["model"]["restart"]["code"] == 0, timeout=10)
+    time.sleep(0.3)
+    assert c.get(cid)["paused"]["model"]["restart"]["used"] == camp.RESTARTS and c.get(cid)["status"] == "paused"

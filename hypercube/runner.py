@@ -31,7 +31,11 @@ from .trace import EventLog, Phases
 # Set to ask every run in this process to wind down: the agent is stopped, grading is skipped, the sandbox is
 # destroyed and the run is recorded as stopped. `hypercube run` sets it on SIGTERM (the control room's stop).
 STOP = threading.Event()
-STOP_REASON = "stopped"  # "paused" when the campaign was paused: the run is re-run when it resumes
+STOP_REASON = "stopped"  # "paused" when the campaign was paused, "inference" when the model server stopped
+                         # answering: either way the run is re-run when the campaign resumes
+# The model server this process watches (hypercube/inference.py), set by `hypercube run`: an attempt during which it
+# stopped answering is cut off and recorded as paused, never graded.
+WATCH = None
 _BUILD_LOCK = threading.Lock()  # parallel runs share image layers; build them one at a time
 
 
@@ -273,9 +277,12 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         limit_s = manifest["limits"]["timeout_minutes"] * 60
         deadline = time.time() + limit_s
         budget = manifest["limits"]["max_commands"]
+        if WATCH is not None and not WATCH.confirm():
+            raise RunStopped(f"inference lost: the model server at {WATCH.url} does not answer")
         if STOP.is_set():
             raise RunStopped("stopped before the agent started")
-        live.set("agent", deadline=deadline, agent_started=time.time())
+        agent_t0 = time.time()
+        live.set("agent", deadline=deadline, agent_started=agent_t0)
         if diag.checkpoints:
             from .checkpoints import Checkpointer
             cp = Checkpointer(sb, task, run_dir)
@@ -311,8 +318,16 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         if sb.budget_exhausted:
             manifest["budget_exhausted"] = sb.budget_exhausted
         phases["agent"] = time.time() - t
+        if WATCH is not None:
+            # a server that went away and came back still cost the agent its model for a while: no verdict
+            up = WATCH.confirm()
+            gone = WATCH.failed_between(agent_t0, time.time())
+            if gone or not up:
+                raise RunStopped(f"inference lost: the model server at {WATCH.url} stopped answering "
+                                 f"({(gone[0][1] if gone else WATCH.last[2]) if gone or WATCH.last else 'no answer'})")
         if STOP.is_set():
-            raise RunStopped("stopped while the agent was working")
+            raise RunStopped(f"inference lost: the model server at {WATCH.url} stopped answering"
+                             if STOP_REASON == "inference" and WATCH is not None else "stopped while the agent was working")
 
         t = time.time()
         say("grade")
@@ -339,9 +354,16 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         sb.collect_logs(run_dir / "container-logs" / "after-grading")
     except RunStopped as e:
         manifest["stopped"] = str(e)
-        if STOP_REASON == "paused":
+        lost = str(e).startswith("inference lost")
+        if lost:
+            fails = WATCH.failed_between(agent_t0, time.time()) if "agent_t0" in locals() else []
+            manifest["inference_lost"] = {"url": WATCH.url, "detail": (fails or WATCH.failures[-1:] or [(0, "")])[0][1],
+                                          "first_failure": fails[0][0] if fails else None,
+                                          "failed_probes": len(fails), "answers_now": bool(WATCH.last and WATCH.last[1])}
+            trace.emit("harness", "inference.lost", **manifest["inference_lost"])
+        if STOP_REASON == "paused" or lost:
             manifest["paused"] = True   # not a verdict: the campaign runs this attempt again when it resumes
-        trace.emit("harness", "run.stopped", reason=str(e), paused=STOP_REASON == "paused")
+        trace.emit("harness", "run.stopped", reason=str(e), paused=bool(manifest.get("paused")))
         result = {"task": task.id, "passed": False, "score": 0.0, "infra_errors": ["stopped"], "checks": []}
         say("stopped")
     except Exception as e:
@@ -375,6 +397,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
             (run_dir / "metrics.error.txt").write_text(f"{type(e).__name__}: {e}\n{traceback.format_exc()}")
         live.set("done", ended=time.time(), result={"passed": bool(result.get("passed")), "score": result.get("score"),
                                                     "stopped": bool(manifest.get("stopped")),
-                                                    "paused": bool(manifest.get("paused"))})
+                                                    "paused": bool(manifest.get("paused")),
+                                                    "inference_lost": bool(manifest.get("inference_lost"))})
     say(f"{'PASS' if result.get('passed') else 'FAIL'} score={result.get('score')} -> {run_dir}")
     return {"run_dir": str(run_dir), "manifest": manifest, "result": result}

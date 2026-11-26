@@ -58,9 +58,9 @@ export const Btn = ({ children, icon, kind = 'plain', href, ...rest }) => href
 // --- outcome: lamp plus the number, never colour alone --------------------------------------------------
 export const Outcome = ({ run, long }) => {
   const o = outcome(run);
-  const word = o === 'live' ? (!run.phase || run.phase === 'agent' ? 'inside' : run.phase) : o === 'pass' ? 'cleared' : o === 'fail' ? 'sealed' : o === 'stopped' ? (run.paused ? 'paused' : 'stopped') : o === 'lost' ? 'lost' : '–';
+  const word = o === 'live' ? (!run.phase || run.phase === 'agent' ? 'inside' : run.phase) : o === 'pass' ? 'cleared' : o === 'fail' ? 'sealed' : o === 'stopped' ? (run.inference_lost ? 'model lost' : run.paused ? 'paused' : 'stopped') : o === 'lost' ? 'lost' : '–';
   const void_ = o === 'stopped' || o === 'lost';
-  return html`<span class=${cx('outcome', `outcome--${o}`)} title=${o === 'fail' ? FAILURE[run.failure_class] || '' : o === 'stopped' ? (run.paused ? 'cut off when the cube was held; not graded, and run again from the start' : 'stopped by hand before grading; left out of records and reports') : o === 'lost' ? 'its process died mid-way; nothing was graded' : ''}>
+  return html`<span class=${cx('outcome', `outcome--${o}`)} title=${o === 'fail' ? FAILURE[run.failure_class] || '' : o === 'stopped' ? (run.inference_lost ? 'cut off when its model server stopped answering; not scored, and run again from the start' : run.paused ? 'cut off when the cube was held; not graded, and run again from the start' : 'stopped by hand before grading; left out of records and reports') : o === 'lost' ? 'its process died mid-way; nothing was graded' : ''}>
     <${Lamp} state=${o === 'none' ? 'off' : o === 'stopped' && run.paused ? 'paused' : o} pulse=${o === 'live'} /><span class="outcome-word">${word}</span>
     ${o !== 'live' && !void_ && html`<span class="outcome-score">${fscore(run.score)}</span>`}${long && void_ && html`<span class="outcome-why">${o === 'stopped' ? (run.paused ? 'runs again' : 'not graded') : 'process died'}</span>`}${long && o === 'fail' && html`<span class="outcome-why">${FAILURE[run.failure_class] || run.failure_class}</span>`}</span>`;
 };

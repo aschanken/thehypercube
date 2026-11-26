@@ -121,6 +121,7 @@ def cmd_timeline(a):
 def cmd_run(a):
     import random
     import signal
+    import time
     from concurrent.futures import ThreadPoolExecutor
 
     from . import pausing
@@ -153,6 +154,21 @@ def cmd_run(a):
     signal.signal(signal.SIGTERM, wind_down)
 
     diag = _diagnostics(a)
+    watch = None
+    if a.agent in ("command", "console", "openai-tools"):
+        from . import inference
+        url = inference.server_for(explicit=a.model_server, model_log=a.model_log, endpoint=a.endpoint,
+                                   command=a.agent_cmd, relays=a.agent_relay)
+        if url:
+            def lost(info):   # the model server stopped answering: cut every attempt off, start no new one
+                print(f"inference lost: the model server at {info['url']} does not answer ({info['detail']}); "
+                      "the attempts under way are cut off and run again when it answers", flush=True)
+                if runner.STOP_REASON == "stopped":
+                    runner.STOP_REASON = "inference"
+                runner.STOP.set()
+            watch = inference.Watch(url, on_lost=lost).start()
+            runner.WATCH = watch
+            print(f"watching the model server at {url}", flush=True)
 
     def one(job):
         t, rep = job
@@ -162,14 +178,31 @@ def cmd_run(a):
             return None
         return runner.run(t, _adapter(a), keep=a.keep, timeout_minutes=a.timeout, label=a.label, campaign=a.campaign,
                           max_commands=a.max_commands, cpus=a.cpus, memory=a.memory, diagnostics=diag,
-                          repeat=rep)["result"]
+                          repeat=rep)
 
     if a.parallel > 1:
         with ThreadPoolExecutor(max_workers=a.parallel) as pool:
-            results = list(pool.map(one, jobs))
+            done = list(pool.map(one, jobs))
     else:
-        results = [one(t) for t in jobs]
-    results = [r for r in results if r is not None]
+        done = [one(t) for t in jobs]
+    done = [r for r in done if r is not None]
+    cut = [r["manifest"]["inference_lost"] for r in done if r["manifest"].get("inference_lost")]
+    if watch is not None:
+        watch.stop()
+    if watch is not None and watch.lost and not cut:   # it went away between attempts: none was cut, none started
+        cut_n, last = 0, watch.lost
+    else:
+        cut_n, last = len(cut), (cut[-1] if cut else None)
+    if last:
+        # not verdicts: a campaign is held until the model answers again, then runs these attempts again
+        print(f"{cut_n} attempt(s) lost their model and were not graded"
+              + ("; the campaign waits for the model server, then runs them again" if a.campaign
+                 else "; run them again once the model server answers"), flush=True)
+        if a.campaign:
+            pausing.note_inference(settings.runs_dir, a.campaign, {**last, "cut": cut_n, "at": time.time(),
+                                                                    "lost": bool(watch and watch.lost)})
+        sys.exit(pausing.INFERENCE_EXIT)
+    results = [r["result"] for r in done]
     sys.exit(0 if results and all(r.get("passed") for r in results) else 1)
 
 
@@ -306,7 +339,8 @@ def cmd_campaign(a):
            "limits": {"timeout_minutes": a.timeout, "max_commands": a.max_commands},
            "diagnostics": {"checkpoints": a.checkpoints or a.diagnose, "phases": a.phases or a.diagnose,
                            "grader_detail": a.grader_detail or a.diagnose, "model_log": a.model_log},
-           "warden": {"enabled": not a.no_report}}
+           "warden": {"enabled": not a.no_report}, "model_server": a.model_server,
+           "model_restart": a.model_restart}
     c = _control("/api/campaigns", cfg, url=a.url)
     import os
     base = (a.url or os.environ.get("HC_CONTROL_URL") or "http://127.0.0.1:7480").rstrip("/")
@@ -436,6 +470,9 @@ def build_parser():
             r.add_argument("--parallel", type=int, default=1, help="runs at once (resource metrics are cleanest at 1)")
             r.add_argument("--shuffle", action="store_true", help="run the tasks in a random order")
             r.add_argument("--campaign", help="an id tying these runs to one launch (set by the control room)")
+            r.add_argument("--model-server", metavar="URL",
+                           help="the model server to watch (default: the run's own local model address, if any; "
+                                "`off` to not watch): an attempt during which it stops answering is not graded")
             r.add_argument("--resume", action="store_true",
                            help="with --campaign: run only the attempts that campaign has no graded run for yet")
             c = r.add_argument_group("console mode (--agent console: the agent works inside the room; README, \"Console mode\")")
@@ -483,6 +520,10 @@ def build_parser():
     st.add_argument("--phases", action="store_true", help="label events with the agent's latest status line")
     st.add_argument("--grader-detail", action="store_true", help="keep each failed check's expected, actual and output")
     st.add_argument("--model-log", metavar="UPSTREAM_URL", help="record every model call through a pass-through proxy to this server")
+    st.add_argument("--model-restart", metavar="CMD", help="a command that restarts the model server (e.g. `llamactl restart "
+                    "<profile>`): run by the control room when the server stays silent, at most twice per campaign")
+    st.add_argument("--model-server", metavar="URL", help="the model server to watch (default: the campaign's own local model "
+                    "address, if any; `off` to not watch): attempts that lose it are not graded and the campaign waits for it")
     st.add_argument("--raw-prompt", action="store_true")
     st.add_argument("--endpoint")
     st.add_argument("--model", help="the model being tested; with --harness it names the subject")

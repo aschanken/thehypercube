@@ -82,9 +82,11 @@ export async function boot() {
           campaigns.value = [data, ...campaigns.value.filter((c) => c.id !== data.id)].sort(byCreated);
           const over = (c) => c && ['done', 'stopped', 'failed'].includes(c.status);
           if (was && was.status !== 'paused' && data.status === 'paused') {
-            const p = data.progress, cut = data.paused?.reason === 'interrupted';
-            announce(`${data.label} ${cut ? 'was interrupted' : 'is paused'}: ${p.done} of ${p.total} attempts graded and kept${cut ? '. It picks up by itself.' : '.'}`, `#/campaign/${data.id}`, cut ? 'fail' : undefined);
+            const p = data.progress, cut = data.paused?.reason === 'interrupted', m = data.paused?.reason === 'inference' && (data.paused.model || {}), n = m ? m.cut ?? data.requeued ?? 0 : 0;
+            if (m) announce(`${data.label} lost its model server: ${n ? `${n} ${n === 1 ? 'attempt was' : 'attempts were'} cut off and not scored` : 'no attempt was cut off'}, ${p.done} of ${p.total} graded and kept. It picks up by itself when the server answers.`, `#/campaign/${data.id}`, 'fail');
+            else announce(`${data.label} ${cut ? 'was interrupted' : 'is paused'}: ${p.done} of ${p.total} attempts graded and kept${cut ? '. It picks up by itself.' : '.'}`, `#/campaign/${data.id}`, cut ? 'fail' : undefined);
           }
+          if (was?.status === 'paused' && was.paused?.reason === 'inference' && data.status === 'running') announce(`${data.label} has its model back and carries on.`, `#/campaign/${data.id}`);
           if (was && !over(was) && over(data)) {
             const p = data.progress;
             announce(data.status === 'done' ? `${data.label} is out: ${p.passed} of ${p.total} rooms cleared.` : data.status === 'stopped' ? `${data.label} was stopped.` : `${data.label}: the campaign failed. ${data.error || ''}`, `#/campaign/${data.id}`, data.status === 'failed' ? 'fail' : undefined);

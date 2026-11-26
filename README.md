@@ -59,6 +59,14 @@ into the sandbox only after the agent has stopped.
 `--repeat N` runs each task N times, `--label` tags runs for the report, `--timeout` overrides a task's
 limit in minutes, and `--keep` leaves the containers up for inspection.
 
+**Losing the model.** When the agent's model runs on your own machine (llama.cpp, Ollama, LM Studio, vLLM),
+`hypercube run` watches that server while the agent works: the `--model-log` upstream, the `--endpoint`, a local URL
+in the agent command or a console relay port, or whatever `--model-server URL` names (`off` to not watch). An
+attempt during which it stops answering is cut off and recorded as stopped with `inference_lost`, never graded, and
+no new attempt starts. In a campaign the control room then waits for the server and carries on by itself;
+`hypercube campaign start --model-restart '<command>'` lets it restart the server too, at most twice. See
+`docs/control-room.md`, "Losing the model".
+
 ## The sandbox
 
 - One `--internal` Docker network per run. Tasks are offline by default; `network.mode: proxy` gives an
