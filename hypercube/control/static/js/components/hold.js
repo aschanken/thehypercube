@@ -4,7 +4,7 @@
 import { html, cx, useState, useEffect, useRef } from '../lib/h.js';
 import { hold, campaigns, liveRuns, des, holdCube, releaseCube } from '../lib/store.js';
 import { Btn, Icon, Lamp } from './ui.js';
-import { ago, ms, plural } from '../lib/fmt.js';
+import { ago, ms, plural, lostModel } from '../lib/fmt.js';
 
 export const STOP_SERVICE = 'systemctl --user stop hypercube-control';
 const hhmm = (t) => (ms(t) ? new Date(ms(t)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : '');
@@ -72,7 +72,7 @@ export function HoldBar() {
         ${h.quiet ? html`
           <p class="holdbar-lead"><${Lamp} state="paused" /> Nothing is under way. It is safe to shut down.</p>
           <p>Stop the control room with <code>${STOP_SERVICE}</code>, or shut the machine down. The hold is kept on disk: when it is back up nothing starts until you release it here or with <code>hypercube resume</code>.</p>
-          ${paused.map((c) => html`<p key=${c.id}>On release <a class="link" href=${`#/campaign/${c.id}`}>${c.label}</a> picks up where it left off: ${c.progress.done} of ${c.progress.total} attempts graded and kept, ${left(c)} to go${c.requeued ? ` (${plural(c.requeued, 'cut-off attempt')} ${c.requeued === 1 ? 'runs' : 'run'} again)` : ''}.</p>`)}
+          ${paused.map((c) => html`<p key=${c.id}>On release <a class="link" href=${`#/campaign/${c.id}`}>${c.label}</a> picks up where it left off: ${c.progress.done} of ${c.progress.total} attempts graded and kept, ${left(c)} to go${c.requeued ? ` (${plural(c.requeued, 'cut-off attempt')} ${c.requeued === 1 ? 'runs' : 'run'} again)` : ''}.${lostModel(c) ? ` It lost its model server, so it also waits until that answers${c.paused.model?.answers ? ', which it now does' : ''}.` : ''}</p>`)}
           ${(queuedLine || !paused.length) && html`<p>${!paused.length ? 'No campaign was running. ' : ''}${queuedLine}</p>`}`
         : cutting ? html`
           <p class="holdbar-lead"><${Lamp} state="live" pulse /> Cutting the attempt under way off. Do not shut down yet.</p>

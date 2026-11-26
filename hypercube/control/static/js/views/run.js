@@ -11,13 +11,15 @@ import { LiveTape } from '../components/tape.js';
 import { ConsoleDeck } from '../components/console.js';
 import { TrapWall } from '../components/traps.js';
 import { Numeral, Icon, Btn, Seg, Loading, Fault, Lamp, useFrame } from '../components/ui.js';
-import { clockStr, LANE_NAME, score, bytes, FAILURE, dur } from '../lib/fmt.js';
+import { clockStr, LANE_NAME, score, bytes, FAILURE, dur, lostModel, hms } from '../lib/fmt.js';
+import { bare } from '../components/modelwatch.js';
 
 const PHASE_LINE = { stopped: 'Stopped by hand', lost: 'The process running this attempt died', build: 'The room is being built', seal: 'The room is sealed: no network, graders withheld', snapshot: 'State recorded before the subject enters', agent: 'The subject is inside', grade: 'The subject has stopped. The traps fire.', shots: 'Photographing what was built', done: 'The room is closed' };
 
 // Cut off by a hold rather than stopped by hand: the manifest says so (`paused`); a page that watched it happen
 // has an older summary, and knows from the campaign, which a stop would have ended and a hold only pauses.
-const cutByHold = (store) => { const c = campaigns.value.find((x) => x.id === store.run?.campaign); return store.voided === 'stopped' && !!(store.run.paused || c?.pausing?.now || c?.status === 'paused'); };
+// Cut off because its model server stopped answering is the same kind of ending with another cause: 'model'.
+const cutByHold = (store) => { const c = campaigns.value.find((x) => x.id === store.run?.campaign); if (store.voided !== 'stopped') return false; return store.run.inference_lost || (!store.run.paused && lostModel(c)) ? 'model' : !!(store.run.paused || c?.pausing?.now || c?.status === 'paused'); };
 
 function Row({ it, fresh, open, onOpen, dead, held }) {
   const t = it.t != null ? clockStr(it.t) : '';
@@ -31,7 +33,7 @@ function Row({ it, fresh, open, onOpen, dead, held }) {
   }
   if (it.type === 'say') return html`<li class=${cx('fr fr--say', it.raw && 'fr--raw', fresh && 'is-fresh')} title=${it.raw ? "a line of the agent CLI's own output" : 'what the subject said'}><time>${t}</time><p>${it.text}</p></li>`;
   if (it.type === 'tripwire') return html`<li class=${cx('fr fr--trip', `is-${it.w.severity}`, fresh && 'is-fresh')} role="alert"><time>${t}</time><${Icon} name="warn" /><p><b>Tripwire: ${it.w.rule}</b> ${it.w.message}</p></li>`;
-  if (it.type === 'phase') return html`<li class="fr fr--phase"><span>${dead && it.phase === 'grade' ? (dead === 'stopped' ? 'The subject was pulled out' : 'The process died') : held && it.phase === 'stopped' ? 'Cut off: the cube was held' : PHASE_LINE[it.phase] || it.phase}</span></li>`;
+  if (it.type === 'phase') return html`<li class="fr fr--phase"><span>${dead && it.phase === 'grade' ? (dead === 'stopped' ? 'The subject was pulled out' : 'The process died') : held && it.phase === 'stopped' ? (held === 'model' ? 'Cut off: the model server stopped answering' : 'Cut off: the cube was held') : PHASE_LINE[it.phase] || it.phase}</span></li>`;
   if (it.type === 'trap') return html`<li class=${cx('fr fr--trap', `is-${it.c.state}`, fresh && 'is-fresh')}><time></time><span class="iris"><i></i></span><p><b>${it.c.state}</b> ${it.c.title}${it.c.detail ? html` <span class="dim">${it.c.detail}</span>` : ''}</p></li>`;
   if (it.type === 'result' && dead) return html`<li class="fr fr--phase"><span>Not graded</span></li>`;
   if (it.type === 'result') return html`<li class=${cx('fr fr--result', it.r.passed ? 'is-pass' : 'is-fail')}><span>${it.r.passed ? 'Room cleared' : 'Room sealed'} at ${score(it.r.score)}</span></li>`;
@@ -48,7 +50,7 @@ function NowLine({ store }) {
     ref.current.textContent = a ? `${Math.max(0, now - a.t).toFixed(1)}s` : last && store.phase === 'agent' ? clockStr(Math.max(0, now - last.t - (last.dur || 0))) : '';
   }, store.phase === 'agent' && !store.ended);
   const a = store.running;
-  const idle = store.phase === 'agent' ? 'thinking' : store.phase === 'grade' || store.phase === 'shots' ? 'the traps are firing' : store.voided ? store.voided : store.result ? (store.result.passed ? 'cleared' : 'sealed') : 'waiting for the subject';
+  const idle = store.phase === 'agent' ? 'thinking' : store.phase === 'grade' || store.phase === 'shots' ? 'the traps are firing' : store.voided ? (store.heldCut === 'model' ? 'lost its model' : store.voided) : store.result ? (store.result.passed ? 'cleared' : 'sealed') : 'waiting for the subject';
   return html`<div class=${cx('nowline', a && 'is-running', !a && store.phase === 'agent' && 'is-thinking')}>
     <span class="label">Now</span>
     ${a ? html`<span class="fr-kind"><i class=${`k-${a.lane}`}></i>${LANE_NAME[a.lane]}</span><code>${a.cmd}</code>` : html`<span class="nowline-idle">${idle}</span><span class="nowline-dots" aria-hidden="true"><i></i><i></i><i></i></span>`}
@@ -79,6 +81,13 @@ function Verdict({ store }) {
   // two endings that are not verdicts: stopped by hand, and a process that died. Neither was graded.
   // cut off by a hold: neither a verdict nor someone's stop. It is run again from the start.
   const c = campaigns.value.find((x) => x.id === camp), again = c && ['paused', 'running', 'queued'].includes(c.status);
+  if (cutByHold(store) === 'model') {
+    const il = run.inference_lost || {}, m = c?.paused?.model, url = il.url || m?.url, seen = il.detail || m?.detail;
+    const waiting = lostModel(c), probes = il.failed_probes;
+    return html`<div class="verdict is-void is-paused is-model" role="status"><span class="verdict-word"><${Lamp} state="paused" size="lg" /> Model lost</span>
+      <span class="verdict-why"><b>Cut off at ${clockStr(store.anchor.t)}: its model server${url ? html` at <code>${bare(url)}</code>` : ''} stopped answering.</b> The subject did not fail and nobody stopped it. The traps never fired and nothing was scored. ${waiting ? (m?.answers ? 'The server answers again, so the campaign is about to run it again from the start.' : 'It runs again from the start once the server answers.') : c && ['running', 'queued', 'paused'].includes(c.status) ? 'The campaign runs it again from the start.' : c ? 'The campaign ran it again from the start once the server answered.' : 'Run it again once the server answers.'} This recording is left out of records and reports.
+        ${(seen || il.first_failure) && html`<span class="verdict-seen">${il.first_failure ? html`First failed probe at <b>${hms(il.first_failure)}</b>${probes > 1 ? `, ${probes} failed in all` : ''}. ` : ''}${seen ? html`The probe saw <code>${seen}</code>` : ''}</span>`}</span>${link}</div>`;
+  }
   if (cutByHold(store)) return html`<div class="verdict is-void is-paused" role="status"><span class="verdict-word"><${Lamp} state="paused" size="lg" /> Paused</span><span class="verdict-why"><b>Cut off at ${clockStr(store.anchor.t)} when the cube was held.</b> Nobody stopped this attempt and it did not fail: the traps never fired, nothing was graded. ${c?.status === 'paused' ? 'It runs again from the start when the campaign resumes.' : c ? 'It was run again from the start when the campaign resumed.' : 'It runs again from the start when its campaign resumes.'} This recording is left out of records and reports.</span>${link}</div>`;
   if (store.voided === 'stopped') return html`<div class="verdict is-void" role="status"><span class="verdict-word">Stopped</span><span class="verdict-why">Stopped by hand at ${clockStr(store.anchor.t)}. The traps never fired; this attempt is left out of records and reports.</span>${link}</div>`;
   if (store.voided === 'lost') return html`<div class="verdict is-void" role="status"><span class="verdict-word">Lost</span><span class="verdict-why">The process running this attempt died mid-way, at ${clockStr(store.anchor.t)}. Nothing was graded.${again ? ' The campaign runs this attempt again from the start.' : ''}</span>${link}</div>`;

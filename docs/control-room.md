@@ -489,6 +489,16 @@ strikes.
 `runs/_campaigns/<id>/model-restart.log`), at most twice per campaign and 5 minutes apart (`paused.model.restart`:
 `{command, used, max, last, code}`). After that the campaign waits for a person to bring the model back.
 
+In the interface (`static/js/components/modelwatch.js`) such a campaign reads **model lost** wherever a paused one
+reads paused. Its page carries a note that says in one sentence what is being done (waiting for the server,
+restarting it with the try number, up and loading its model, answering again, or waiting for you), where it picks
+up, and how many attempts were cut off and are not scored; under it a readout of the address, when it stopped
+answering and what was seen, the last probe with its time, and the restart command's tries. The queue on the cube
+says the same in a line, a notice announces the loss and the return, and the cut-off attempt's page reads "Model
+lost" where a verdict would be, with the first failed probe. A campaign's Terms name the model server that is
+watched and the restart command. The control room only asks and restarts when the campaign could start: not while
+the cube is held or another campaign runs, and the note says so.
+
 In the interface (`static/js/components/hold.js`, `static/css/hold.css`) the top bar carries **Hold** on every
 page. It offers "Hold after this attempt" (the default) and "Hold now", which is confirmed the way a stop is,
 because it throws the attempt under way away. While the cube is held every page wears the lock bar under the top

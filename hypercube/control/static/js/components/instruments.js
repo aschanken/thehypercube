@@ -35,7 +35,7 @@ export function Clock({ store }) {
   useFrame(paint, store.phase === 'agent' && !store.ended);
   useEffect(paint);
   const stopped = store.phase && store.phase !== 'agent' && store.anchor.t > 0;
-  const state = !store.phase || ['build', 'seal', 'snapshot'].includes(store.phase) ? 'the room is sealing' : store.voided === 'lost' ? 'the process died here' : store.voided === 'stopped' ? (store.heldCut ? 'cut off here: the cube was held' : 'stopped by hand here') : stopped ? (store.anchor.t >= B - 1 ? 'time ran out: sealed' : 'the subject has stopped') : 'until the room seals';
+  const state = !store.phase || ['build', 'seal', 'snapshot'].includes(store.phase) ? 'the room is sealing' : store.voided === 'lost' ? 'the process died here' : store.voided === 'stopped' ? (store.heldCut === 'model' ? 'cut off here: the model stopped answering' : store.heldCut ? 'cut off here: the cube was held' : 'stopped by hand here') : stopped ? (store.anchor.t >= B - 1 ? 'time ran out: sealed' : 'the subject has stopped') : 'until the room seals';
   const g = store.ghost;
   return html`<div class=${cx('clock', stopped && 'is-stopped')} ref=${root} data-zone="ok">
     <div class="clock-head"><span class="label">Time left</span><span class="clock-state">${state}</span></div>
