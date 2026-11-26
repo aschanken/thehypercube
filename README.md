@@ -82,6 +82,7 @@ limit in minutes, and `--keep` leaves the containers up for inspection.
 | `grades.json`, `manifest.json` | per-check scores and details; task, agent, limits, images, usage, timings |
 | `shots/`, `shots/shots.json` | screenshots taken at grading time for tasks with a UI (`calc-web`, `talent-mode`, `sys-dashboard`), for the report's gallery; never scored |
 | `resources.jsonl` | samples every 3 s while the agent works: sandbox and sidecar CPU, memory, pids, network and disk I/O, and the host-side agent process tree's CPU and memory |
+| `host-traces/` | hatch agents: what the agent's CLI kept on the host for this attempt, moved here when it ends. Claude Code (and pi's Claude bridge, which drives it) writes a transcript of each session to `~/.claude/projects/<working folder>/`, and the bridge keeps session files in `~/.pi/agent/claude-bridge/sessions/`; only this attempt's own are moved, so its data lives in the run folder alone |
 | `metrics.json` | everything below, worked out from the files above |
 
 Scoring: required checks gate the pass, weighted checks make the score, penalty checks scale it down,
@@ -317,6 +318,10 @@ python3 tasks/gemma4-dataset/tools/apply_to_private_log.py runs/<run_dir> /path/
 It takes `build_dataset.py` from the run's final snapshot, runs it with the network blocked on a temporary
 copy whose two senders are renamed, checks the result, scans it for personal data and prints only
 counts. Keep the output folder out of git, Docker images and cloud tools.
+
+A hatch agent keeps its own bookkeeping on the host. The harness moves this attempt's Claude Code transcripts and
+pi bridge sessions into `runs/<run_id>/host-traces/` when the attempt ends, so a private room's data is not left in a
+second place. For runs made before that, `python -m hypercube.hosttraces runs` does the same for every run folder.
 
 ## Adding a task
 

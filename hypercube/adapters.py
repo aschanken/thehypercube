@@ -21,6 +21,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import hosttraces
 from .bridge import Bridge
 from .sandbox import Sandbox, SandboxClosed
 from .task import Task
@@ -150,6 +151,9 @@ class CommandAdapter(Adapter):
         t.join(timeout=5)
         bridge.stop()
         ctx.transcript.emit("adapter", "agent.end", exit_code=proc.returncode, status=status)
+        moved = hosttraces.collect(ctx.run_dir, workdir)
+        if moved:
+            ctx.transcript.emit("adapter", "host_traces.collected", paths=moved)
         return {"status": status, "exit_code": proc.returncode}
 
 
