@@ -78,3 +78,10 @@ def test_recorder_reports_a_dead_upstream(tmp_path):
         rec.stop()
     line = json.loads((tmp_path / "model.jsonl").read_text())
     assert line["error"].startswith("upstream:") and line["status"] is None
+
+
+def test_a_reported_zero_cache_is_kept_as_zero():
+    from hypercube.modellog import _usage
+    assert _usage({"prompt_tokens": 10, "prompt_tokens_details": {"cached_tokens": 0}})["cache_read"] == 0
+    assert _usage({"prompt_tokens": 10})["cache_read"] is None
+    assert _usage({"input_tokens": 10, "cache_read_input_tokens": 7})["cache_read"] == 7

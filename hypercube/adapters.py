@@ -285,10 +285,13 @@ class ConsoleAdapter(Adapter):
 
     def __init__(self, template: str, *, kit: str | None = None, allow: list[str] | None = None,
                  relays: list[dict] | None = None, env: dict[str, str] | None = None,
-                 size: tuple[int, int] | None = None):
+                 size: tuple[int, int] | None = None, agent_dir: str | None = None):
         from . import console
+        if kit and agent_dir:
+            raise ValueError("--agent-dir and --agent-kit are two ways to supply /opt/agent: give one")
         self.template = template
         self.kit = kit
+        self.agent_dir = agent_dir   # a folder on this machine mounted read-only at /opt/agent: a development run
         self.allow = allow or []
         self.relays = relays or []
         self.env = env or {}
@@ -299,6 +302,8 @@ class ConsoleAdapter(Adapter):
         d = {"adapter": self.name, "command": self.template, "size": f"{self.size[0]}x{self.size[1]}"}
         if self.kit:
             d["kit"] = self.kit
+        if self.agent_dir:
+            d["agent_dir"] = self.agent_dir
         if self.allow:
             d["allow"] = self.allow
         if self.relays:
@@ -308,7 +313,7 @@ class ConsoleAdapter(Adapter):
         return d
 
     def sandbox_options(self):
-        return {"kit_image": self.kit, "agent_allow": self.allow, "relays": self.relays}
+        return {"kit_image": self.kit, "agent_allow": self.allow, "relays": self.relays, "agent_dir": self.agent_dir}
 
     def run(self, ctx):
         from . import console
@@ -319,7 +324,7 @@ class ConsoleAdapter(Adapter):
         sb.write_file(console.PROMPT_PATH, prompt.encode(), actor="harness")
         cmd = console.quote_template(self.template, prompt)
         path = None
-        if self.kit:
+        if self.kit or self.agent_dir:
             p = sb.exec("printenv PATH", actor="harness", log=False, timeout=20)
             path = f"{console.KIT_MOUNT}/bin:{p.stdout.strip() or '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'}"
         cast = console.CastWriter(ctx.run_dir / console.CAST, cols=self.size[0], rows=self.size[1],
@@ -368,6 +373,17 @@ class ConsoleAdapter(Adapter):
                 "files_watched": wall, "tripwires": trips.fired}
 
 
+def check_agent_dir(path: str) -> str:
+    """The absolute path of a local harness folder for --agent-dir, or ValueError saying what is wrong with it."""
+    p = Path(path).expanduser().resolve()
+    if not p.is_dir():
+        raise ValueError(f"--agent-dir {path}: not a folder")
+    if not (p / "bin").is_dir():
+        raise ValueError(f"--agent-dir {p}: a harness folder needs a bin/ folder holding the agent's launcher "
+                         "(it goes on the agent's PATH, as with a kit)")
+    return str(p)
+
+
 def make(name: str, **kw) -> Adapter:
     if name == "noop":
         return NoopAdapter()
@@ -394,10 +410,15 @@ def make(name: str, **kw) -> Adapter:
             relays.append({"port": int(m.group(1)), "host": m.group(2) or "host.docker.internal",
                            "to_port": int(m.group(3) or m.group(1))})
         kit = kw.get("agent_kit")
+        agent_dir = kw.get("agent_dir")
+        if agent_dir:
+            if kit:
+                raise ValueError("--agent-dir and --agent-kit are two ways to supply /opt/agent: give one")
+            agent_dir = check_agent_dir(agent_dir)
         if kit and "/" not in kit and ":" not in kit:
             kit = f"hypercube/kit-{kit}:latest"
         allow = [h.strip() for x in (kw.get("agent_allow") or []) for h in x.split(",") if h.strip()]
         return ConsoleAdapter(kw["agent_cmd"], kit=kit, allow=allow, relays=relays,
                               env=console.agent_launch_env(kw.get("agent_env") or []),
-                              size=console.parse_size(kw.get("console_size")))
+                              size=console.parse_size(kw.get("console_size")), agent_dir=agent_dir)
     raise ValueError(f"unknown adapter {name}")

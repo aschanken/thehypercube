@@ -127,6 +127,7 @@ export function fixtureApi(framePump, params) {
       return [...subs.values()].sort((x, y) => x.baseline - y.baseline || y.last_ts - x.last_ts);
     },
     subjectNames: async () => [],
+    experiments: async () => [],
     classes: async () => [],
     async compare(a, b) {
       const [subs, tasks] = await Promise.all([api.subjects(), F('tasks.json')]), all = subs.flatMap((s) => s.series.map((ser) => ({ sub: s, ser })));

@@ -107,6 +107,8 @@ const realApi = {
   campaign: (id) => get(`/api/campaigns/${id}`),
   launch: (cfg) => send('POST', '/api/campaigns', cfg),
   stop: (id) => send('POST', `/api/campaigns/${id}/stop`),
+  experiments: () => get('/api/experiments'),                         // paired A/B experiments, newest first
+  experiment: (id) => get(`/api/experiments/${encodeURIComponent(id)}`),   // record, both arms, schedule, paired report, compare_route
   hold: () => get('/api/hold'),
   pause: (now) => send('POST', '/api/pause', { now: !!now }),      // hold the cube; `now` cuts the attempt under way off
   resume: () => send('POST', '/api/resume'),
@@ -126,6 +128,7 @@ const realApi = {
   savePreset: (name, body) => send('PUT', `/api/presets/${encodeURIComponent(name)}`, body),
   operatorEnd: (sid) => fetch(`api/operator/${sid}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {}),
   output: (id) => get(`/api/runs/${id}/output`),
+  runContext: (id) => get(`/api/runs/${encodeURIComponent(id)}/context`),   // model log: context by category, prefix breaks, tool-call failures
   field: (id, against) => get(`/api/runs/${id}/field${qs({ against })}`),
   classes: () => get('/api/classes'),
   setClass: (key, cls) => send('PUT', `/api/classes/${key.split('/').map(encodeURIComponent).join('/')}`, { class: cls }),

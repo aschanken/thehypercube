@@ -68,7 +68,8 @@ class Sandbox:
                  services: list[dict] | None = None, base_image: str | None = None,
                  env: dict[str, str] | None = None, run_dir: Path | None = None,
                  kit_image: str | None = None, agent_allow: list[str] | None = None,
-                 relays: list[dict] | None = None):
+                 relays: list[dict] | None = None,
+                 labels: dict[str, str] | None = None, agent_dir: str | None = None):
         self.run_id = run_id
         self.image = image
         self.trace = trace
@@ -84,6 +85,9 @@ class Sandbox:
         # ({port, host, to_port}) forward a port on the sidecar to one service outside, such as a model server
         # on the host. All three are empty for every other adapter, and then nothing here differs.
         self.kit_image = kit_image
+        # A development run's harness: a folder on this machine, bind-mounted read-only at /opt/agent in place of a kit.
+        self.agent_dir = agent_dir
+        self.labels = labels or {}   # extra labels on the task container (a rebuilt room says what it was rebuilt from)
         self.agent_allow = agent_allow or []
         self.relays = relays or []
         self.name = f"hc-{run_id}"
@@ -130,7 +134,11 @@ class Sandbox:
             self.sidecars.append(name)
             kit = ["--volumes-from", f"{name}:ro"]
             self.trace.emit("harness", "kit.mount", image=self.kit_image, at="/opt/agent")
+        if self.agent_dir:
+            kit = ["-v", f"{self.agent_dir}:/opt/agent:ro"]
+            self.trace.emit("harness", "kit.mount", dir=self.agent_dir, at="/opt/agent")
         args = ["run", "-d", "--name", self.name, "--hostname", "sandbox", "--label", "hypercube=1",
+                *(x for k, v in self.labels.items() for x in ("--label", f"{k}={v}")),
                 "--network", self.net, "--network-alias", "sandbox",
                 *limit_args(self.resources.get("cpus", 2), self.resources.get("memory", "2g"),
                             self.resources.get("pids", 1024)), *kit]
