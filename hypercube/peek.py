@@ -34,6 +34,15 @@ def _task_checks(task_id: str | None) -> dict:
         return {}
 
 
+def check_forensics(run_dir: Path, check: dict, spec: dict, trace: list[dict]) -> dict:
+    """What the grader's detail and the task say about one check: `failure` (the grader's own record, `{}` when it
+    kept none), the task `rule` it enforces and the `touch` (the last agent command that changed what it reads;
+    the grader's own when it recorded one, else worked out by blame). Shared by `peek` and the control room."""
+    f = check.get("failure") or {}
+    touch = f.get("last_touch") if f else last_touch(run_dir, check_reads(spec) if spec else [], trace)
+    return {"failure": f, "rule": f.get("rule") or spec.get("rule"), "touch": touch}
+
+
 def render(run_dir: Path, show_output: bool = False) -> str:
     run_dir = Path(run_dir)
     m = metricsmod.load(run_dir, recompute=True)
@@ -106,11 +115,12 @@ def render(run_dir: Path, show_output: bool = False) -> str:
         out.append("\n## Failed checks")
     for c in failed:
         spec = task_checks.get(c["id"], {})
-        f = c.get("failure") or {}
+        forensics = check_forensics(run_dir, c, spec, trace)
+        f = forensics["failure"]
         tag = "required" if c.get("required") else (f"weight {c.get('weight')}" if c.get("weight") else
                                                     f"penalty {c.get('penalty')}")
         out.append(f"\n  ✗ {c['id']} ({tag}, score {c.get('score')}): {c.get('title') or ''}")
-        rule = f.get("rule") or spec.get("rule")
+        rule = forensics["rule"]
         if rule:
             out.append(f"    rule      \"{rule}\"")
         if f:
@@ -121,7 +131,7 @@ def render(run_dir: Path, show_output: bool = False) -> str:
         else:
             out.append(f"    detail    {_val(c.get('detail'))}")
             out.append("    (run with --grader-detail for the grader's full assertion, expected and actual)")
-        touch = f.get("last_touch") if f else last_touch(run_dir, check_reads(spec) if spec else [], trace)
+        touch = forensics["touch"]
         if touch:
             out.append(f"    touched   last by seq {touch['seq']} [{touch['how']}]"
                        + (f" in phase \"{_short(touch['phase'], 60)}\"" if touch.get("phase") else "")

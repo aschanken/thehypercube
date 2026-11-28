@@ -13,7 +13,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "hypercube/control/static/index.html?fixtures"
-SCREENS = ["#/", "#/archive", "#/launch", "#/guide", "#/room/calc-web"]
+SCREENS = ["#/", "#/archive", "#/archive?lens=matrix", "#/archive?lens=ledger", "#/archive?lens=attempts", "#/launch", "#/guide",
+           "#/room/calc-web"]
 
 
 @pytest.fixture(scope="module")
@@ -48,9 +49,10 @@ def test_screen_loads_clean(site, browser, screen):
     page.wait_for_selector("main#main", timeout=10000)
     page.wait_for_timeout(1200)
     text = page.inner_text("main#main")
+    faults = page.locator(".state--error").count()
     page.close()
     assert not errors, errors
-    assert "The mechanism did not answer" not in text
+    assert not faults, text   # a screen whose data call failed says so in a fault plate
     assert len(text.strip()) > 40
 
 

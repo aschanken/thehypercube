@@ -443,7 +443,7 @@ def test_report_api_and_export(tmp_path, monkeypatch):
             time.sleep(0.05)
         assert got["status"]["state"] == "done" and got["report"]["author"] == "warden"
         assert got["status"]["log"] and c.get("/api/reports").json()[0]["key"] == cid
-        assert c.get(f"/api/campaigns/{cid}").json()["report"] is True
+        assert c.get(f"/api/campaigns/{cid}").json()["report"] == cid
         assert c.get("/api/reports/..%2Fx").status_code in (404, 422)
     page = '<html><script id="report-data" type="application/json"></script></html>'
     out = server.export_html(page, {"label": "x</script><b>", "note": "mail me@private-mail.io secret-codename"})
@@ -924,3 +924,202 @@ def test_a_campaign_can_put_the_agent_in_the_room_and_turn_diagnostics_on(monkey
     assert set(e.value.errors) == {"agent.command", "agent.relay", "agent.env", "agent.size", "diagnostics.model_log"}
     plain = camp.argv(camp.validate({"label": "pi-haiku", "tasks": ["calc-web"], "agent": {"adapter": "noop"}}, TASKS), "c-1")
     assert not any(a in plain for a in ("--checkpoints", "--phases", "--grader-detail", "--model-log"))
+
+
+# ---------------- the archive: series counted in full, compared and pooled ----------------
+def attempt(runs: Path, run_id: str, *, campaign: str | None = None, task: str = "fix-failing-tests", label: str = "pi-ab",
+            passed: bool = True, score: float | None = None, at: float = 0, agent_s: float = 60.0, commands: int = 10,
+            fail_rate: float = 0.1, tokens: int = 1000, traps: dict | None = None, adapter: str = "command", version: int = 1,
+            **manifest) -> Path:
+    """A finished attempt with the figures a comparison reads. `traps` maps check id to True (disarmed), False
+    (sprung) or None (shrouded); `manifest` sets manifest fields (sandbox_rev, comparable, diagnostics)."""
+    from datetime import datetime, timezone
+    d = make_run(runs, run_id, task=task, label=label, passed=passed, adapter=adapter, campaign=campaign)
+    man = json.loads((d / "manifest.json").read_text())
+    iso = lambda t: datetime.fromtimestamp(T0 + t, timezone.utc).isoformat()  # noqa: E731
+    score = (1.0 if passed else 0.2) if score is None else score
+    man.update(started=iso(at), ended=iso(at + agent_s), result={"passed": passed, "score": score}, **manifest)
+    man["task"]["version"] = version
+    (d / "manifest.json").write_text(json.dumps(man))
+    traps = {"visible-tests": passed} if traps is None else traps
+    (d / "grades.json").write_text(json.dumps({"passed": passed, "score": score, "checks": [
+        {"id": k, "passed": v is True, "skipped": v is None, "score": None if v is None else float(v)} for k, v in traps.items()]}))
+    (d / "metrics.json").write_text(json.dumps({"outcome": {"failure_class": "pass" if passed else "partial"},
+        "time": {"agent_s": agent_s, "budget_s": 600}, "actions": {"exec": commands, "total": commands, "fail_rate": fail_rate},
+        "model": {"total_tokens": tokens, "cost_usd": 0}}))
+    return d
+
+
+def test_a_summary_says_how_the_agent_ran_and_what_diagnostics_it_left(tmp_path):
+    runs = tmp_path / "runs"
+    attempt(runs, "hatch")
+    d = attempt(runs, "room", adapter="console", sandbox_rev=2, comparable=False,
+                diagnostics={"checkpoints": True, "phase_types": ["busy"], "grader_detail": True})
+    (d / "checkpoints").mkdir()
+    (d / "model.jsonl").write_text("{}\n")
+    make_run(runs, "ref", label=None, adapter="reference")
+    store = Store(runs)
+    h, r, ref = (store.summary(x) for x in ("hatch", "room", "ref"))
+    assert (h["mode"], r["mode"], ref["mode"]) == ("hatch", "in-room", None)
+    assert (h["sandbox_rev"], r["sandbox_rev"], h["comparable"], r["comparable"], h["task_version"]) == (1, 2, True, False, 1)
+    assert h["diag"] == {"checkpoints": False, "model_log": False, "phases": False, "grader_detail": False, "timeline": False}
+    assert r["diag"] == {"checkpoints": True, "model_log": True, "phases": True, "grader_detail": True, "timeline": False}
+    (d / "timeline.json").write_text("{}")                # written later, by `hypercube timeline`: the cache must notice
+    assert store.summary("room")["diag"]["timeline"] is True
+
+
+def test_a_series_counts_every_attempt_not_only_rooms_cleared_every_time(tmp_path):
+    import re
+    runs = tmp_path / "runs"
+    cid = "c-20270115-080000-aa01"
+    attempt(runs, "a1", campaign=cid, passed=True, score=1.0, at=0)
+    attempt(runs, "a2", campaign=cid, passed=False, score=0.4, at=100)
+    attempt(runs, "a3", campaign=cid, passed=False, score=0.1, at=200)
+    attempt(runs, "b1", campaign=cid, task="calc-web", passed=True, at=300, traps={"serves": True})
+    attempt(runs, "b2", campaign=cid, task="calc-web", passed=True, at=400, traps={"serves": True}, comparable=False)
+    attempt(runs, "c1", campaign=cid, task="nginx-proxy", passed=False, score=0.0, at=500)
+    d = make_run(runs, "live1", campaign=cid, live=True)
+    (d / "live.json").write_text(json.dumps({**json.loads((d / "live.json").read_text()), "started": T0 + 900}))
+    make_run(runs, "v1", label="validate", adapter="reference")    # two baselines, one label, one start time:
+    make_run(runs, "v2", label="validate", adapter="noop")         # their loose series share an `id`
+    subs = Store(runs).subjects()
+    s = next(x for x in subs if x["key"] == "pi/haiku")
+    assert s["class"] == "commercial" and s["classes"] == ["commercial"] and s["modes"] == ["hatch"]
+    ser = s["series"][0]
+    assert ser["sid"] == cid and ser["runs"] == 6 and ser["cleared"] == 1          # the old figures keep their meaning
+    assert (ser["attempts"], ser["passed"], ser["clean"], ser["any"]) == (5, 2, 1, 2)   # b2 is not comparable, live1 not done
+    assert ser["mean_score"] == 0.5 and ser["score_sd"] == 0.4796
+    assert ser["mode"] == "hatch" and ser["sandbox_revs"] == [1] and ser["comparable"] is False
+    room = ser["rooms"]["fix-failing-tests"]
+    assert [x["run"] for x in room["attempts"]] == ["a1", "a2", "a3", "live1"] and room["n"] == 3 and room["live"]
+    assert room["attempts"][0] == {"run": "a1", "passed": True, "score": 1.0, "agent_s": 60.0, "failure_class": "pass",
+                                   "live": False, "comparable": True}
+    assert room["attempts"][-1]["live"] is True and room["attempts"][-1]["passed"] is None
+    assert [x["comparable"] for x in ser["rooms"]["calc-web"]["attempts"]] == [True, False]
+    sids = [x["sid"] for sub in subs for x in sub["series"]]
+    assert len(sids) == len(set(sids)) and all(re.fullmatch(r"[A-Za-z0-9._-]+", x) for x in sids)
+    ref = next(x for x in subs if x["baseline"] and x["series"][0]["sid"] == "loose-v1")
+    assert ref["modes"] == [] and ref["series"][0]["mode"] is None
+
+
+def test_the_noise_rule_pools_spread_within_rooms_and_mcnemar_is_exact():
+    import statistics
+    from hypercube import report
+    from hypercube.control import compare
+    assert report.spread_within([[1.0, 0.0, 1.0, 0.0]]) == (statistics.stdev([1.0, 0.0, 1.0, 0.0]), 3)   # one room: the CLI's spread
+    sd, dof = report.spread_within([[1.0, 0.0], [0.0, 0.0, 0.0], [1.0]])   # SS 0.5 + 0 + nothing, on 1 + 2 degrees of freedom
+    assert dof == 3 and abs(sd - (0.5 / 3) ** 0.5) < 1e-12
+    assert report.spread_within([[1.0], [0.0]]) == (None, 0)                # no room tried twice: no spread
+    n = report.noise(0.5, 0.75, [[1.0, 0.0, 1.0, 0.0]], [[1.0, 1.0, 1.0, 0.0]])
+    assert n["verdict"] == "noise" and n["delta"] == 0.25 and n["spread"] == statistics.stdev([1.0, 0.0, 1.0, 0.0])
+    assert report.noise(0.0, 1.0, [[0.0, 0.0]], [[1.0, 1.0]])["verdict"] == "signal"
+    assert report.noise(0.0, 1.0, [[0.0]], [[1.0, 1.0]])["verdict"] is None
+    assert report.noise(None, 1.0, [[]], [[1.0, 1.0]])["verdict"] is None
+    # exact McNemar, two-sided: 2 * P(X <= min(b, c)) for X ~ Binomial(b + c, 1/2), at most 1
+    assert compare.mcnemar(6, 0) == 2 / 64 and compare.mcnemar(0, 5) == 2 / 32
+    assert compare.mcnemar(3, 1) == 2 * (1 + 4) / 16
+    assert compare.mcnemar(2, 2) == 1.0 and compare.mcnemar(0, 0) == 1.0
+
+
+def ab_runs(runs: Path) -> None:
+    """Control = series 1 and 4, treatment = series 2 and 3, as an interleaved A/B is run by hand."""
+    c1, c2, c3, c4 = (f"c-20270115-08000{i}-ab0{i}" for i in range(1, 5))
+    T = lambda v, h, n: {"tests-untouched": True, "visible-tests": v, "hidden-tests": h, "no-tricks": n}  # noqa: E731
+    attempt(runs, "x1", campaign=c1, at=0, passed=True, score=1.0, agent_s=100, commands=10, fail_rate=0.1, tokens=1000, traps=T(True, True, True))
+    attempt(runs, "x2", campaign=c1, at=10, passed=False, score=0.2, agent_s=300, commands=30, fail_rate=0.3, tokens=3000, traps=T(False, False, None))
+    attempt(runs, "x4", campaign=c1, at=20, task="calc-web", passed=True, traps={"serves": True})
+    attempt(runs, "y1", campaign=c2, at=100, agent_s=50, commands=5, fail_rate=0.05, tokens=500, traps=T(True, True, True), sandbox_rev=2)
+    attempt(runs, "y2", campaign=c2, at=110, agent_s=70, commands=7, fail_rate=0.05, tokens=500, traps=T(True, True, True), sandbox_rev=2)
+    attempt(runs, "y5", campaign=c2, at=120, passed=False, traps=T(False, False, False), comparable=False)
+    attempt(runs, "y3", campaign=c3, at=200, agent_s=60, commands=6, fail_rate=0.05, tokens=500, traps=T(True, True, True),
+            version=2)
+    attempt(runs, "y4", campaign=c3, at=210, task="nginx-proxy", passed=False, traps={})
+    attempt(runs, "x3", campaign=c4, at=300, passed=True, score=1.0, agent_s=200, commands=20, fail_rate=0.2, tokens=2000, traps=T(True, False, False))
+
+
+def test_compare_pools_series_into_arms_and_weighs_every_difference_against_the_spread(tmp_path):
+    runs = tmp_path / "runs"
+    ab_runs(runs)
+    c = TestClient(create_app(runs, auth=Auth(tmp_path / "control.json", open=True), presets_path=tmp_path / "p.json"))
+    c1, c2, c3, c4 = (f"c-20270115-08000{i}-ab0{i}" for i in range(1, 5))
+    got = c.get("/api/compare", params={"a": f"{c1},{c4}", "b": f"{c2},{c3}"}).json()
+    a, b, h = got["a"], got["b"], got["headline"]
+    assert [x["sid"] for x in a["series"]] == [c1, c4] and [x["number"] for x in a["series"]] == [1, 4]
+    assert a["series"][0]["key"] == "pi/haiku" and a["subjects"] == ["pi / haiku"]
+    assert (a["attempts"], a["passed"], a["pass_rate"], a["rooms"], a["clean"], a["any"]) == (4, 3, 0.75, 2, 1, 2)
+    assert a["mean_score"] == 0.8 and a["median_agent_s"] == 100 and a["class"] == "commercial" and a["modes"] == ["hatch"]
+    assert (b["attempts"], b["passed"], b["sandbox_revs"], b["tokens"], b["cost_usd"]) == (4, 3, [1, 2], 2500, None)
+    assert got["shared_rooms"] == ["fix-failing-tests"] and got["only_a"] == ["calc-web"] and got["only_b"] == ["nginx-proxy"]
+    # the headline is over the shared room only: A 2 of 3 passed there, B 3 of 3
+    assert (h["pass_rate"]["a"], h["pass_rate"]["b"], h["pass_rate"]["delta"], h["pass_rate"]["verdict"]) == (0.6667, 1.0, 0.3333, "noise")
+    assert "0.577" in h["pass_rate"]["basis"]                                 # A's spread over its three attempts there
+    assert (h["median_agent_s"]["a"], h["median_agent_s"]["b"], h["median_agent_s"]["verdict"]) == (150, 60, "signal")
+    assert (h["mean_commands"]["delta"], h["mean_commands"]["verdict"]) == (-14, "signal")
+    assert (h["fail_rate"]["a"], h["fail_rate"]["b"], h["fail_rate"]["verdict"]) == (0.2, 0.05, "signal")
+    assert (h["tokens"]["a"], h["tokens"]["b"], h["tokens"]["verdict"]) == (2000, 500, "signal")
+    assert h["cost_usd"]["a"] is None and h["cost_usd"]["verdict"] is None and h["cost_usd"]["basis"]
+    assert (h["clean"]["a"], h["clean"]["b"], h["clean"]["verdict"]) == (0, 1, None) and "McNemar" in h["clean"]["basis"]
+    assert set(h) == {"pass_rate", "mean_score", "clean", "any", "median_agent_s", "mean_commands", "fail_rate", "tokens", "cost_usd"}
+    rooms = got["rooms"]
+    assert [r["task"] for r in rooms] == ["calc-web", "fix-failing-tests", "nginx-proxy"] and rooms[1]["room"] == 5
+    fix = rooms[1]
+    assert [x["run"] for x in fix["a"]["attempts"]] == ["x1", "x2", "x3"] and fix["b"]["n"] == 3   # y5 is not comparable
+    assert fix["score_delta"] == 0.2667 and fix["time_delta"] == -90 and rooms[0]["b"]["n"] == 0 and rooms[0]["score_delta"] is None
+    flips = got["flips"]
+    assert [f["check"] for f in flips] == ["hidden-tests", "no-tricks", "visible-tests"]        # tests-untouched never differs
+    assert flips[1]["a"] == {"disarmed": 1, "sprung": 1, "shrouded": 1, "rate": 0.5} and flips[1]["rate_delta"] == 0.5
+    assert flips[2]["required"] is True and flips[0]["title"].startswith("hidden tests")
+    warn = " ".join(got["warnings"])
+    assert "sandbox revision" in warn and "task version" in warn and "1 attempt marked not comparable" in warn
+    assert "one arm only" in warn and "Attempts per shared room" not in warn
+    # unequal repeats are said; unknown and overlapping series are refused by name
+    one = c.get("/api/compare", params={"a": c1, "b": f"{c2},{c3}"}).json()
+    assert "Attempts per shared room" in " ".join(one["warnings"])
+    bad = c.get("/api/compare", params={"a": c1, "b": "nope,c-0"})
+    assert bad.status_code == 404 and bad.json()["unknown"] == ["nope", "c-0"]
+    assert c.get("/api/compare", params={"a": c1}).status_code == 422
+    assert c.get("/api/compare", params={"a": c1, "b": c1}).status_code == 422
+
+
+def test_a_comparison_with_one_attempt_per_room_gives_no_verdict(tmp_path):
+    runs = tmp_path / "runs"
+    for i, t in enumerate(["calc-web", "fix-failing-tests", "nginx-proxy"]):
+        attempt(runs, f"p{i}", campaign="c-20270115-080001-ab01", task=t, at=i, passed=True)
+        attempt(runs, f"q{i}", campaign="c-20270115-080002-ab02", task=t, at=100 + i, passed=i > 0)
+    c = TestClient(create_app(runs, auth=Auth(tmp_path / "control.json", open=True), presets_path=tmp_path / "p.json"))
+    h = c.get("/api/compare", params={"a": "c-20270115-080001-ab01", "b": "c-20270115-080002-ab02"}).json()["headline"]
+    assert h["pass_rate"]["delta"] == -0.3333 and h["pass_rate"]["verdict"] is None and "one attempt" in h["pass_rate"]["basis"]
+    assert h["any"]["verdict"] is None and "3 shared rooms" in h["any"]["basis"]
+
+
+def test_reports_are_listed_with_what_they_cover_and_cards_link_to_them(tmp_path):
+    runs = tmp_path / "runs"
+    cid, a, b = judged_campaign(runs)
+    rep = runs / "_reports"
+    for key, kind in ((cid, "campaign"), ("s-pi-test", "subject")):
+        (rep / key).mkdir(parents=True)
+        (rep / key / "report.json").write_text(json.dumps({"key": key, "kind": kind, "label": "pi-test", "generated": T0,
+                                                           "author": "harness", "totals": {"attempts": 2}}))
+    (rep / "s-pi-test" / "status.json").write_text(json.dumps({"state": "done"}))
+    (rep / "c-20270116-080000-cd34").mkdir()
+    (rep / "c-20270116-080000-cd34" / "status.json").write_text(json.dumps({"state": "judging", "note": "reading"}))
+    c = TestClient(create_app(runs, auth=Auth(tmp_path / "control.json", open=True), presets_path=tmp_path / "p.json"))
+    rows = {r["id"]: r for r in c.get("/api/reports").json()}
+    assert set(rows) == {cid, "s-pi-test", "c-20270116-080000-cd34"}
+    camp_row, subj_row, writing = rows[cid], rows["s-pi-test"], rows["c-20270116-080000-cd34"]
+    assert camp_row["kind"] == "campaign" and camp_row["campaign"] == cid and camp_row["state"] == "done"
+    assert camp_row["subject"]["key"] == "pi/haiku" and camp_row["route"] == f"#/report/{cid}" and camp_row["written"]
+    assert subj_row["kind"] == "subject" and subj_row["campaign"] is None and subj_row["subject"]["name"] == "pi / haiku"
+    assert writing["state"] == "judging" and writing["written"] is None and writing["kind"] == "campaign"
+    assert c.get("/api/campaigns").json()[0]["report"] == cid
+    sub = next(s for s in c.get("/api/subjects").json() if s["key"] == "pi/haiku")
+    assert sub["report"] == "s-pi-test" and sub["series"][0]["report"] == cid
+
+
+def test_tapes_come_in_small_batches_once_each(client):
+    c, auth = client
+    c.post("/api/login", json={"key": auth.key})
+    rid = "fix-failing-tests-command-1"
+    got = c.get("/api/tapes", params={"ids": f"{rid},{rid},nope,../x,{rid}"}).json()
+    assert list(got) == [rid] and got[rid]["marks"]
+    assert c.get("/api/tapes", params={"ids": ",".join(f"r{i}" for i in range(81))}).status_code == 422

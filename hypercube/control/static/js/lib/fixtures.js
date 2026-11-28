@@ -102,6 +102,45 @@ export function fixtureApi(framePump, params) {
     presets: () => F('presets.json'),
     async validate(config) { const fields = {}; if (!config.label) fields.label = 'a subject needs a name'; if (!config.tasks.length) fields.tasks = 'choose at least one room'; if (config.agent.adapter === 'command' && !/\{prompt(_file)?\}/.test(config.agent.command || '')) fields['agent.command'] = 'the template needs {prompt_file} or {prompt}'; if (config.agent.adapter === 'openai-tools' && !config.agent.endpoint) fields['agent.endpoint'] = 'an endpoint is required'; return { ok: !Object.keys(fields).length, config, fields }; },
     async console() { return { text: 'hypercube run fix-failing-tests git-merge-conflict ci-pipeline-fix dep-conflict nginx-proxy db-migration --label pi-haiku-3 --agent command\n[1/6] fix-failing-tests   PASS  1.00   5 min 12 s   34 commands\n[2/6] git-merge-conflict  FAIL  0.50  10 min 55 s   71 commands   partial\n[3/6] ci-pipeline-fix     build 4.1s  seal 0.4s  agent ...' }; },
+    // The Archive on the board: subjects, series and a comparison put together from runs.json in the server's shapes.
+    // A label is read as harness-model, a campaign is a series, loose runs under one label are one series.
+    async subjects() {
+      const [runs, camps] = await Promise.all([api.runs(), F('campaigns.json').catch(() => [])]);
+      const notes = Object.fromEntries(camps.map((c) => [c.id, c.config?.notes])), subs = new Map();
+      for (const r of runs.filter((x) => !x.stopped && !x.lost && x.task).slice().sort((x, y) => x.started_ts - y.started_ts)) {
+        const base = r.baseline, [harness, ...rest] = String(r.label || r.subject || 'subject').replace(/-\d+$/, '').split('-');
+        const key = base ? `baseline/${r.subject}` : `${harness}/${rest.join('-') || harness}`;
+        let sub = subs.get(key); if (!sub) subs.set(key, sub = { key, name: key.split('/').join(' / '), harness: base ? 'baseline' : harness, model: base ? r.subject : rest.join('-') || harness, setup: [], baseline: !!base, guessed: !base, labels: [], class: base ? null : 'commercial', modes: base ? [] : ['hatch'], series: [], last_ts: 0, live: null });
+        if (r.label && !sub.labels.includes(r.label)) sub.labels.push(r.label);
+        const sid = r.campaign || `loose:${r.label || r.subject}`;
+        let ser = sub.series.find((x) => x.sid === sid); if (!ser) sub.series.push(ser = { id: sid, sid, campaign: r.campaign || null, label: r.label, trial: false, started: r.started, started_ts: r.started_ts, last_ts: 0, note: notes[r.campaign] || null, live: false, rooms: {}, mode: base ? null : 'hatch', sandbox_revs: [1], comparable: true, number: sub.series.length + 1, _runs: [] });
+        const c = ser.rooms[r.task] || (ser.rooms[r.task] = { n: 0, cleared: 0, best: null, live: false, run: null, attempts: [] });
+        c.run = r.run_id; c.attempts.push({ run: r.run_id, passed: r.live ? null : !!r.passed, score: r.score ?? null, agent_s: r.agent_s ?? null, failure_class: r.failure_class || null, live: !!r.live, comparable: true });
+        if (r.live) { c.live = ser.live = true; sub.live = { run_id: r.run_id, task: r.task }; } else { c.n++; c.cleared += r.passed ? 1 : 0; c.best = Math.max(c.best || 0, r.score || 0); ser._runs.push(r); }
+        ser.last_ts = Math.max(ser.last_ts, r.started_ts); sub.last_ts = Math.max(sub.last_ts, r.started_ts);
+      }
+      for (const sub of subs.values()) for (const ser of sub.series) {
+        const done = ser._runs, cells = Object.values(ser.rooms).filter((c) => c.n), sc = done.map((r) => r.score).filter((x) => x != null); delete ser._runs;
+        Object.assign(ser, { runs: done.length, attempts: done.length, passed: done.filter((r) => r.passed).length, entered: cells.length, cleared: cells.filter((c) => c.cleared === c.n).length, clean: cells.filter((c) => c.cleared === c.n).length, any: cells.filter((c) => c.cleared).length,
+          repeat: Math.max(0, ...cells.map((c) => c.n)), mean_score: sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : null, score_sd: null, cost_usd: done.some((r) => r.cost_usd != null) ? done.reduce((a, r) => a + (r.cost_usd || 0), 0) : null, tokens: done.reduce((a, r) => a + (r.tokens || 0), 0) || null, agent_s: done.reduce((a, r) => a + (r.agent_s || 0), 0) });
+      }
+      return [...subs.values()].sort((x, y) => x.baseline - y.baseline || y.last_ts - x.last_ts);
+    },
+    subjectNames: async () => [],
+    classes: async () => [],
+    async compare(a, b) {
+      const [subs, tasks] = await Promise.all([api.subjects(), F('tasks.json')]), all = subs.flatMap((s) => s.series.map((ser) => ({ sub: s, ser })));
+      const arm = (ids) => { const es = all.filter((e) => ids.includes(e.ser.sid)), list = es.flatMap((e) => Object.entries(e.ser.rooms).flatMap(([task, c]) => c.attempts.filter((x) => !x.live).map((x) => ({ ...x, task })))), sc = list.map((x) => x.score).filter((x) => x != null);
+        return { es, list, out: { series: es.map((e) => ({ sid: e.ser.sid, subject: e.sub.key, name: e.sub.name, number: e.ser.number, note: e.ser.note, campaign: e.ser.campaign, started_ts: e.ser.started_ts })), subjects: [...new Set(es.map((e) => e.sub.name))], attempts: list.length, passed: list.filter((x) => x.passed).length, pass_rate: list.length ? list.filter((x) => x.passed).length / list.length : null,
+          rooms: new Set(list.map((x) => x.task)).size, mean_score: sc.length ? sc.reduce((p, q) => p + q, 0) / sc.length : null, class: es[0]?.sub.class || null, modes: [...new Set(es.flatMap((e) => e.sub.modes))], sandbox_revs: [1] } }; };
+      const A = arm(a), B = arm(b), shared = tasks.filter((t) => A.list.some((x) => x.task === t.id) && B.list.some((x) => x.task === t.id));
+      const cell = (list, task) => { const at = list.filter((x) => x.task === task), sc = at.map((x) => x.score).filter((x) => x != null), ok = at.filter((x) => x.passed).map((x) => x.agent_s).sort((p, q) => p - q); return { attempts: at, n: at.length, passed: at.filter((x) => x.passed).length, mean_score: sc.length ? sc.reduce((p, q) => p + q, 0) / sc.length : null, median_agent_s: ok.length ? ok[Math.floor(ok.length / 2)] : null }; };
+      const rows = shared.map((t) => { const x = cell(A.list, t.id), y = cell(B.list, t.id); return { task: t.id, room: t.room, title: t.title, a: x, b: y, score_delta: x.mean_score != null && y.mean_score != null ? y.mean_score - x.mean_score : null, time_delta: x.median_agent_s != null && y.median_agent_s != null ? y.median_agent_s - x.median_agent_s : null }; });
+      const on = (list) => list.filter((x) => shared.some((t) => t.id === x.task)), rate = (l) => (l.length ? l.filter((x) => x.passed).length / l.length : null), mean = (l) => { const sc = l.map((x) => x.score).filter((x) => x != null); return sc.length ? sc.reduce((p, q) => p + q, 0) / sc.length : null; };
+      const head = (f) => { const x = f(on(A.list)), y = f(on(B.list)); return { a: x, b: y, delta: x != null && y != null ? y - x : null, verdict: null, basis: 'The design board shows the layout only: it does not test a difference for noise.' }; };
+      return { a: A.out, b: B.out, shared_rooms: shared.map((t) => t.id), only_a: [...new Set(A.list.map((x) => x.task))].filter((t) => !shared.some((s) => s.id === t)), only_b: [...new Set(B.list.map((x) => x.task))].filter((t) => !shared.some((s) => s.id === t)),
+        headline: { pass_rate: head(rate), mean_score: head(mean) }, rooms: rows, flips: [], warnings: ['Fixture data: figures are synthetic and no trap detail is kept.'] };
+    },
     reports: async () => [],
     writeReport: async (body) => ({ key: body.campaign || `s-${body.label}`, status: { state: 'judging' } }),
     reportUrl: (key) => `report/index.html?src=${encodeURIComponent(`${BASE}reports/${key}.json`)}`,

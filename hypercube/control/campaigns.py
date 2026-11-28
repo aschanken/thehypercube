@@ -299,8 +299,8 @@ class Campaigns:
         return sorted(d.name for d in self.dir.iterdir() if (d / "campaign.json").exists())
 
     # ---------------- views ----------------
-    def _view(self, c: dict, with_runs: bool = False) -> dict:
-        runs = self.store.runs(campaign=c["id"])
+    def _view(self, c: dict, with_runs: bool = False, runs: list[dict] | None = None) -> dict:
+        runs = self.store.runs(campaign=c["id"]) if runs is None else runs
         done = [r for r in runs if not r["live"] and not r["lost"] and not r["stopped"]]   # graded attempts only
         total = len(c["config"]["tasks"]) * c["config"]["repeat"]
         out = {k: c.get(k) for k in ("id", "label", "status", "created", "started", "ended", "config", "error", "pid", "reported",
@@ -320,7 +320,7 @@ class Campaigns:
                            if c["status"] == "paused" else None),
                    model_server=model_server(c["config"]),
                    requeued=sum(1 for r in runs if r.get("paused") or (r["lost"] and c["status"] in ("paused", "running"))),
-                   report=(self.store.runs_dir / "_reports" / c["id"] / "report.json").exists())
+                   report=c["id"] if (self.store.runs_dir / "_reports" / c["id"] / "report.json").exists() else None)
         if with_runs:
             out["runs"] = list(reversed(runs))
         return out
@@ -384,7 +384,14 @@ class Campaigns:
     def list(self) -> list[dict]:
         with self._lock:
             self.tick()
-            return sorted((self._view(self._load(i)) for i in self._ids()), key=lambda c: c["created"], reverse=True)
+            # one walk of the runs folder for the whole list, not one a campaign: the list is asked for every two
+            # seconds by the housekeeping loop, and a walk a campaign was tens of thousands of stats each time
+            by: dict[str, list[dict]] = {}
+            for r in self.store.runs():
+                if r["campaign"]:
+                    by.setdefault(r["campaign"], []).append(r)
+            return sorted((self._view(self._load(i), runs=by.get(i, [])) for i in self._ids()),
+                          key=lambda c: c["created"], reverse=True)
 
     def get(self, cid: str) -> dict:
         with self._lock:

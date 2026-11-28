@@ -1,53 +1,85 @@
-// The archive: every campaign and attempt. Filter by subject, room and outcome, compare subjects room by
-// room, open or replay any run. Each run wears its tape as a fingerprint. Machine world.
-import { html, cx, useState, useRef, useEffect } from '../lib/h.js';
+// The archive: the machine's inspection gallery. One fixed frame, and four lenses that slide in and out of it
+// on a rail: floor plans (a card a subject), the matrix (subjects by rooms), campaigns and reports, and the log
+// of attempts. The scope strip above them never moves and narrows every lens at once; the compare dock below
+// collects series into two bays from any lens. Scope, lens and bays live in the address, so a view can be
+// reloaded or handed to someone. Machine world.
+import { html, cx, useState, useRef, useEffect, useMemo } from '../lib/h.js';
 import { api } from '../lib/api.js';
-import { rooms, des, liveRuns, campaigns } from '../lib/store.js';
-import { Subjects } from '../components/subjects.js';
-import { Plate, Lamp, Numeral, Outcome, Btn, Icon, Empty, Async, useAsync, Tape, Chip, Seg, Progress } from '../components/ui.js';
-import { ago, clockStr, score, usd, compact, pct, stamp, isBase, voided, outcome, plural, campWord } from '../lib/fmt.js';
+import { liveRuns, campaigns } from '../lib/store.js';
+import { Btn, Empty, Async, useAsync, Seg } from '../components/ui.js';
+import { isBase, voided, plural } from '../lib/fmt.js';
+import { sidOf } from '../components/archive/parts.js';
+import { FloorLens } from '../components/archive/floor.js';
+import { MatrixLens } from '../components/archive/matrix.js';
+import { LedgerLens, AttemptsLens } from '../components/archive/ledger.js';
+import { Dock, Workbench } from '../components/archive/versus.js';
+import { Registry } from '../components/archive/registry.js';
 
-const RECENT = 10;   // the attempts card opens on this many
+const LENSES = [['floor', 'Floor plans'], ['matrix', 'Matrix'], ['ledger', 'Campaigns and reports'], ['attempts', 'Attempts']];
+const ids = (s) => (s ? String(s).split(',').filter(Boolean) : []);
+const read = (q) => ({ lens: LENSES.some(([k]) => k === q.lens) ? q.lens : q.subject || q.room ? 'attempts' : 'floor', cls: ['local', 'commercial'].includes(q.class) ? q.class : '', mode: ['in-room', 'hatch'].includes(q.mode) ? q.mode : '',
+  base: q.base === '1', void: q.void === '1', q: q.q || '', a: ids(q.a), b: ids(q.b), cmp: q.cmp === '1' });
+const write = (v) => { const p = new URLSearchParams(); if (v.lens !== 'floor') p.set('lens', v.lens); if (v.cls) p.set('class', v.cls); if (v.mode) p.set('mode', v.mode); if (v.base) p.set('base', '1'); if (v.void) p.set('void', '1'); if (v.q) p.set('q', v.q);
+  if (v.a.length) p.set('a', v.a.join(',')); if (v.b.length) p.set('b', v.b.join(',')); if (v.cmp) p.set('cmp', '1'); const s = p.toString(); return `#/archive${s ? `?${s}` : ''}`; };
 
 export function ArchiveView({ query }) {
-  const st = useAsync(async () => { const [runs, camps, subs] = await Promise.all([api.runs({}), api.campaigns(), api.subjects()]); return { runs, camps, subs }; }, []);
-  // tapes are fetched for the rows on screen, whichever they are, and kept
-  const [tapes, setTapes] = useState({}), asked = useRef(new Set());
-  const wantTapes = (ids) => { const need = ids.filter((id) => !asked.current.has(id)); if (!need.length) return; need.forEach((id) => asked.current.add(id)); api.tapes(need).then((t) => setTapes((old) => ({ ...old, ...t })), () => need.forEach((id) => asked.current.delete(id))); };
+  const [v, setV] = useState(() => read(query)), up = (patch) => setV((old) => ({ ...old, ...patch }));
+  // a link into the archive (from a room, a campaign, a pasted address) resets the view; our own writes do not
+  const qkey = JSON.stringify(query), seen = useRef(qkey);
+  useEffect(() => { if (seen.current !== qkey) { seen.current = qkey; setV(read(query)); } }, [qkey]);
+  useEffect(() => { const h = write(v); if (location.hash !== h && location.hash.startsWith('#/archive')) history.replaceState(null, '', h); }, [v]);
+
+  const st = useAsync(async () => { const [runs, subs, reps] = await Promise.all([api.runs({}), api.subjects(), api.reports().catch(() => [])]); return { runs, subs, reps }; }, []);
+  // tapes are fetched for what is on screen, whichever attempts those are, and kept
+  const [tapes, setTapes] = useState({}), asked = useRef(new Set()), queue = useRef(new Set()), timer = useRef(0);
+  const want = (list) => { let any = false; for (const id of list) if (id && !asked.current.has(id)) { asked.current.add(id); queue.current.add(id); any = true; }
+    if (any && !timer.current) timer.current = setTimeout(() => { timer.current = 0; const need = [...queue.current]; queue.current.clear(); api.tapes(need).then((t) => setTapes((old) => ({ ...old, ...t })), () => need.forEach((id) => asked.current.delete(id))); }, 30); };
   // the archive follows the machine: when an attempt or a campaign ends, read it again
   const pulse = `${liveRuns.value.map((r) => r.run_id).join()}|${campaigns.value.map((c) => `${c.id}:${c.status}:${c.progress?.done}`).join()}`, first = useRef(true);
   useEffect(() => { if (first.current) { first.current = false; return undefined; } const t = setTimeout(st.reload, 800); return () => clearTimeout(t); }, [pulse]);
-  const [subject, setSubject] = useState(query.subject || ''), [room, setRoom] = useState(query.room || ''), [out, setOut] = useState('all'), [base, setBase] = useState(false), [n, setN] = useState(RECENT);
-  return html`<div class="archive"><${Async} state=${st} what="Reading the archive">${({ runs, camps, subs }) => {
+
+  // which way the lens travels on its rail
+  const order = LENSES.map(([k]) => k), was = useRef(v.cmp ? 'versus' : v.lens), dir = useRef('right'), now = v.cmp ? 'versus' : v.lens;
+  if (was.current !== now) { dir.current = now === 'versus' || (was.current !== 'versus' && order.indexOf(now) > order.indexOf(was.current)) ? 'right' : 'left'; was.current = now; }
+  const [registry, setRegistry] = useState(false);
+
+  const dock = useMemo(() => ({ a: v.a, b: v.b,
+    toggle: (bay, sids) => setV((old) => { const other = bay === 'a' ? 'b' : 'a', on = sids.every((id) => old[bay].includes(id)); const mine = on ? old[bay].filter((id) => !sids.includes(id)) : [...old[bay], ...sids.filter((id) => !old[bay].includes(id))]; const next = { ...old, [bay]: mine, [other]: old[other].filter((id) => !sids.includes(id)) }; return { ...next, cmp: next.cmp && next.a.length > 0 && next.b.length > 0 }; }),
+    swap: () => setV((old) => ({ ...old, a: old.b, b: old.a })), clear: () => up({ a: [], b: [], cmp: false }) }), [v.a, v.b]);
+
+  return html`<div class=${cx('archive', 'ax', (v.a.length || v.b.length) && 'has-dock')}><${Async} state=${st} what="Reading the archive">${({ runs, subs, reps }) => {
     if (!runs.length) return html`<${Empty} title="The archive is empty" action=${html`<${Btn} href="#/launch" kind="lamp" icon="plus">Send the first subject in<//>`}>No subject has entered a room yet. Every attempt launched from here or from a terminal is kept in the runs folder and shows up on this page.<//>`;
-    const shown = runs.filter((r) => (base || !isBase(r)) && (!subject || r.who?.key === subject || (r.subject || r.label) === subject) && (!room || r.task === room) && (out === 'all' || (out === 'live' ? r.live : out === 'pass' ? r.passed && !voided(r) : r.passed === false && !voided(r) && !r.live)));
-    wantTapes(shown.slice(0, n).map((r) => r.run_id));
+    const camps = campaigns.value, needle = v.q.trim().toLowerCase();
+    const bySid = new Map(); subs.forEach((sub) => sub.series.forEach((ser) => bySid.set(sidOf(ser), { sub, ser })));
+    const hay = (sub) => [sub.name, ...(sub.labels || []), ...sub.series.map((s) => s.note || '')].join(' ').toLowerCase();
+    const inScope = (sub) => (v.base || !sub.baseline) && (!v.cls || sub.class === v.cls) && (!v.mode || (sub.modes || []).includes(v.mode));
+    const scoped = subs.filter((sub) => inScope(sub) && (!needle || hay(sub).includes(needle)));
+    const keys = new Set(subs.filter(inScope).map((s) => s.key));
+    const runHay = (r) => [r.who?.name, r.label, r.title, r.task, r.campaign].join(' ').toLowerCase();
+    const scopedRuns = runs.filter((r) => (v.base || !isBase(r)) && (v.void || !voided(r)) && (r.who?.key ? keys.has(r.who.key) : !v.cls && !v.mode) && (!needle || runHay(r).includes(needle)));
+    const scopedCamps = camps.filter((c) => { const e = bySid.get(c.id); return (e ? inScope(e.sub) : !v.cls && !v.mode) && (!needle || [c.label, c.config?.notes].join(' ').toLowerCase().includes(needle)); });
+    const ctx = { dock, bySid, tapes, want, reportKeys: new Set(reps.map((r) => r.key)), runs };
+    const real = runs.filter((r) => !isBase(r)).length, narrowed = v.cls || v.mode || needle || v.base || v.void;
     return html`
-    <header class="page-head"><div><h1 class="stencil">The archive</h1><p class="page-sub">${runs.length} attempts by ${subs.length} subjects across ${camps.length} campaigns</p></div>
-      <label class="check"><input type="checkbox" id="arch-base" checked=${base} onChange=${(e) => setBase(e.target.checked)} /> show baselines (reference, do-nothing)</label></header>
-    <${Plate} title="Attempts" meta=${shown.length > n ? `the ${n} most recent of ${shown.length}` : `${shown.length} shown, newest first`} flush actions=${html`<div class="filters">
-        <label class="select"><span class="sr">Subject</span><select id="arch-subject" value=${subject} onChange=${(e) => setSubject(e.target.value)}><option value="">every subject</option>${subs.filter((x) => base || !x.baseline).map((x) => html`<option value=${x.key}>${x.name}</option>`)}</select></label>
-        <label class="select"><span class="sr">Room</span><select id="arch-room" value=${room} onChange=${(e) => setRoom(e.target.value)}><option value="">every room</option>${rooms.value.map((r) => html`<option value=${r.id}>${r.designation} ${r.title}</option>`)}</select></label>
-        <${Seg} small label="Outcome" value=${out} onChange=${setOut} options=${[{ value: 'all', label: 'all' }, { value: 'pass', label: 'cleared' }, { value: 'fail', label: 'sealed' }, { value: 'live', label: 'live' }]} /></div>`}>
-      ${shown.length ? html`<div class="runtable-wrap"><table class="runtable"><thead><tr><th>When</th><th>Room</th><th>Subject</th><th>Outcome</th><th class="runtable-tape">Tape</th><th class="num">Clock</th><th class="num">Cmds</th><th class="num">Tokens</th><th class="num">Cost</th><th></th></tr></thead>
-        <tbody>${shown.slice(0, n).map((r) => html`<tr key=${r.run_id} class=${cx(r.live && 'is-live')}>
-          <td class="dim" title=${stamp(r.started)}>${ago(r.started)}</td>
-          <td><a class="runtable-room" href=${`#/room/${r.task}`}><${Numeral} n=${des(r.task)} /><span>${r.title}</span></a></td>
-          <td class="runtable-who" title=${r.label ? `filed as ${r.label}` : ''}><b>${r.who?.model || r.label}</b><span>${r.who ? [r.who.harness, ...r.who.setup].join(' · ') : ''}</span></td><td><${Outcome} run=${r} long /></td>
-          <td class="runtable-tape"><a href=${`#/run/${r.run_id}`} aria-label="Open this attempt"><${Tape} tape=${tapes[r.run_id]} span=${r.budget_s * 0.6} lanes=${2} /></a></td>
-          <td class="num">${clockStr(r.agent_s)}</td><td class="num">${r.commands}</td><td class="num">${r.tokens ? compact(r.tokens) : '–'}</td><td class="num">${usd(r.cost_usd)}</td>
-          <td class="runtable-act"><a class="iconbtn" href=${`#/run/${r.run_id}`} title="Open" aria-label="Open"><${Icon} name="open" /></a>${!r.live && html`<a class="iconbtn" href=${`#/run/${r.run_id}?replay=1`} title="Replay" aria-label="Replay"><${Icon} name="replay" /></a>`}</td></tr>`)}</tbody></table></div>
-        ${(shown.length > n || n > RECENT) && html`<div class="more-row">
-          ${shown.length > n && html`<button type="button" class="more" onClick=${() => setN(n + 50)}>Show ${Math.min(50, shown.length - n)} more</button>`}
-          ${shown.length > n + 50 && html`<button type="button" class="more" onClick=${() => setN(shown.length)}>Show all ${shown.length}</button>`}
-          ${n > RECENT && html`<button type="button" class="more" onClick=${() => setN(RECENT)}>Collapse to the latest ${RECENT}</button>`}</div>`}`
-      : html`<${Empty} title="Nothing matches">No attempt fits these filters. <button type="button" class="link" onClick=${() => { setSubject(''); setRoom(''); setOut('all'); }}>Clear them</button><//>`}
-    <//>
-    <${Plate} title="Subjects" meta="a square per room, ten to a row, always in the same place" flush><${Subjects} subjects=${subs} showBase=${base} reload=${st.reload} /><//>
-    <p class="guide-tip"><b>Comparing series?</b> Runs only line up as a series when they were started as a campaign. <a class="link" href="#/guide">How to run a series as a campaign</a></p>
-    <${Plate} title="Campaigns" flush><div class="camptable">${camps.map((c) => html`<a class="camprow" href=${`#/campaign/${c.id}`}>
-      <${Lamp} state=${c.status === 'running' ? 'live' : c.status === 'queued' ? 'off' : c.status === 'paused' ? 'paused' : c.progress.failed ? 'fail' : 'pass'} pulse=${c.status === 'running'} /><b>${c.label}</b><span class=${c.status === 'paused' || c.pausing ? 'camprow-held' : 'dim'}>${campWord(c)}</span>
-      <${Progress} class="crow-prog" p=${c.progress} live=${c.status === 'running' ? (c.current || []).length : 0} />
-      <span class="num">${c.progress.passed}/${c.progress.total} cleared</span><span class="dim camprow-notes">${c.config.notes}</span><span class="dim">${ago(c.started || c.created)}</span>
-      ${c.report ? html`<span class="chip chip--lamp">report</span>` : html`<span></span>`}</a>`)}</div><//>`; }}<//></div>`;
+    <header class="page-head ax-head"><div><h1 class="stencil">The archive</h1><p class="page-sub">${plural(real, 'attempt')} by ${plural(subs.filter((s) => !s.baseline).length, 'subject')} · ${plural(camps.length, 'campaign')} · ${plural(reps.length, 'report')}</p></div>
+      <p class="ax-tip"><b>Comparing series?</b> Runs line up as a series only when they were started as a campaign. <a class="link" href="#/guide">How to run a series</a></p></header>
+    <div class="ax-scope">
+      <nav class="ax-lenses" role="tablist" aria-label="Lens">${LENSES.map(([k, name], i) => html`<button type="button" role="tab" key=${k} aria-selected=${String(v.lens === k && !v.cmp)} class=${cx('ax-lens', v.lens === k && !v.cmp && 'is-on')} onClick=${() => up({ lens: k, cmp: false })}><i>${i + 1}</i>${name}</button>`)}
+        ${v.cmp && html`<button type="button" role="tab" aria-selected="true" class="ax-lens ax-lens--versus is-on"><i>A:B</i>Against each other</button>`}</nav>
+      <div class="ax-scope-set"><span class="label">Scope</span>
+        <${Seg} small label="Class" value=${v.cls} onChange=${(x) => up({ cls: x })} options=${[{ value: '', label: 'any class' }, 'local', 'commercial']} />
+        <${Seg} small label="Mode" value=${v.mode} onChange=${(x) => up({ mode: x })} options=${[{ value: '', label: 'any mode' }, { value: 'in-room', label: 'in-room' }, { value: 'hatch', label: 'hatch' }]} />
+        <label class="check"><input type="checkbox" checked=${v.base} onChange=${(e) => up({ base: e.target.checked })} /> baselines</label>
+        <label class="check" title="Attempts stopped by hand or lost mid-way. They are never graded or counted; this only shows them in the log."><input type="checkbox" checked=${v.void} onChange=${(e) => up({ void: e.target.checked })} /> voided</label>
+        <input class="input ax-search" type="search" placeholder="Search subject, note, room" aria-label="Search the archive" value=${v.q} onInput=${(e) => up({ q: e.target.value })} />
+        ${narrowed && html`<span class="ax-scope-say" role="status">${plural(scoped.length, 'subject')} · ${plural(scopedRuns.length, 'attempt')} in scope</span>`}
+        <button type="button" class=${cx('chip', registry && 'is-on')} aria-pressed=${String(registry)} onClick=${() => setRegistry(true)}>Subject registry</button></div></div>
+    <div class="ax-stage"><div class=${cx('ax-work', `from-${dir.current}`)} key=${now} role="tabpanel">
+      ${v.cmp ? html`<${Workbench} dock=${dock} ctx=${ctx} />`
+        : v.lens === 'floor' ? html`<${FloorLens} subs=${scoped} ctx=${ctx} />`
+        : v.lens === 'matrix' ? html`<${MatrixLens} subs=${scoped} ctx=${ctx} />`
+        : v.lens === 'ledger' ? html`<${LedgerLens} camps=${scopedCamps} reps=${reps.filter((r) => !needle || [r.label, r.key, r.verdict?.headline].join(' ').toLowerCase().includes(needle))} subs=${scoped} ctx=${ctx} />`
+        : html`<${AttemptsLens} runs=${scopedRuns} subs=${scoped} camps=${scopedCamps} ctx=${ctx} init=${query} />`}</div></div>
+    ${(v.a.length > 0 || v.b.length > 0) && html`<${Dock} dock=${dock} bySid=${bySid} isOpen=${v.cmp} open=${() => up({ cmp: !v.cmp })} />`}
+    ${registry && html`<${Registry} runs=${runs} close=${() => setRegistry(false)} reload=${st.reload} />`}`; }}<//></div>`;
 }

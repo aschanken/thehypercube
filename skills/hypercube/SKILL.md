@@ -147,7 +147,11 @@ All off by default; `run` and `campaign start` take the same ones.
 ## Reading results
 
 - **Campaign page:** `https://d3sktop.mammoth-armadillo.ts.net/hypercube/#/campaign/<id>`. The Archive (`#/archive`)
-  compares series of a subject, and subjects against each other, room by room.
+  compares series of a subject, and subjects against each other. To hand someone a comparison, give the address
+  `#/archive?a=<series>&b=<series>&cmp=1`: a campaign's series id is its campaign id, several ids joined by commas
+  in one bay are pooled into one arm (control `a=c-1,c-4`, treatment `b=c-2,c-3`), and the page says whether the
+  difference is signal or within noise and which checks flipped. `GET $BASE/api/compare?a=...&b=...` is the same
+  as JSON.
 - **Report:** filed by the Warden when the campaign ends; its key is the campaign id (`c-...`). `GET $BASE/api/reports/<key>` gives
   `{status, report}` (`report` is null while it's written; poll `status`). `GET $BASE/api/reports/<key>/export` is
   one self-contained HTML file. `POST $BASE/api/reports` with `{"campaign": "<id>"}` (re)writes one.

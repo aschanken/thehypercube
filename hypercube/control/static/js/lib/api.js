@@ -89,6 +89,9 @@ const realApi = {
   run: (id) => get(`/api/runs/${id}`),
   steps: (id, withhold) => get(`/api/runs/${id}/steps${qs({ withhold: withhold ? 1 : null })}`),
   tape: async (id) => (await get(`/api/runs/${id}/tape`)).marks,
+  diagnostics: (id, withhold) => get(`/api/runs/${id}/diagnostics${qs({ withhold: withhold ? 1 : null })}`),
+  modelCall: (id, n, withhold) => get(`/api/runs/${id}/model/${n}${qs({ withhold: withhold ? 1 : null })}`),
+  startBisect: (id) => send('POST', `/api/runs/${id}/timeline`),
   async tapes(ids) {
     const out = {};
     for (let i = 0; i < ids.length; i += 80) Object.entries(await get(`/api/tapes${qs({ ids: ids.slice(i, i + 80).join(',') })}`)).forEach(([k, v]) => { out[k] = v?.marks || []; });
@@ -96,6 +99,7 @@ const realApi = {
   },
   labels: () => get('/api/labels'),
   subjects: () => get('/api/subjects'),
+  compare: (a, b) => get(`/api/compare${qs({ a: [].concat(a).join(','), b: [].concat(b).join(',') })}`),   // arms of series sids, pooled
   subjectNames: () => get('/api/subjects/names'),
   setSubjectName: (label, body) => send('PUT', `/api/subjects/names/${encodeURIComponent(label)}`, body),
   dropSubjectName: (label) => send('DELETE', `/api/subjects/names/${encodeURIComponent(label)}`),
@@ -123,6 +127,7 @@ const realApi = {
   operatorEnd: (sid) => fetch(`api/operator/${sid}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {}),
   output: (id) => get(`/api/runs/${id}/output`),
   field: (id, against) => get(`/api/runs/${id}/field${qs({ against })}`),
+  classes: () => get('/api/classes'),
   setClass: (key, cls) => send('PUT', `/api/classes/${key.split('/').map(encodeURIComponent).join('/')}`, { class: cls }),
   outputFile: (id, path) => rel(`/api/runs/${id}/output/files/${String(path).replace(/^\//, '').split('/').map(encodeURIComponent).join('/')}`),
   claude: () => get('/api/claude'),
