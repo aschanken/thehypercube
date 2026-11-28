@@ -231,7 +231,7 @@ Metrics, from any run, old ones included (`hypercube metrics --recompute`):
 **Grading at any point** (needs `--checkpoints`):
 
 - `hypercube regrade <run_dir> --at <seq>` rebuilds the watched paths as they stood after trace event `seq` in a
-  fresh container from the task's image, restarts it if the task's grading does, and runs every grader with full
+  fresh container from the image the run used (the manifest's, while it still exists locally; else the task's current build, and it says which), restarts it if the task's grading does, and runs every grader with full
   detail, through the same network, services and browser setup as normal grading. Files are restored; processes
   are not, which is exact for the rooms that restart before grading (the servers) and worth knowing elsewhere.
   Writes `regrade/at-<seq>/` (grades.json, regrade.json, the graders' trace.jsonl). Cost: one sandbox start plus
