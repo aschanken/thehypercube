@@ -21,6 +21,21 @@ from .trace import EventLog, clip
 
 BUDGET_SPENT = "command budget spent"
 
+# What the room's limits were when a run was made; written into every manifest as `sandbox_rev` (a manifest
+# without it is revision 1). Runs of different revisions are not strictly comparable on memory-heavy rooms.
+#   1  memory capped, but Docker allowed as much swap again; sidecars had no cpu or pid limits
+#   2  swap capped at memory for the task container and the sidecars; service sidecars and the proxy have
+#      cpu, memory and pid limits
+SANDBOX_REV = 2
+
+SERVICE_DEFAULTS = {"cpus": 1, "memory": "512m", "pids": 512}
+PROXY_LIMITS = {"cpus": 1, "memory": "256m", "pids": 256}
+
+
+def limit_args(cpus, memory, pids) -> list[str]:
+    """Docker flags for one container; swap is capped at memory so the memory limit is the limit."""
+    return ["--cpus", str(cpus), "--memory", str(memory), "--memory-swap", str(memory), "--pids-limit", str(pids)]
+
 
 @dataclass
 class ExecResult:
@@ -82,6 +97,7 @@ class Sandbox:
         self.budget_exhausted: dict | None = None  # {seq, at, refused}: when the first command was refused
         self.after_agent_command = None  # callable(seq): called after each agent command (checkpoints)
         self._last_agent_seq: int | None = None
+        self._oom = False
 
     # ---------- lifecycle ----------
     def start(self) -> None:
@@ -89,8 +105,9 @@ class Sandbox:
         self.trace.emit("harness", "network.create", name=self.net, internal=True, mode=self.network_mode)
         for svc in self.services:
             name = f"{self.name}-{svc['name']}"
+            lim = {k: svc.get(k, v) for k, v in SERVICE_DEFAULTS.items()}
             dk.docker("run", "-d", "--name", name, "--label", "hypercube=1", "--network", self.net,
-                      "--network-alias", svc["name"], "--memory", svc.get("memory", "512m"),
+                      "--network-alias", svc["name"], *limit_args(lim["cpus"], lim["memory"], lim["pids"]),
                       svc["image"], *svc.get("command", []), timeout=120)
             self.sidecars.append(name)
             self.trace.emit("harness", "service.start", name=svc["name"], image=svc["image"])
@@ -111,9 +128,8 @@ class Sandbox:
             self.trace.emit("harness", "kit.mount", image=self.kit_image, at="/opt/agent")
         args = ["run", "-d", "--name", self.name, "--hostname", "sandbox", "--label", "hypercube=1",
                 "--network", self.net, "--network-alias", "sandbox",
-                "--cpus", str(self.resources.get("cpus", 2)),
-                "--memory", str(self.resources.get("memory", "2g")),
-                "--pids-limit", str(self.resources.get("pids", 1024)), *kit]
+                *limit_args(self.resources.get("cpus", 2), self.resources.get("memory", "2g"),
+                            self.resources.get("pids", 1024)), *kit]
         for k, v in env.items():
             args += ["-e", f"{k}={v}"]
         args.append(self.image)
@@ -128,7 +144,7 @@ class Sandbox:
         allow = ",".join(dict.fromkeys(hosts)) or "-"
         extra = ["--network-alias", "model-host", "--add-host", "host.docker.internal:host-gateway"] if self.relays else []
         dk.docker("run", "-d", "--name", name, "--label", "hypercube=1", "--network", self.net,
-                  "--network-alias", "proxy", *extra, "-e", "HC_AUDIT_OFF=1", "--entrypoint", "sleep",
+                  "--network-alias", "proxy", *limit_args(**PROXY_LIMITS), *extra, "-e", "HC_AUDIT_OFF=1", "--entrypoint", "sleep",
                   self.base_image, "infinity", timeout=120)
         dk.docker("network", "connect", "bridge", name, timeout=60)
         proxy_src = (PACKAGE_DIR / "proxy.py").read_bytes()
@@ -146,6 +162,14 @@ class Sandbox:
         nets = json.loads(p.stdout or b"{}")
         net = nets.get(self.net) or next(iter(nets.values()), {})
         return net.get("IPAddress") or None
+
+    def oom_killed(self) -> bool:
+        """Whether the kernel's out-of-memory killer has hit the task container. Docker clears its flag when the
+        container restarts (grading may restart it), so a kill seen once is remembered. Call before destroy."""
+        if not self._oom:
+            p = dk.docker("inspect", "-f", "{{.State.OOMKilled}}", self.name, check=False, timeout=30)
+            self._oom = p.returncode == 0 and p.stdout.decode().strip() == "true"
+        return self._oom
 
     def restart(self) -> None:
         dk.docker("restart", "-t", "5", self.name, timeout=120)
@@ -255,7 +279,6 @@ class Sandbox:
                 self._check_agent_budget()
         ev = self.trace.emit(actor, "file.write", path=path, bytes=len(content),
                              preview=content[:2000].decode("utf-8", "replace"))
-        self.exec(f"mkdir -p {shlex.quote(str(Path(path).parent))}", actor="harness", log=False)
         self._put_bytes(self.name, path, content, mode)
         if actor == "agent":
             self._agent_done(ev["seq"])

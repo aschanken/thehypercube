@@ -70,9 +70,12 @@ no new attempt starts. In a campaign the control room then waits for the server 
 ## The sandbox
 
 - One `--internal` Docker network per run. Tasks are offline by default; `network.mode: proxy` gives an
-  allowlisting proxy as the only way out, and every request is logged.
-- Optional service sidecars (a local PyPI index, for example), CPU, memory and pid limits, a time limit
-  and a command budget.
+  allowlisting proxy as the only way out, and every request is logged. The proxy refuses an allowed name that
+  resolves to a loopback, link-local, private or other non-global address, and a tunnel to a model host waits as
+  long as the model takes to answer.
+- Optional service sidecars (a local PyPI index, for example), CPU, memory and pid limits (swap is capped at
+  memory, for the room, its sidecars and the proxy), a time limit and a command budget. A run the kernel's
+  out-of-memory killer hit is recorded as `oom_killed: true` in manifest.json and fails as `oom`.
 - After the agent stops the sandbox is closed to it; the grader may restart the container first to
   check that the work survives a reboot.
 
@@ -87,7 +90,7 @@ no new attempt starts. In a campaign the control room then waits for the server 
 | `container-logs/audit.log` | every bash command the agent ran inside the sandbox, from a DEBUG-trap hook, subshells included |
 | `network.jsonl` | proxy decisions (allowed, blocked), proxy mode only |
 | `snapshots/`, `fs_diff.json` | before and after: file hashes, small file contents, processes, listening ports, and the diff |
-| `grades.json`, `manifest.json` | per-check scores and details; task, agent, limits, images, usage, timings |
+| `grades.json`, `manifest.json` | per-check scores and details; task, agent, limits, images, usage, timings, `oom_killed`, and `sandbox_rev` (the revision of the room's limits it ran under; a manifest without it is revision 1, before swap was capped) |
 | `shots/`, `shots/shots.json` | screenshots taken at grading time for tasks with a UI (`calc-web`, `talent-mode`, `sys-dashboard`), for the report's gallery; never scored |
 | `resources.jsonl` | samples every 3 s while the agent works: sandbox and sidecar CPU, memory, pids, network and disk I/O, and the host-side agent process tree's CPU and memory |
 | `host-traces/` | hatch agents: what the agent's CLI kept on the host for this attempt, moved here when it ends. Claude Code (and pi's Claude bridge, which drives it) writes a transcript of each session to `~/.claude/projects/<working folder>/`, and the bridge keeps session files in `~/.pi/agent/claude-bridge/sessions/`; only this attempt's own are moved, so its data lives in the run folder alone |
@@ -103,7 +106,7 @@ Every run gets a `metrics.json`, computed from the run folder alone, so old runs
 
 | group | what it measures |
 |---|---|
-| outcome | pass, score, per-check scores, which required checks failed, where the points went, checks that passed only on a retry (flaky), and a failure class: `timeout`, `agent_error`, `command_budget`, `no_action`, `loop`, `required_check`, `gave_up_early`, `partial`, `infra` |
+| outcome | pass, score, per-check scores, which required checks failed, where the points went, checks that passed only on a retry (flaky), and a failure class: `timeout`, `agent_error`, `command_budget`, `no_action`, `loop`, `required_check`, `gave_up_early`, `partial`, `infra`, `oom` |
 | time | agent time against the budget; time to first action, first and last edit, first test and first passing test; time inside commands versus between them (the model working), gaps over 30 s (long generations or stalls), the longest command |
 | actions | commands, reads and writes; commands by kind (explore, edit, run, test, install, build, vcs, service, network); failure rate, timeouts, commands repeated back to back and the longest such run, failure streaks, recoveries, edits hidden inside mixed commands, test runs and passes (decided by the runner's own summary, so a piped `pytest \| tail` that hides failures doesn't count), output volume |
 | model | requests; input, output and cache tokens; cache hit rate; cost; latency p50 and p95; tool calls by name and tool errors. From the built-in adapter, or parsed from a CLI agent's own JSON output (Claude Code `stream-json`, pi `--mode json` and similar) |

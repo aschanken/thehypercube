@@ -30,6 +30,7 @@ FAILURE_WORDS = {
     "timeout": "ran out of time", "agent_error": "the agent crashed", "command_budget": "used up its command budget",
     "no_action": "did nothing", "loop": "got stuck repeating a command", "required_check": "failed a required check",
     "gave_up_early": "stopped early", "partial": "scored below the pass mark", "infra": "the harness had a problem",
+    "oom": "ran out of memory",
 }
 BASELINES = ("reference", "noop")
 MAX_SHOT_BYTES = 600_000  # a screenshot bigger than this is left out rather than bloating the page
