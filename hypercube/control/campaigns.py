@@ -304,7 +304,7 @@ class Campaigns:
         done = [r for r in runs if not r["live"] and not r["lost"] and not r["stopped"]]   # graded attempts only
         total = len(c["config"]["tasks"]) * c["config"]["repeat"]
         out = {k: c.get(k) for k in ("id", "label", "status", "created", "started", "ended", "config", "error", "pid", "reported",
-                                     "resumes", "resumed")}
+                                     "resumes", "resumed", "experiment")}
         out.update(run_ids=[r["run_id"] for r in reversed(runs)],
                    current=[{"run_id": r["run_id"], "task": r["task"], "phase": r["phase"]} for r in runs if r["live"]],
                    progress={"total": total, "done": len(done), "passed": sum(1 for r in done if r["passed"]),
@@ -371,7 +371,9 @@ class Campaigns:
 
     def _model_ok(self, c: dict) -> bool:
         """Whether a campaign's model server answers (asked at most every MODEL_RECHECK seconds). A campaign with no
-        server to watch is always ready."""
+        server to watch is always ready; an experiment's arm is ready when both arms' servers answer."""
+        if c.get("experiment"):
+            return all(self._model_ok({**x, "experiment": None}) for x in self._arms(c))
         url = model_server(c["config"]) or (c.get("inference") or {}).get("url")
         if not url:
             return True
@@ -421,6 +423,8 @@ class Campaigns:
             return self._view(self._load(cid))
 
     def _start(self, c: dict) -> None:
+        if c.get("experiment"):
+            return self._start_arms(c)
         d = self._path(c["id"]).parent
         env = {**os.environ, "HC_RUNS_DIR": str(self.store.runs_dir), "HC_TASKS_DIR": str(self.store.tasks_dir),
                "PYTHONUNBUFFERED": "1"}
@@ -441,11 +445,13 @@ class Campaigns:
             self._save(c)
             return
         self._procs[c["id"]] = proc
-        if resume:
+        self._running(c, proc)
+
+    def _running(self, c: dict, proc: subprocess.Popen) -> None:
+        if c["status"] == "paused":
             c.update(resumes=(c.get("resumes") or 0) + 1, resumed=time.time(), paused_at=None, pause_reason=None,
                      pause_note=None)
-        c.update(status="running", started=c.get("started") or time.time(), pid=proc.pid,
-                 graded_at_start=sum(map(len, pausing.graded(self.store.runs_dir, c["id"]).values())))
+        c.update(status="running", started=c.get("started") or time.time(), pid=proc.pid, graded_at_start=self._graded(c))
         self._save(c)
 
     def mark(self, cid: str, **fields) -> None:
@@ -523,7 +529,14 @@ class Campaigns:
 
     def stop(self, cid: str) -> dict:
         with self._lock:
-            c = self._load(cid)
+            for other in self._arms(self._load(cid)):   # an experiment's arms are stopped together
+                if other["id"] != cid:
+                    self._stop_one(other)
+            return self._stop_one(self._load(cid))
+
+    def _stop_one(self, c: dict) -> dict:
+        with self._lock:
+            cid = c["id"]
             if c["status"] in ("queued", "paused"):
                 c.update(status="stopped", ended=time.time())
                 pausing.pause_file(self.store.runs_dir, cid).unlink(missing_ok=True)
@@ -578,7 +591,7 @@ class Campaigns:
                 else:
                     # it ended with attempts left and nobody asked: the machine went down, or the process was
                     # killed. Pick it up again, unless it keeps ending without grading anything new.
-                    c["strikes"] = 0 if graded > (c.get("graded_at_start") or 0) else (c.get("strikes") or 0) + 1
+                    c["strikes"] = 0 if self._graded(c) > (c.get("graded_at_start") or 0) else (c.get("strikes") or 0) + 1
                     if c["strikes"] >= STRIKES:
                         c.update(status="failed", ended=now,
                                  error=f"the campaign process ended {STRIKES} times in a row without grading an attempt "
@@ -596,8 +609,12 @@ class Campaigns:
                     sorted((c for c in cs if c["status"] == "queued"), key=lambda c: c["created"])
                 # one waiting on a model server that does not answer yet is passed over (its restart command, if
                 # it has one, is run): the next can go
-                ready = []
+                ready, arms_seen = [], set()
                 for w in waiting:
+                    if w.get("experiment"):   # an experiment's two arms start, wait and restart their model as one
+                        if w["experiment"]["id"] in arms_seen:
+                            continue
+                        arms_seen.add(w["experiment"]["id"])
                     if self._model_ok(w):
                         ready.append(w)
                     elif w["status"] == "paused" and w.get("pause_reason") == "inference" and self._restart_model(w):
@@ -605,6 +622,65 @@ class Campaigns:
                 waiting = ready
                 if waiting and self._docker_ok():
                     self._start(waiting[0])
+
+    # ---------------- experiments: the two arms of one A/B experiment, run by one process ----------------
+    def _arms(self, c: dict) -> list[dict]:
+        """The campaigns that start and stop with c: both arms of its experiment (hypercube/control/experiments.py),
+        or c alone."""
+        if not c.get("experiment"):
+            return [c]
+        return [self._load(x) for x in c["experiment"]["arms"].values()]
+
+    def _graded(self, c: dict) -> int:
+        """Attempts graded so far by c, or by both arms of its experiment (one process makes progress for both)."""
+        return sum(len(s) for x in self._arms(c) for s in pausing.graded(self.store.runs_dir, x["id"]).values())
+
+    def create_arms(self, eid: str, configs: dict[str, dict]) -> dict[str, str]:
+        """Queue the arms of one experiment, already validated, as campaigns that start and stop together.
+        Returns {arm: campaign id}."""
+        with self._lock:
+            now = datetime.now(timezone.utc)
+            ids: dict[str, str] = {}
+            for arm in configs:
+                while True:
+                    cid = f"c-{now:%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
+                    if cid not in ids.values() and not self._path(cid).exists():
+                        break
+                ids[arm] = cid
+            for arm, config in configs.items():
+                c = {"id": ids[arm], "label": config["label"], "status": "queued", "created": now.timestamp(), "started": None,
+                     "ended": None, "config": config, "pid": None, "error": None, "stop_requested": None,
+                     "experiment": {"id": eid, "arm": arm, "arms": ids}}
+                if config.get("subject"):
+                    self.store.names.put(config["label"], config["subject"])
+                self._save(c)
+            return ids
+
+    def _start_arms(self, c: dict) -> None:
+        """Start an experiment: one process (hypercube/experiment.py) runs both arms' attempts in its schedule's
+        order, and both arm campaigns are marked running under it."""
+        ex = c["experiment"]
+        arms = [x for x in self._arms(c) if x["status"] in ("queued", "paused")]
+        d = self.store.runs_dir / "_experiments" / ex["id"]
+        env = {**os.environ, "HC_RUNS_DIR": str(self.store.runs_dir), "HC_TASKS_DIR": str(self.store.tasks_dir),
+               "PYTHONUNBUFFERED": "1"}
+        for x in arms:
+            pausing.pause_file(self.store.runs_dir, x["id"]).unlink(missing_ok=True)
+            pausing.inference_file(self.store.runs_dir, x["id"]).unlink(missing_ok=True)
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            log = open(d / "console.log", "ab")
+            proc = subprocess.Popen([self.python, "-m", "hypercube.experiment", ex["id"], "--python", self.python], cwd=self.cwd,
+                                    env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            log.close()
+        except OSError as e:
+            for x in arms:
+                x.update(status="failed", ended=time.time(), error=f"could not start: {e}")
+                self._save(x)
+            return
+        for x in arms:
+            self._procs[x["id"]] = proc
+            self._running(x, proc)
 
     def _docker_ok(self) -> bool:
         at, ok = self._ready_seen

@@ -156,9 +156,11 @@ def _start_recorder(diag: Diagnostics, adapter: Adapter, run_dir: Path, trace: E
     return rec
 
 
-def grade_sandbox(task: Task, sb: Sandbox, run_dir: Path, before: dict, after: dict, detail: bool = False) -> dict:
-    """Restart if the task asks, copy the graders in, run every check. Shared by a run and by regrade."""
-    if task.grading["restart"]:
+def grade_sandbox(task: Task, sb: Sandbox, run_dir: Path, before: dict, after: dict, detail: bool = False,
+                  restart: bool = True) -> dict:
+    """Restart if the task asks, copy the graders in, run every check. Shared by a run, regrade and `grade`.
+    `restart=False` is for `hypercube grade` on a room someone is working in: it skips the reboot."""
+    if task.grading["restart"] and restart:
         sb.restart()
         wait_ready(sb, task)
     if task.grader_dir.exists():
@@ -233,6 +235,10 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         manifest["diagnostics"] = diag.describe()
     if diag.budget_exempt_tags:
         manifest["comparable"] = False  # some commands were free: its budget numbers mean something else
+    if getattr(adapter, "agent_dir", None):
+        # The harness under test is whatever is on disk at that moment: a development run, never a comparable attempt.
+        manifest["comparable"] = False
+        manifest["agent_dir"] = adapter.agent_dir
     if repeat and repeat[1] > 1:
         manifest["repeat"] = {"index": repeat[0], "of": repeat[1]}
     if timeout_minutes:

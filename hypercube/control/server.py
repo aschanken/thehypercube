@@ -27,6 +27,7 @@ from . import diagnostics
 from .auth import COOKIE, SESSION_DAYS, Auth
 from .broadcast import Broadcaster
 from .campaigns import Campaigns, ConfigError
+from .experiments import Experiments
 from .forecast import forecast
 from .live import RunFeed
 from .operator import Operators, sdk_brain
@@ -85,6 +86,7 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     store = Store(runs_dir, tasks_dir, Path(presets_path).parent / "subjects.json" if presets_path else None)
     auth = auth or Auth()
     campaigns = Campaigns(store)
+    experiments = Experiments(store, campaigns)   # paired A/B experiments: two campaigns run interleaved
     presets = Presets(presets_path)
     operators = Operators(store, presets, operator_brain)
     reports = Reports(store)
@@ -252,6 +254,13 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
             raise HTTPException(422, str(e))
         return {"key": key, "class": body.get("class")}
 
+    @app.get("/api/runs/{run_id}/context")
+    async def run_context(run_id: str, calls: bool = True):
+        """From the run's model log: context by category per call, prefix breaks, tool-call failures
+        (hypercube/context.py)."""
+        from .. import context as contextmod
+        return mask(await bg(contextmod.analyze, store.run_dir(run_id), calls))
+
     @app.get("/api/runs/{run_id}/steps")
     async def steps(run_id: str, withhold: bool = False):
         return await bg(store.steps, run_id, withhold)
@@ -363,7 +372,9 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
 
         def work():
             notes = {c["id"]: (c.get("config") or {}).get("notes") for c in campaigns.list()}
-            return comparemod.compare(store, arm_a, arm_b, notes)
+            out = comparemod.compare(store, arm_a, arm_b, notes)
+            out["paired"] = experiments.paired_for(arm_a, arm_b)   # the two arms of one experiment: paired statistics
+            return out
         try:
             return await bg(work)
         except comparemod.UnknownSeries as e:
@@ -424,6 +435,23 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     @app.post("/api/campaigns/{cid}/stop")
     async def campaign_stop(cid: str):
         return await bg(campaigns.stop, cid)
+
+    # ---------------- A/B experiments (hypercube/control/experiments.py) ----------------
+    @app.get("/api/experiments")
+    async def experiment_list():
+        return await bg(experiments.list)
+
+    @app.post("/api/experiments")
+    async def experiment_create(request: Request):
+        return await bg(experiments.create, await request.json())
+
+    @app.get("/api/experiments/{eid}")
+    async def experiment_get(eid: str):
+        return await bg(experiments.get, eid)
+
+    @app.post("/api/experiments/{eid}/stop")
+    async def experiment_stop(eid: str):
+        return await bg(experiments.stop, eid)
 
     # ---------------- holding the cube ----------------
     @app.get("/api/hold")

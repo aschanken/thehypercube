@@ -29,7 +29,7 @@ export function ArchiveView({ query }) {
   useEffect(() => { if (seen.current !== qkey) { seen.current = qkey; setV(read(query)); } }, [qkey]);
   useEffect(() => { const h = write(v); if (location.hash !== h && location.hash.startsWith('#/archive')) history.replaceState(null, '', h); }, [v]);
 
-  const st = useAsync(async () => { const [runs, subs, reps] = await Promise.all([api.runs({}), api.subjects(), api.reports().catch(() => [])]); return { runs, subs, reps }; }, []);
+  const st = useAsync(async () => { const [runs, subs, reps, exps] = await Promise.all([api.runs({}), api.subjects(), api.reports().catch(() => []), Promise.resolve().then(() => api.experiments()).catch(() => [])]); return { runs, subs, reps, exps }; }, []);
   // tapes are fetched for what is on screen, whichever attempts those are, and kept
   const [tapes, setTapes] = useState({}), asked = useRef(new Set()), queue = useRef(new Set()), timer = useRef(0);
   const want = (list) => { let any = false; for (const id of list) if (id && !asked.current.has(id)) { asked.current.add(id); queue.current.add(id); any = true; }
@@ -47,7 +47,7 @@ export function ArchiveView({ query }) {
     toggle: (bay, sids) => setV((old) => { const other = bay === 'a' ? 'b' : 'a', on = sids.every((id) => old[bay].includes(id)); const mine = on ? old[bay].filter((id) => !sids.includes(id)) : [...old[bay], ...sids.filter((id) => !old[bay].includes(id))]; const next = { ...old, [bay]: mine, [other]: old[other].filter((id) => !sids.includes(id)) }; return { ...next, cmp: next.cmp && next.a.length > 0 && next.b.length > 0 }; }),
     swap: () => setV((old) => ({ ...old, a: old.b, b: old.a })), clear: () => up({ a: [], b: [], cmp: false }) }), [v.a, v.b]);
 
-  return html`<div class=${cx('archive', 'ax', (v.a.length || v.b.length) && 'has-dock')}><${Async} state=${st} what="Reading the archive">${({ runs, subs, reps }) => {
+  return html`<div class=${cx('archive', 'ax', (v.a.length || v.b.length) && 'has-dock')}><${Async} state=${st} what="Reading the archive">${({ runs, subs, reps, exps }) => {
     if (!runs.length) return html`<${Empty} title="The archive is empty" action=${html`<${Btn} href="#/launch" kind="lamp" icon="plus">Send the first subject in<//>`}>No subject has entered a room yet. Every attempt launched from here or from a terminal is kept in the runs folder and shows up on this page.<//>`;
     const camps = campaigns.value, needle = v.q.trim().toLowerCase();
     const bySid = new Map(); subs.forEach((sub) => sub.series.forEach((ser) => bySid.set(sidOf(ser), { sub, ser })));
@@ -78,7 +78,7 @@ export function ArchiveView({ query }) {
       ${v.cmp ? html`<${Workbench} dock=${dock} ctx=${ctx} />`
         : v.lens === 'floor' ? html`<${FloorLens} subs=${scoped} ctx=${ctx} />`
         : v.lens === 'matrix' ? html`<${MatrixLens} subs=${scoped} ctx=${ctx} />`
-        : v.lens === 'ledger' ? html`<${LedgerLens} camps=${scopedCamps} reps=${reps.filter((r) => !needle || [r.label, r.key, r.verdict?.headline].join(' ').toLowerCase().includes(needle))} subs=${scoped} ctx=${ctx} />`
+        : v.lens === 'ledger' ? html`<${LedgerLens} camps=${scopedCamps} reps=${reps.filter((r) => !needle || [r.label, r.key, r.verdict?.headline].join(' ').toLowerCase().includes(needle))} subs=${scoped} exps=${(exps || []).filter((x) => !needle || [x.notes, x.arms?.a?.label, x.arms?.b?.label].join(' ').toLowerCase().includes(needle))} ctx=${ctx} />`
         : html`<${AttemptsLens} runs=${scopedRuns} subs=${scoped} camps=${scopedCamps} ctx=${ctx} init=${query} />`}</div></div>
     ${(v.a.length > 0 || v.b.length > 0) && html`<${Dock} dock=${dock} bySid=${bySid} isOpen=${v.cmp} open=${() => up({ cmp: !v.cmp })} />`}
     ${registry && html`<${Registry} runs=${runs} close=${() => setRegistry(false)} reload=${st.reload} />`}`; }}<//></div>`;

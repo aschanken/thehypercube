@@ -175,6 +175,7 @@ hypercube run calc-web --agent console --agent-kit my-agent --agent-relay 8091 \
 
 - `--agent-kit NAME` mounts `hypercube/kit-NAME` (or any image with an `/opt/agent` volume) and puts
   `/opt/agent/bin` on the agent's `PATH`. Nothing is installed into the task's image.
+- `--agent-dir PATH` mounts a harness checkout on this machine instead of a kit (see "Tools for the edit-test-diagnose loop").
 - `--agent-allow HOSTS` adds hosts to the logged egress proxy's allowlist and sets `HTTPS_PROXY` in the room, so
   commands the agent runs can reach those hosts too. `--agent-relay PORT` (or `PORT=HOST:PORT`) forwards one port
   without any proxy settings; the server on this machine must listen on an address Docker can reach, not only
@@ -277,9 +278,105 @@ the most repeated commands, time in commands against time between them, phases, 
 rule, the expected and actual values and the last command that touched its files (exact with checkpoints, else a
 guess from the trace, and it says which). `--output` adds the graders' full output.
 
+`hypercube context <run_dir>` reads a run's model log (`model.jsonl` and `model-shared.jsonl`, from `--model-log`) for the
+three questions a local-model harness developer asks (`--json` for the same with every call; `GET /api/runs/<id>/context`):
+
+- **Where the context goes.** Each call's request split into system prompt, tool schemas, user turns, assistant text,
+  assistant reasoning, tool-call arguments, tool results and anything else, in characters (exact), with the server's
+  reported prompt, completion and cached tokens. Where prompt tokens were reported, each part is also shown in tokens,
+  labelled as an estimate (the reported total shared out by characters). Then: the largest part at the peak, growth
+  per call per conversation, the largest single tool result, and every time a conversation's context shrank.
+- **Where the prompt prefix broke.** A server reuses its cached prompt only up to the first character that differs.
+  Elements are compared in the order templates render them (OpenAI chat: leading system messages, then tools, then
+  messages; Anthropic: tools, system, messages), and every call that changed, reordered or dropped an earlier element
+  is reported: which (`system prompt, character 1,204`, `tool #3 \`write\` description`, `message 7 (tool result) was
+  rewritten`), a masked before/after excerpt, how much of the previous prompt could not be reused, and whether the
+  server's reported cached tokens agree. Conversations interleaved in one log (sub-agents, judges, one-shot planners)
+  are told apart by `X-HC-Tag`, endpoint, structured-output schema and whether a call continues an earlier one (same
+  first message, or half its messages identical in place), so switching between them is counted as a switch, not a
+  break.
+- **Why tool calls failed.** Each call is attributed on recorded evidence only: the response (arguments that are not
+  JSON, a tool the request did not offer, a `tool_calls` finish with no call, a call written out as text, the output
+  limit hit), the trace (the command never reached the room's shell: the harness answered without running it; or it
+  ran and exited non-zero), and the result the harness sent back. A result whose wording is the only evidence is marked
+  `by_wording`; a failure nothing recorded can attribute is counted as not attributable, with what is missing.
+
 Task authors: a check can carry `rule:` (the prompt's sentence it enforces, quoted verbatim) and `reads:` (the
 paths it reads, as globs; a directory covers everything under it). file, pytest and integrity checks get `reads`
 from their own paths.
+
+## Tools for the edit-test-diagnose loop
+
+Small commands for whoever builds a harness or a grader. None of them makes a score easier to get, and none writes a
+run that the archive would count.
+
+**`hypercube shell <run_dir> [--at SEQ | --n N] [--keep]`** rebuilds a finished run's room and opens bash in it, so a
+failure can be looked at without having remembered `--keep`. The room is the run's own: the task image it recorded
+while that still exists, its resources and network, its sidecar services, the fixtures. One line before the prompt says
+which state the files are in and how exact that is:
+
+- with `--at SEQ` or `--n N` (as in `regrade`) the files are the checkpoint at that point (needs `--checkpoints`);
+- with neither, the run's end: its last checkpoint if there is one (compared by hash with the files the room now
+  holds, and with the run's end-of-run hashes in `snapshots/after.json`), else the `after` snapshot, which is
+  verified by hash against `after.json` after it is put back;
+- a run whose record cannot reproduce the state (no checkpoints and no `after` snapshot, checkpointing that stopped at
+  its size cap, or an `after` snapshot that lacks files because they were over 1 MB or in a dependency folder) is
+  refused with exactly what is missing, and the exit code is not zero.
+
+Only files come back: processes the agent started are not running. Auditing is off in the shell
+(`HC_AUDIT_OFF=1`), so what you type is not recorded as the agent's. Nothing is written into the run folder: the
+room's trace and build logs go to a scratch folder that is removed on exit. The room is removed when bash exits
+unless `--keep`, which prints its name.
+
+**`hypercube run ... --agent console --agent-dir PATH`** bind-mounts a local harness checkout read-only at `/opt/agent`,
+instead of building a kit image for every one-line change. It is exclusive with `--agent-kit`. Because the harness
+under test is then whatever is on disk at that moment, such a run is a development run: its manifest says
+`"comparable": false` and `"agent_dir": "<path>"`, the control room and `compare` leave it out of every total, and
+`run` prints a line saying so at the start. `hypercube campaign start` refuses the flag (a campaign is a series meant
+to be compared; package the harness with `hypercube kit dir` for that). What a kit gives the agent, and so what the folder must hold to work the same way:
+
+- the folder's files at `/opt/agent`, read-only (the agent cannot write caches there: point its `HOME` or cache
+  variables elsewhere with `--agent-env`);
+- a `bin/` folder (required), put first on the `PATH` of the agent's process only, which is where the launcher in
+  `--agent-cmd` is found. Nothing else is set: there is no `LD_LIBRARY_PATH`, no launcher wrapper, no `NODE_PATH`.
+  A launcher must therefore be self-contained or use what the task image has (bash, python3, git, curl; no node
+  unless the folder carries it: `hypercube kit npm` copies the `node` binary into `bin/`, and a shared library the
+  binary needs must be in the image or found through an rpath);
+- symlinks must be relative and stay inside the folder (an absolute link to somewhere on this machine dangles in the
+  room); files must be readable by root, and launchers executable.
+
+**`hypercube validate [rooms] --repeat N`** runs the do-nothing and the reference agent N times per room (default 1,
+which prints the one line it always did). With N above 1 it reports, per room, whether every reference run passed at
+full score and every noop run failed, and a table with one row per check: its outcome under each agent over the N runs
+(`passed 3 of 3`, `failed 3 of 3`, or for a check whose result changed between identical runs, for example,
+`failed 3 of 4, passed 1`). A check that differs is a flaky grader: it is named, marked `FLAKY`, and the exit code is 1
+even when the room otherwise passes. Run it on a new or edited grader before comparing anything with that room.
+
+**`hypercube doctor --security`** tries the sandbox's guarantees from inside two throwaway rooms started through the real
+`Sandbox` class (a plain `hypercube doctor` is unchanged), and prints PASS or FAIL with one line of evidence each; the
+exit code is 1 on any FAIL. Offline: a local control connection works while public addresses are unreachable and no public
+name resolves. Memory: `HostConfig.MemorySwap` equals `Memory`, and an allocation past the limit is killed (exit 137) and
+reported by `Sandbox.oom_killed()`. Pids: a fork loop is refused below the limit. Limits: the room, a service sidecar
+and the proxy each carry cpu, memory (swap capped) and pid limits. Proxy mode with an allow list: an allowed public name
+works (SKIP, with the reason, when this host cannot reach it itself: never a false PASS), a name not on the list is
+refused with a 403 and a `net.blocked` record, a connection that bypasses the proxy has no route, and allowed names
+that resolve to loopback, private and link-local addresses are refused by the proxy's `refusal()`; those three are
+tested live, with the names pointed at the addresses through the proxy container's hosts file (no real DNS), and
+`refusal()` is also unit-tested in `tests/test_proxy.py`. The audit log directory's permissions are printed as INFO
+(not pass/fail). About 3 seconds with the images built.
+
+**`hypercube grade <run_dir | container> [--at SEQ | --checkpoint N] [--out DIR] [--no-restart]`** runs a room's graders
+again and prints the result table, tearing nothing down. With a run folder and `--at`/`--checkpoint` it is `regrade`
+(same code, same output). With a container (a room kept by `run --keep` or `shell --keep`; a run folder whose manifest
+names a `kept_container` works too) it grades the room as it stands now, the way a run is graded: the reboot first
+when the task's grading restarts, the graders copied in, every check, against a fresh `after` snapshot. Fix something
+in the room by hand, run `grade` again, and see the table in seconds. What the room may lack is said, not guessed:
+the integrity checks need the run's `before` snapshot (found through the room's label or its `hc-<run id>` name) and
+are listed as "not evaluated" without it; a judge check without `HC_JUDGE_URL` or a browser check without playwright is
+skipped by the grader as always. `--no-restart` skips the reboot so a shell open in the room is not killed, and then
+checks that only prove something after a reboot are not faithful (the output says so). The result is printed; with
+`--out DIR` it is saved there (grades.json, trace.jsonl, grade.json with `"counted": false`) and never into a run
+folder; it has no manifest.json, so it is not a run the archive can count.
 
 ## The control room
 
@@ -298,6 +395,23 @@ A series meant to be compared with another is started as a campaign, from the la
 `hypercube campaign start all --harness my-agent --model some-model --agent-cmd './agent.sh' --repeat 3` (then
 `campaign list`, `campaign status <id>`). A subject is named by harness, model and setup, read from the command
 when it names them; the series is the campaign. The control room's Guide page says how to make series comparable.
+
+**Is B better than A?** `hypercube ab start` runs a paired A/B experiment: two arms (a control and a treatment) that
+share everything not given per arm (`--a-cmd`/`--b-cmd`, `--a-setup`/`--b-setup`, `--a-notes`/`--b-notes`,
+`--a-harness`/`--b-harness`, `--a-model`/`--b-model`), with the hypothesis in `--notes`. Each arm is an ordinary
+campaign and series; the experiment (`runs/_experiments/<id>/experiment.json`) owns both and a schedule that
+interleaves them: for each room and attempt the two arms run back to back, A first on odd attempts and B first on even ones (`--order shuffled`: the room-and-attempt pairs in a seeded
+order, each pair back to back, A first on odd attempts and B first on even ones). One process runs both arms one
+attempt at a time (`--parallel` to overlap), each attempt through `hypercube run` itself; held, paused, interrupted
+or waiting for a lost model, both arms wait together and carry on at the next unfinished entry of the schedule.
+Arms that would be filed as the same subject are refused.
+
+`hypercube ab report <id>` prints per arm the attempts, passes and mean score, the archive's Compare verdicts (the same
+code as `GET /api/compare`), and what pairing adds: attempt i of A is paired with attempt i of B in the same room, and
+paired pass/fail gets an exact two-sided McNemar test (a sign test on the pairs that disagree), the score difference a
+paired bootstrap interval (10,000 resamples of the pairs, seed 1, percentile 95%). Neither gives a verdict under 6
+pairs, the fewest with which every pair going one way reaches p < 0.05; the output says so instead.
+`ab list`, `ab status <id>` and `ab stop <id>` do what they say.
 
 Each run page and report has an Output section: the files the subject left, opened in place, and pictures of
 any page it built. The Operator and the Warden use the machine's Claude Code sign-in; an Anthropic API key can be

@@ -92,6 +92,7 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `GET /api/runs/{id}/diagnostics?withhold=0\|1` | what the run kept beyond the basics, in one call; see "Run diagnostics" below |
 | `GET /api/runs/{id}/model/{n}?withhold=0\|1` | one model call in full (`n` counts from 1, as in `diagnostics.model.list`); 404 when the run kept no model log or `n` is out of range |
 | `POST /api/runs/{id}/timeline` | starts a bisect (`hypercube timeline`: regrade at every checkpoint, narrowing each change down) as a background job and returns `{state, note, started}`. 409, with `{error}` as a sentence, when one is already running for the run, the run kept no checkpoints, the run is still going, or the cube is held |
+| `GET /api/runs/{id}/context?calls=1\|0` | from the run's model log (hypercube/context.py, README "Harness diagnostics"): `{run_id, available, why?, log: {lines, unreadable, analysed, other_paths, errors, truncated, streamed, whole, no_request}, shared_missing, seats: [{id, tag, endpoint, schema, calls, first_seq, last_seq, last_chars, system_starts, first_message_starts}], context: {peak: {seq, seat, total_chars, largest: {category, chars, est_tokens}, chars, est_tokens}, growth: {<seat>: {calls, mean_chars_per_call, last_chars}}, largest_tool_result, compactions: [{seq, seat, from_chars, to_chars, shrank_by, share}]}, prefix: {breaks: [{seq, seat, after_seq, element, what, before, after, shared_chars, previous_chars, not_reusable_chars, not_reusable_share, cache?}], seat_switches, cache_checks: {agrees, less, more}}, tool_calls: {calls, ok, model_malformed, harness_rejected, command_failed, not_attributable, unanswered, by_tool, attributed, failures: [{seq, seat, tool, id, class, why, evidence, by_wording?, exit?}]}, calls: [{seq, seat, status, error, finish, stream, chars: {system, tools, user, assistant_text, reasoning, tool_args, tool_results, other}, total_chars, tokens: {prompt, completion, cached}, est_tokens, prefix: {kind: "new conversation"\|"extends"\|"break", ...}, switched, tool_calls}], method}`. Characters are exact; `est_tokens` is an estimate; masked like every run view. `available: false` when the run kept no model log |
 | `GET /api/runs/{id}/tape` | the run's fingerprint: `{agent_s, budget_s, marks: [[t, dur, kind, exit], ...]}`, one mark per action. A test run's mark has a fifth element, 1 or 0: whether the run held by the runner's own summary, since a pipe can hide its exit code |
 | `GET /api/tapes?ids=a,b,c` | `{<run id>: tape}` for up to 80 distinct runs in one call; more is a 422, not a short answer. An id named twice is answered once and one that is no run is left out. A finished run's tape is built once (`tape.json` in its folder) and then served from memory, so small batches for the rows on screen are cheap |
 | `GET /api/runs/{id}/shots/{file}` | an image |
@@ -110,6 +111,10 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `POST /api/campaigns/validate` | the same check without launching: `{ok, config, fields}` |
 | `GET /api/campaigns/{id}/console` | `{text}`: the tail of the campaign process's own output |
 | `POST /api/campaigns/{id}/stop` | stops a running campaign (its current sandbox is torn down), or drops a queued or paused one |
+| `GET /api/experiments` | `[Experiment]` without `report`, newest first. See "A/B experiments" |
+| `GET /api/experiments/{id}` | `Experiment` with `report` |
+| `POST /api/experiments` | body `{notes, tasks, repeat, parallel, order, seed, a: LaunchConfig, b: LaunchConfig}`; queues both arms. A bad one is a 422 with `fields` keyed `a.agent.command`, `b.subject.setup`, `notes`... |
+| `POST /api/experiments/{id}/stop` | stops both arms (so does stopping either arm's campaign) |
 | `GET /api/hold` | `Hold`: whether the cube is held, and what is still under way. See "Pausing" |
 | `POST /api/pause` | body `{now: bool}` (optional); holds the cube, returns `Hold` |
 | `POST /api/resume` | releases the cube, returns `Hold` |
@@ -472,7 +477,8 @@ treatment = series 2 and 3) is `?a=<sid 1>,<sid 4>&b=<sid 2>,<sid 3>`. A sid tha
   "rooms": [{"task", "room", "title", "a": Cell, "b": Cell, "score_delta", "time_delta"}],   // every room either arm ran
   "flips": [{"task", "room", "check", "title", "required", "a": {"disarmed", "sprung", "shrouded", "rate"}, "b": {...},
              "rate_delta"}],
-  "warnings": ["<plain sentence>"]
+  "warnings": ["<plain sentence>"],
+  "paired": null                                                     // or the paired block, below
 }
 ```
 
@@ -504,6 +510,43 @@ treatment = series 2 and 3) is `?a=<sid 1>,<sid 4>&b=<sid 2>,<sid 3>`. A sid tha
 
 Stopped and lost attempts, attempts still under way and attempts marked not comparable are left out of every
 figure.
+
+`paired` is `null` unless the two arms are exactly the two arm campaigns of one A/B experiment, one sid each. Then
+it is `{experiment, orientation: "as run"|"swapped", ...PairedReport}` (below), computed with the arms as asked, B
+minus A.
+
+## A/B experiments
+
+`hypercube ab start` (or `POST /api/experiments`) queues two campaigns, one per arm, owned by one record,
+`runs/_experiments/<id>/experiment.json`: `{id, created, notes, tasks, repeat, parallel, order, seed, arms: {a:
+{campaign, label, subject, notes}, b: ...}, schedule: [[arm, task, attempt], ...]}`. Each arm campaign carries
+`experiment: {id, arm, arms: {a: cid, b: cid}}` in its record and in `Campaign`. The queue treats the two as one
+entry: starting either starts one process (`python -m hypercube.experiment <id>`, output in
+`runs/_experiments/<id>/console.log`) that runs the schedule, each attempt as `hypercube run <room> ... --campaign
+<arm's id> --attempt <i>` with the arm's own arguments (its output in that arm's `console.log`); stopping either
+stops both; a hold pauses both and a release resumes both; an attempt that loses its model pauses both (the other
+arm's `inference.json` is written too), the restart command runs once for the pair, and the strike rule counts both
+arms' graded attempts. Resumed, the process skips every schedule entry whose arm has a graded run for it.
+
+`Experiment`: `{id, created, notes, tasks, repeat, parallel, order, seed, status, arms: {a: Arm, b: Arm}, progress:
+{total, done, next: {arm, task, index}|null}, schedule: [{arm, task, index, state: graded|running|todo, run}],
+compare_route, report}`. `Arm` is `{campaign, sid, label, subject, name, notes, status, progress, score, paused}`;
+`compare_route` is `#/archive?a=<A's sid>&b=<B's sid>&cmp=1`. `status` is the first of running, paused, queued,
+failed, stopped that either arm is in, else done.
+
+`report` is `{available: false, why}` while an arm has no counted attempt, else `{available: true, experiment, a, b,
+shared_rooms, headline, warnings, paired: PairedReport}`: `a`/`b` are `{series, subjects, attempts, passed,
+pass_rate, mean_score, score_sd}` and `headline`/`warnings` are exactly those of `GET /api/compare` for the two arms.
+
+`PairedReport`: `{pairing: "repeat", pairing_basis, n, pairs: [{task, index, a: {run, passed, score}, b: {...},
+score_delta}], unpaired: {a: [run id], b: [run id]}, pass: {method, alpha, n, both, neither, a_only, b_only, p,
+verdict, basis}, score: {method, n, mean_delta, ci: [lo, hi]|null, level, resamples, seed, verdict, basis}}`.
+Attempts are paired by room and attempt number, counted as compare counts them (finished, not stopped or lost,
+comparable). `pass` is an exact two-sided McNemar test (`compare.mcnemar`) on the pairs whose outcomes differ.
+`score` resamples the pairs with replacement (`random.Random(seed)`, `resamples` times) and takes the percentile
+interval of the mean of B minus A. Both are `verdict: null` (and `p`, `ci` null) with fewer than 6 pairs, the fewest
+with which every pair going one way gives p < 0.05; `basis` says so with the numbers. The work is in
+`hypercube/paired.py` and `hypercube/control/experiments.py`.
 
 ## Local or commercial, and the field
 

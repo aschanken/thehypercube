@@ -36,7 +36,7 @@ def cmd_build(a):
 def _adapter(a):
     return adapters.make(a.agent, agent_cmd=a.agent_cmd, raw_prompt=a.raw_prompt, endpoint=a.endpoint,
                          model=a.model, api_key=a.api_key, max_steps=a.max_steps, agent_kit=a.agent_kit,
-                         agent_allow=a.agent_allow, agent_relay=a.agent_relay, agent_env=a.agent_env,
+                         agent_allow=a.agent_allow, agent_relay=a.agent_relay, agent_env=a.agent_env, agent_dir=a.agent_dir,
                          console_size=a.console_size)
 
 
@@ -97,11 +97,21 @@ def cmd_peek(a):
         print()
 
 
-def cmd_regrade(a):
+def cmd_context(a):
+    """Where a model log's context went, where its prompt prefix broke, and why its tool calls failed."""
+    from . import context
+    out = [context.analyze(Path(d), keep_calls=a.json or a.calls) for d in a.run_dirs]
+    if a.json:
+        print(json.dumps(out[0] if len(out) == 1 else out, indent=1, ensure_ascii=False))
+        return
+    for r in out:
+        print(context.render(r, show_calls=a.calls, limit=a.limit))
+        print()
+
+
+def _regrade(run_dir, seq, n, keep=False, out=None):
     from . import regrade
-    if a.at is None and a.checkpoint is None:
-        sys.exit("give --at <seq> (a trace.jsonl seq) or --checkpoint <n>")
-    r = regrade.regrade(Path(a.run_dir), seq=a.at, n=a.checkpoint, keep=a.keep)
+    r = regrade.regrade(Path(run_dir), seq=seq, n=n, keep=keep, out_dir=Path(out) if out else None)
     i = r["info"]
     print(f"at seq {i['at_seq']} (checkpoint {i['checkpoint']}" + (f", phase \"{i['phase']}\"" if i["phase"] else "")
           + f"): {'PASS' if i['passed'] else 'FAIL'} score {i['score']} in {i['seconds']}s")
@@ -111,6 +121,51 @@ def cmd_regrade(a):
     for n in i["notes"]:
         print("note:", n)
     print("->", r["dir"])
+
+
+def cmd_regrade(a):
+    if a.at is None and a.checkpoint is None:
+        sys.exit("give --at <seq> (a trace.jsonl seq) or --checkpoint <n>")
+    _regrade(a.run_dir, a.at, a.checkpoint, keep=a.keep)
+
+
+def cmd_grade(a):
+    """Grade a run at a checkpoint (regrade), or a kept container as it stands now."""
+    from . import grade
+    target = Path(a.target)
+    if (target / "manifest.json").is_file():
+        if a.at is not None or a.checkpoint is not None:
+            return _regrade(target, a.at, a.checkpoint, out=a.out)
+        kept = json.loads((target / "manifest.json").read_text()).get("kept_container")
+        if not kept:
+            sys.exit(f"{target} is a run folder: give --at <seq> or --checkpoint <n> to grade it at a point, or name a "
+                     "kept container (a run made with --keep records it as kept_container)")
+        a.target = kept
+    elif a.at is not None or a.checkpoint is not None:
+        sys.exit("--at and --checkpoint grade a run folder; a container is graded as it stands")
+    try:
+        r = grade.grade_container(a.target, out_dir=Path(a.out) if a.out else None, restart=not a.no_restart)
+    except grade.CannotGrade as e:
+        sys.exit(f"cannot grade: {e}")
+    i = r["info"]
+    print(f"{i['container']} ({i['task']}) as it stands now: {'PASS' if i['passed'] else 'FAIL'} score {i['score']}")
+    for c in r["result"]["checks"]:
+        print(f"  {'skip' if c['skipped'] else ('pass' if c['passed'] else 'FAIL'):<4}  {c['id']}  {c['score']}"
+              + ("" if c["passed"] or c["skipped"] or not c["detail"] else f"  {c['detail'].splitlines()[0][:100]}"))
+    for n in i["not_evaluated"]:
+        print(f"not evaluated: {n['id']}: {n['why']}")
+    for n in i["notes"]:
+        print("note:", n)
+    print("not a run: not counted anywhere" + (f"; saved to {r['dir']}" if r["dir"] else "; nothing saved (give --out DIR)"))
+
+
+def cmd_shell(a):
+    from . import shell
+    try:
+        code = shell.shell(Path(a.run_dir), seq=a.at, n=a.checkpoint, keep=a.keep)
+    except shell.Cannot as e:
+        sys.exit(f"cannot open a shell: {e}")
+    sys.exit(code)
 
 
 def cmd_timeline(a):
@@ -140,6 +195,8 @@ def cmd_run(a):
         todo = set(pausing.remaining([t.id for t, _ in jobs], a.repeat, done))
         print(f"resuming {a.campaign}: {len(jobs) - len(todo)} of {len(jobs)} attempts already graded", flush=True)
         jobs = [j for j in jobs if (j[0].id, j[1]) in todo]
+    if a.attempt:   # one attempt of an A/B experiment, which runs its two arms' attempts in turn (hypercube/experiment.py)
+        jobs = [j for j in jobs if j[1][0] == a.attempt]
     if a.shuffle:
         random.shuffle(jobs)
     if len(jobs) > 1 and a.label and not a.campaign and a.agent not in ("noop", "reference"):
@@ -155,6 +212,17 @@ def cmd_run(a):
     signal.signal(signal.SIGTERM, wind_down)
 
     diag = _diagnostics(a)
+    if a.agent_dir:
+        if a.agent != "console":
+            sys.exit("--agent-dir is for --agent console")
+        if a.agent_kit:
+            sys.exit("--agent-dir and --agent-kit are two ways to supply /opt/agent: give one")
+        try:
+            a.agent_dir = adapters.check_agent_dir(a.agent_dir)
+        except ValueError as e:
+            sys.exit(str(e))
+        print(f"development run: the harness is whatever {a.agent_dir} holds at this moment, so these runs are marked "
+              "comparable: false and left out of every total", flush=True)
     watch = None
     if a.agent in ("command", "console", "openai-tools"):
         from . import inference
@@ -208,11 +276,24 @@ def cmd_run(a):
 
 
 def cmd_validate(a):
-    """A task is valid when the untouched start state fails and the reference solution passes."""
+    """A task is valid when the untouched start state fails and the reference solution passes. With --repeat N each
+    agent runs N times per room, and every check must come out the same in all N (a flaky grader is named)."""
+    from . import stability
+    if a.repeat < 1:
+        sys.exit("--repeat takes a number of runs, 1 or more")
     bad = 0
     for t in _tasks(a.tasks):
         if t.status != "ready":
             print(f"SKIP  {t.id}: {t.status}")
+            continue
+        if a.repeat > 1:
+            noops, refs = [], []
+            for i in range(a.repeat):
+                noops.append(runner.run(t, adapters.NoopAdapter(), label="validate", quiet=True)["result"])
+                refs.append(runner.run(t, adapters.ReferenceAdapter(), keep=a.keep, label="validate", quiet=True)["result"])
+            an = stability.analyse(noops, refs)
+            bad += not an["ok"]
+            print("\n".join(stability.render(t.id, an)))
             continue
         noop = runner.run(t, adapters.NoopAdapter(), label="validate", quiet=True)["result"]
         ref = runner.run(t, adapters.ReferenceAdapter(), keep=a.keep, label="validate", quiet=True)["result"]
@@ -318,6 +399,28 @@ def cmd_campaign(a):
         for rid in c.get("run_ids") or []:
             print("  ", rid)
         return
+    if a.agent_dir:
+        sys.exit("--agent-dir is for trying a harness by hand: the folder on disk can change between attempts, so a campaign, "
+                 "which is a series meant to be compared, would compare different harnesses under one label. Package the "
+                 "harness with `hypercube kit dir <folder>` and use --agent-kit.")
+    cfg = _launch_config(a)
+    c = _control("/api/campaigns", cfg, url=a.url)
+    import os
+    base = (a.url or os.environ.get("HC_CONTROL_URL") or "http://127.0.0.1:7480").rstrip("/")
+    base += (_control("/api/session", url=a.url) or {}).get("base") or ""    # the room may be served under a path
+    print(f"campaign {c['id']} is {c.get('status')}: {(c.get('progress') or {}).get('total', '?')} attempts")
+    print(f"watch it: {base}/#/campaign/{c['id']}")
+    if a.wait:
+        import time
+        while c.get("status") in ("queued", "running", "paused"):   # paused is not ended: it resumes
+            time.sleep(5)
+            c = _control(f"/api/campaigns/{c['id']}", url=a.url)
+        print(_campaign_line(c))
+        sys.exit(0 if c.get("status") == "done" else 1)
+
+
+def _launch_config(a, need_name: bool = True) -> dict:
+    """The LaunchConfig `campaign start` (and each arm of `ab start`) sends to the control room."""
     agent = {"adapter": a.agent}
     if a.agent == "command":
         if not a.agent_cmd:
@@ -333,28 +436,72 @@ def cmd_campaign(a):
                      allow=[h for part in a.agent_allow or [] for h in part.split(",") if h.strip()])
     elif a.agent == "openai-tools":
         agent.update(endpoint=a.endpoint, model=a.model, **({"max_steps": a.max_steps} if a.max_steps else {}))
-    if not a.label and not (a.harness and a.model):
+    if need_name and not a.label and not (a.harness and a.model):
         sys.exit("give --label, or --harness and --model")
-    cfg = {"label": a.label or "", "subject": {"harness": a.harness, "model": a.model, "setup": a.setup or []}, "tasks": a.tasks or ["all"], "repeat": a.repeat, "parallel": a.parallel,
+    return {"label": a.label or "", "subject": {"harness": a.harness, "model": a.model, "setup": a.setup or []}, "tasks": a.tasks or ["all"], "repeat": a.repeat, "parallel": a.parallel,
            "order": "shuffled" if a.shuffle else "listed", "agent": agent, "notes": a.notes or "",
            "limits": {"timeout_minutes": a.timeout, "max_commands": a.max_commands},
            "diagnostics": {"checkpoints": a.checkpoints or a.diagnose, "phases": a.phases or a.diagnose,
                            "grader_detail": a.grader_detail or a.diagnose, "model_log": a.model_log},
            "warden": {"enabled": not a.no_report}, "model_server": a.model_server,
            "model_restart": a.model_restart}
-    c = _control("/api/campaigns", cfg, url=a.url)
+
+
+# ---------------- hypercube ab: paired A/B experiments (hypercube/control/experiments.py) ----------------
+def _ab_line(x: dict) -> str:
+    p = x.get("progress") or {}
+    arms = x.get("arms") or {}
+    return (f"{x['id']}  {x.get('status', '?'):8} {p.get('done', 0)}/{p.get('total', 0)} graded  "
+            f"A {arms.get('a', {}).get('name')} ({arms.get('a', {}).get('campaign')})  "
+            f"B {arms.get('b', {}).get('name')} ({arms.get('b', {}).get('campaign')})")
+
+
+def cmd_ab(a):
+    from .control import experiments
+    if a.action == "list":
+        for x in _control("/api/experiments", url=a.url):
+            print(_ab_line(x))
+        return
+    if a.action in ("status", "report"):
+        x = _control(f"/api/experiments/{a.id}", url=a.url)
+        if a.action == "report":
+            print(experiments.render(x))
+            return
+        print(_ab_line(x))
+        print(f"compare in the archive: {x['compare_route']}")
+        for e in x["schedule"]:
+            print(f"  {e['arm'].upper()} {e['task']:<22} attempt {e['index']}  {e['state']:<8} {e['run'] or ''}")
+        return
+    if a.action == "stop":
+        print(_ab_line(_control(f"/api/experiments/{a.id}/stop", {}, url=a.url)))
+        return
+    import copy
+    arms = {}
+    for arm in ("a", "b"):
+        ns = copy.copy(a)
+        ns.agent_cmd = getattr(a, f"{arm}_cmd") or a.agent_cmd
+        ns.harness = getattr(a, f"{arm}_harness") or a.harness
+        ns.model = getattr(a, f"{arm}_model") or a.model
+        ns.setup = (a.setup or []) + (getattr(a, f"{arm}_setup") or [])
+        ns.notes, ns.label, ns.shuffle = getattr(a, f"{arm}_notes") or "", None, False
+        arms[arm] = _launch_config(ns, need_name=False)
+    x = _control("/api/experiments", {"notes": a.notes or "", "tasks": a.tasks or ["all"], "repeat": a.repeat,
+                                      "parallel": a.parallel, "order": a.order, "seed": a.seed, **arms}, url=a.url)
     import os
     base = (a.url or os.environ.get("HC_CONTROL_URL") or "http://127.0.0.1:7480").rstrip("/")
-    base += (_control("/api/session", url=a.url) or {}).get("base") or ""    # the room may be served under a path
-    print(f"campaign {c['id']} is {c.get('status')}: {(c.get('progress') or {}).get('total', '?')} attempts")
-    print(f"watch it: {base}/#/campaign/{c['id']}")
+    base += (_control("/api/session", url=a.url) or {}).get("base") or ""
+    print(f"experiment {x['id']} is {x['status']}: {x['progress']['total']} attempts, interleaved ({x['order']}"
+          + (f", seed {x['seed']}" if x.get("seed") is not None else "") + ")")
+    for arm in ("a", "b"):
+        print(f"  {arm.upper()}: {x['arms'][arm]['name']}  campaign {x['arms'][arm]['campaign']}  {base}/#/campaign/{x['arms'][arm]['campaign']}")
+    print(f"compare: {base}/{x['compare_route']}")
     if a.wait:
         import time
-        while c.get("status") in ("queued", "running", "paused"):   # paused is not ended: it resumes
+        while x.get("status") in ("queued", "running", "paused"):
             time.sleep(5)
-            c = _control(f"/api/campaigns/{c['id']}", url=a.url)
-        print(_campaign_line(c))
-        sys.exit(0 if c.get("status") == "done" else 1)
+            x = _control(f"/api/experiments/{x['id']}", url=a.url)
+        print(experiments.render(x))
+        sys.exit(0 if x.get("status") == "done" else 1)
 
 
 def _hold_lines(h: dict) -> list[str]:
@@ -404,6 +551,16 @@ def cmd_shots(a):
 
 def cmd_doctor(a):
     problem = dk.available()
+    if a.security:
+        if problem:
+            sys.exit(f"docker: {problem}")
+        from . import doctor
+        results = doctor.run_security()
+        print("\n".join(r.line() for r in results))
+        fails = sum(r.status == "FAIL" for r in results)
+        print(f"{sum(r.status == 'PASS' for r in results)} passed, {fails} failed, "
+              f"{sum(r.status == 'SKIP' for r in results)} skipped")
+        sys.exit(1 if fails else 0)
     print("docker:", "ok" if not problem else problem)
     if not problem:
         print("buildx:", "ok (BuildKit)" if dk.has_buildx() else
@@ -445,7 +602,12 @@ def build_parser():
     p = argparse.ArgumentParser(prog="hypercube", description="Sandboxed, fully logged agent evaluation suite")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="list tasks").set_defaults(fn=cmd_list)
-    sub.add_parser("doctor", help="check docker, images and optional tools").set_defaults(fn=cmd_doctor)
+    dc = sub.add_parser("doctor", help="check docker, images and optional tools")
+    dc.add_argument("--security", action="store_true",
+                    help="instead, try the sandbox's guarantees from inside throwaway rooms (no route out offline, the proxy's "
+                         "allow list and its refusal of private addresses, hard memory/swap limit, pid limit, limits on sidecars "
+                         "and the proxy) and print PASS/FAIL with evidence; exit 1 on any FAIL")
+    dc.set_defaults(fn=cmd_doctor)
     b = sub.add_parser("build", help="build task images")
     b.add_argument("tasks", nargs="*")
     b.set_defaults(fn=cmd_build)
@@ -454,6 +616,10 @@ def build_parser():
         r = sub.add_parser(name, help=hlp)
         r.add_argument("tasks", nargs="*")
         r.add_argument("--keep", action="store_true", help="keep containers for inspection")
+        if name == "validate":
+            r.add_argument("--repeat", type=int, default=1, metavar="N",
+                           help="run the do-nothing and the reference agent N times per room and report whether every check came "
+                                "out the same each time; a check that differs between identical runs is a flaky grader (exit 1)")
         if name == "run":
             r.add_argument("--agent", default="noop", choices=["noop", "reference", "command", "openai-tools", "console"])
             r.add_argument("--agent-cmd", help="command template for --agent command (see adapters.py)")
@@ -476,8 +642,13 @@ def build_parser():
                                 "`off` to not watch): an attempt during which it stops answering is not graded")
             r.add_argument("--resume", action="store_true",
                            help="with --campaign: run only the attempts that campaign has no graded run for yet")
+            r.add_argument("--attempt", type=int, metavar="I",
+                           help="with --repeat N: run only attempt I of each task (set by the control room for experiments)")
             c = r.add_argument_group("console mode (--agent console: the agent works inside the room; README, \"Console mode\")")
             c.add_argument("--agent-kit", metavar="NAME", help="the agent's kit, built with `hypercube kit` (or any image with an /opt/agent volume)")
+            c.add_argument("--agent-dir", metavar="PATH", help="a harness folder on this machine (with a bin/ folder), mounted read-only at "
+                           "/opt/agent instead of a kit, so a one-line change needs no image build. A development run: its manifest says "
+                           "`comparable: false`, it is left out of every total, and campaigns refuse the flag. Exclusive with --agent-kit")
             c.add_argument("--agent-allow", action="append", metavar="HOSTS", help="hosts the agent's model calls may reach, comma-separated")
             c.add_argument("--agent-relay", action="append", metavar="PORT", help="forward model-host:PORT in the room to that port on this machine (or PORT=HOST:PORT)")
             c.add_argument("--agent-env", action="append", metavar="NAME[=VALUE]", help="a variable for the agent process only, such as an API key; a bare NAME is taken from this environment")
@@ -512,6 +683,8 @@ def build_parser():
     st.add_argument("--agent", default="command", choices=["noop", "reference", "command", "console", "openai-tools"])
     st.add_argument("--agent-cmd", help="command template for --agent command or console")
     st.add_argument("--agent-kit", metavar="NAME", help="console: the agent's kit, built with `hypercube kit`")
+    st.add_argument("--agent-dir", metavar="PATH", help="refused: a harness folder on disk changes between attempts, so a campaign "
+                    "(a series meant to be compared) cannot use it; build a kit with `hypercube kit dir` instead")
     st.add_argument("--agent-allow", action="append", metavar="HOSTS", help="console: hosts the agent's model calls may reach, comma-separated")
     st.add_argument("--agent-relay", action="append", metavar="PORT", help="console: forward model-host:PORT in the room to that port on this machine")
     st.add_argument("--agent-env", action="append", metavar="NAME", help="console: a variable from the control room's environment for the agent process only")
@@ -542,6 +715,57 @@ def build_parser():
     for x in cps.choices.values():
         x.add_argument("--url", help="the control room's address (default http://127.0.0.1:7480, or HC_CONTROL_URL)")
     cp.set_defaults(fn=cmd_campaign)
+    ab = sub.add_parser("ab", help="a paired A/B experiment: two arms run interleaved, compared pair by pair",
+                        description="Two campaigns, one per arm, run as one: room by room and attempt by attempt, A's "
+                                    "attempt i and B's run back to back, so the machine's state falls on both alike. "
+                                    "Anything not given per arm (--a-*, --b-*) is shared. Needs `hypercube serve`.")
+    abs_ = ab.add_subparsers(dest="action", required=True)
+    s = abs_.add_parser("start", help="queue an experiment")
+    s.add_argument("tasks", nargs="*", help="room ids, or `all` (the default)")
+    s.add_argument("--notes", required=True, help="the hypothesis: what B changes against A, and what you expect")
+    for arm in ("a", "b"):
+        s.add_argument(f"--{arm}-cmd", metavar="CMD", help=f"arm {arm.upper()}'s command template (default --agent-cmd)")
+        s.add_argument(f"--{arm}-setup", action="append", metavar="WORD", help=f"what tells arm {arm.upper()} apart, e.g. "
+                       + ("main" if arm == "a" else "pr-218") + "; added to --setup")
+        s.add_argument(f"--{arm}-notes", metavar="TEXT", help=f"arm {arm.upper()}'s own series note")
+        s.add_argument(f"--{arm}-harness", metavar="NAME", help=f"arm {arm.upper()}'s harness (default --harness)")
+        s.add_argument(f"--{arm}-model", metavar="NAME", help=f"arm {arm.upper()}'s model (default --model)")
+    s.add_argument("--harness", help="the program that drives the model, for both arms; read from the command when left out")
+    s.add_argument("--model", help="the model being tested, for both arms")
+    s.add_argument("--setup", action="append", metavar="NOTE", help="setup words both arms share; repeatable")
+    s.add_argument("--agent", default="command", choices=["command", "console", "openai-tools", "noop", "reference"])
+    s.add_argument("--agent-cmd", help="the command template both arms share unless --a-cmd/--b-cmd say otherwise")
+    s.add_argument("--raw-prompt", action="store_true")
+    s.add_argument("--endpoint")
+    s.add_argument("--max-steps", type=int)
+    s.add_argument("--agent-kit", metavar="NAME", help="console: the agent's kit")
+    s.add_argument("--agent-allow", action="append", metavar="HOSTS", help="console: hosts the agent's model calls may reach")
+    s.add_argument("--agent-relay", action="append", metavar="PORT", help="console: forward model-host:PORT to this machine")
+    s.add_argument("--agent-env", action="append", metavar="NAME", help="console: a variable from the control room's environment")
+    s.add_argument("--console-size", metavar="COLSxROWS")
+    s.add_argument("--diagnose", action="store_true", help="--checkpoints, --phases and --grader-detail for every attempt")
+    s.add_argument("--checkpoints", action="store_true")
+    s.add_argument("--phases", action="store_true")
+    s.add_argument("--grader-detail", action="store_true")
+    s.add_argument("--model-log", metavar="UPSTREAM_URL", help="record every model call through a pass-through proxy to this server")
+    s.add_argument("--model-server", metavar="URL", help="the model server to watch (default: each arm's own local model address)")
+    s.add_argument("--model-restart", metavar="CMD", help="a command that restarts the model server, run at most twice")
+    s.add_argument("--repeat", type=int, default=3, help="attempts per room and arm (default 3)")
+    s.add_argument("--parallel", type=int, default=1, help="attempts at once (default 1: attempts never overlap)")
+    s.add_argument("--order", choices=["listed", "shuffled"], default="listed",
+                   help="listed: room by room, the arms back to back, A first on odd attempts; shuffled: the (room, attempt) pairs in a seeded random "
+                        "order, each pair back to back, A first on odd attempts and B first on even ones")
+    s.add_argument("--seed", type=int, help="the shuffle's seed (default: chosen and recorded)")
+    s.add_argument("--timeout", type=float, help="override each room's time limit, minutes")
+    s.add_argument("--max-commands", type=int)
+    s.add_argument("--no-report", action="store_true", help="do not have the Warden write the arms' reports")
+    s.add_argument("--wait", action="store_true", help="block until it ends, then print the paired report")
+    abs_.add_parser("list", help="every experiment, newest first")
+    for name, hlp in (("status", "one experiment and its schedule"), ("report", "the paired result"), ("stop", "stop both arms")):
+        abs_.add_parser(name, help=hlp).add_argument("id")
+    for x in abs_.choices.values():
+        x.add_argument("--url", help="the control room's address (default http://127.0.0.1:7480, or HC_CONTROL_URL)")
+    ab.set_defaults(fn=cmd_ab)
     pz = sub.add_parser("pause", help="hold the cube: the running campaign starts no new attempt, so it can be shut down",
                         description="Holds the cube through the control room. The attempt under way finishes (or, with "
                                     "--now, is cut off and run again on resume), nothing new starts, and the hold "
@@ -612,6 +836,36 @@ def build_parser():
     rg.add_argument("--checkpoint", type=int, metavar="N", help="or a checkpoint number from checkpoints/index.jsonl")
     rg.add_argument("--keep", action="store_true", help="keep the container for inspection")
     rg.set_defaults(fn=cmd_regrade)
+    sl = sub.add_parser("shell", help="rebuild a finished run's room and open a shell in it (files as the run left them)",
+                        description="Rebuilds the room of a finished run (its image while it exists, its sidecar services) and "
+                                    "opens bash in it, so there is no need to have remembered --keep. Without --at or "
+                                    "--n the files are the run's end state: its last checkpoint, else its `after` snapshot; "
+                                    "a run whose record cannot reproduce them is refused with what is missing. One line "
+                                    "says which state the shell is in and how exact it is. Only files come back: processes "
+                                    "the agent started are not running. Auditing is off, and nothing is written into the run.")
+    sl.add_argument("run_dir")
+    at = sl.add_mutually_exclusive_group()
+    at.add_argument("--at", type=int, metavar="SEQ", help="the files as they stood after this trace.jsonl seq (needs checkpoints)")
+    at.add_argument("--n", "--checkpoint", dest="checkpoint", type=int, metavar="N",
+                    help="or after this checkpoint number from checkpoints/index.jsonl")
+    sl.add_argument("--keep", action="store_true", help="keep the room after bash exits (the name is printed; `hypercube grade` can grade it)")
+    sl.set_defaults(fn=cmd_shell)
+    gr = sub.add_parser("grade", help="run a room's graders again and print the table: a run at a checkpoint (as regrade), "
+                                      "or a kept container as it stands now",
+                        description="With a run folder and --at or --checkpoint this is `regrade`. With a container (a room kept "
+                                    "by `run --keep` or `shell --keep`) it grades the room as it stands, the way the run did "
+                                    "(the reboot first if the task's grading restarts), so a harness or grader can be fixed by "
+                                    "hand and re-checked in seconds. Checks the room cannot be graded on faithfully (integrity "
+                                    "checks without the run's before snapshot) are listed as not evaluated. Never saved into a "
+                                    "run folder, and never a run the archive counts.")
+    gr.add_argument("target", help="a run folder, or the name of a kept container")
+    gr.add_argument("--at", type=int, metavar="SEQ", help="run folder: grade the files after this trace.jsonl seq")
+    gr.add_argument("--checkpoint", type=int, metavar="N", help="run folder: or after this checkpoint number")
+    gr.add_argument("--out", metavar="DIR", help="save grades.json, trace.jsonl and grade.json here (a container's are otherwise not kept)")
+    gr.add_argument("--no-restart", action="store_true",
+                    help="container: skip the reboot that grading does when the task asks for it (keeps shells and processes alive; "
+                         "checks that prove survival of a reboot are then not faithful)")
+    gr.set_defaults(fn=cmd_grade)
     tl = sub.add_parser("timeline", help="grade a run at every N-th checkpoint: when each check first passed, last "
                                          "changed, and what broke it")
     tl.add_argument("run_dir")
@@ -634,6 +888,13 @@ def build_parser():
     pk.add_argument("run_dirs", nargs="+")
     pk.add_argument("--output", action="store_true", help="include failed graders' full output")
     pk.set_defaults(fn=cmd_peek)
+    cx = sub.add_parser("context", help="from a run's model log: where the context goes per call, where the prompt prefix "
+                                        "broke (cache reuse), and why tool calls failed")
+    cx.add_argument("run_dirs", nargs="+")
+    cx.add_argument("--json", action="store_true", help="the same as JSON, with every call")
+    cx.add_argument("--calls", action="store_true", help="also list every call: size, reported tokens, prefix")
+    cx.add_argument("--limit", type=int, default=12, help="rows per section in the text (default 12; --json has all)")
+    cx.set_defaults(fn=cmd_context)
     rl = sub.add_parser("replay", help="step through one run's commands")
     rl.add_argument("run_dir")
     rl.add_argument("--no-output", action="store_true")

@@ -78,6 +78,16 @@ curl -s -X POST $BASE/api/campaigns -H 'content-type: application/json' -d '{
 `GET $BASE/api/campaigns/<id>` follows one; `POST $BASE/api/campaigns/<id>/stop` stops it. If you stop one, tell
 Aaron you did.
 
+## Is B better than A? An experiment
+
+To test a change (a PR against main, one prompt against another), start one A/B experiment, not two campaigns:
+`hypercube ab start all --harness locallad --model bonsai-2.5 --a-cmd '<main launcher> {prompt_file}' --a-setup main
+--b-cmd '<PR launcher> {prompt_file}' --b-setup pr-218 --repeat 3 --notes "<hypothesis>"`. Each arm is an ordinary
+campaign; one process runs both, A's and B's attempt at each room back to back, so machine and server drift fall on
+both. Each arm needs its own setup word (arms filed as one subject are refused). `hypercube ab report <id>` gives the
+paired result (exact McNemar on paired pass/fail, seeded paired bootstrap on the score difference, no verdict under
+6 pairs); `GET $BASE/api/experiments/<id>` is the same as JSON and carries `compare_route` for the archive.
+
 ## Two ways an agent meets a room
 
 **Hatch, or mirror** (`--agent command`, the default): the agent runs on the host and reaches the room through
@@ -194,13 +204,18 @@ Every `hypercube` command and flag. A test in the repo (`tests/test_skill.py`) f
 disagree, so it is current as of the repo's main.
 
 - `hypercube list`: every room.
-- `hypercube doctor`: checks Docker, images and optional tools.
+- `hypercube doctor`: checks Docker, images and optional tools. `--security`: instead, self-tests of the sandbox's guarantees from inside throwaway rooms (no route out offline, proxy allow list and private-address refusal, memory/swap/pid limits, limits on sidecars and the proxy), PASS/FAIL/SKIP with evidence, exit 1 on any FAIL.
 - `hypercube build [tasks]`: builds room images.
-- `hypercube validate [tasks]`: proves each room (noop fails, reference scores 1.0). `--keep`.
-- `hypercube run <tasks>`: one or more attempts outside a campaign. `--agent` (noop, reference, command, openai-tools, console), `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--model`, `--api-key`, `--max-steps`, `--timeout` (minutes), `--repeat`, `--label`, `--max-commands`, `--cpus`, `--memory`, `--parallel`, `--shuffle`, `--campaign` (set by the control room), `--model-server` (the model server to watch; `off` to not watch), `--resume` (with `--campaign`: only the attempts it has no graded run for; set by the control room), `--keep`; console: `--agent-kit`, `--agent-allow`, `--agent-relay`, `--agent-env`, `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`, `--model-log`, `--budget-exempt-tag`.
-- `hypercube campaign start [tasks|all]`: queue a series. `--harness`, `--model`, `--setup`, `--label`, `--notes`, `--agent` (command, console, openai-tools, noop, reference), `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--max-steps`, `--repeat`, `--parallel`, `--shuffle`, `--timeout`, `--max-commands`, `--no-report`, `--wait`, `--url`, `--model-server`, `--model-restart` (a command that restarts the model server; run at most twice); console: `--agent-kit`, `--agent-allow`, `--agent-relay`, `--agent-env` (name only), `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`, `--model-log`.
+- `hypercube validate [tasks]`: proves each room (noop fails, reference scores 1.0). `--keep`, `--repeat` (N runs of each agent per room; prints a per-check stability table and exits 1 when a check's result differs between identical runs: a flaky grader).
+- `hypercube run <tasks>`: one or more attempts outside a campaign. `--agent` (noop, reference, command, openai-tools, console), `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--model`, `--api-key`, `--max-steps`, `--timeout` (minutes), `--repeat`, `--label`, `--max-commands`, `--cpus`, `--memory`, `--parallel`, `--shuffle`, `--campaign` (set by the control room), `--model-server` (the model server to watch; `off` to not watch), `--resume` (with `--campaign`: only the attempts it has no graded run for; set by the control room), `--keep`; console: `--agent-kit`, `--agent-dir` (a local harness folder with bin/, mounted read-only at /opt/agent instead of a kit: a development run, `comparable: false`, left out of every total; exclusive with `--agent-kit`), `--agent-allow`, `--agent-relay`, `--agent-env`, `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`, `--model-log`, `--budget-exempt-tag`, `--attempt` (with `--repeat N`: only attempt I of each room; set by the control room for experiments).
+- `hypercube campaign start [tasks|all]`: queue a series. `--harness`, `--model`, `--setup`, `--label`, `--notes`, `--agent` (command, console, openai-tools, noop, reference), `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--max-steps`, `--repeat`, `--parallel`, `--shuffle`, `--timeout`, `--max-commands`, `--no-report`, `--wait`, `--url`, `--model-server`, `--model-restart` (a command that restarts the model server; run at most twice); console: `--agent-kit`, `--agent-dir` (refused: a campaign is a series meant to be compared, so use a kit), `--agent-allow`, `--agent-relay`, `--agent-env` (name only), `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`, `--model-log`.
 - `hypercube campaign list`: every campaign, newest first. `--url`.
 - `hypercube campaign status <id>`: one campaign. `--url`.
+- `hypercube ab start [tasks|all]`: queue a paired A/B experiment, two arms run interleaved (the two arms back to back for each room and attempt, A first on odd attempts and B first on even ones). `--notes` (the hypothesis; required), per arm `--a-cmd`, `--b-cmd`, `--a-setup`, `--b-setup` (the word that tells the arms apart, e.g. `main` and `pr-218`), `--a-notes`, `--b-notes`, `--a-harness`, `--b-harness`, `--a-model`, `--b-model`; shared: `--harness`, `--model`, `--setup`, `--agent`, `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--max-steps`, `--repeat` (default 3), `--parallel` (default 1), `--order` (listed, shuffled), `--seed`, `--timeout`, `--max-commands`, `--no-report`, `--wait`, `--url`, `--model-server`, `--model-restart`, `--model-log`; console: `--agent-kit`, `--agent-allow`, `--agent-relay`, `--agent-env`, `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`.
+- `hypercube ab list`: every experiment, newest first. `--url`.
+- `hypercube ab status <id>`: one experiment, its arms' campaigns and its schedule. `--url`.
+- `hypercube ab report <id>`: the paired result: per arm figures, the archive's Compare verdicts, an exact McNemar test on paired pass/fail and a seeded paired bootstrap interval on the score difference. `--url`.
+- `hypercube ab stop <id>`: stop both arms. `--url`.
 - `hypercube pause`: hold the cube (the running campaign starts no new attempt; the hold survives restarts). `--now` (cut the attempts under way off; they run again on resume), `--wait` (until nothing is under way), `--url`.
 - `hypercube resume`: release the cube; a paused campaign carries on from its next unfinished attempt. `--url`.
 - `hypercube report`: results across runs. `--by` (task, agent), `--label`, `--spread`, `--format` (text, md, json, csv), `--baselines`, `--recompute`, `--runs`, `--html` (an interactive page), `--versus`, `--title`, `--no-redact`.
@@ -208,8 +223,11 @@ disagree, so it is current as of the repo's main.
 - `hypercube metrics <run_dirs>`: every metric for runs. `--recompute`.
 - `hypercube export <out.csv|out.jsonl>`: every run's metrics in one file. `--runs`, `--recompute`.
 - `hypercube peek <run_dirs>`: one run as a harness developer reads it. `--output`.
+- `hypercube context <run_dirs>`: from a run's model log (`model.jsonl`, kept by running with the model-log flag): where the context goes per call (by category, characters exact, tokens estimated), where the prompt prefix broke and how much cache that cost, and why tool calls failed. `--json`, `--calls`, `--limit`.
 - `hypercube replay <run_dir>`: step through a run's commands. `--no-output`.
 - `hypercube regrade <run_dir>`: grade a run as it stood mid-way (needs checkpoints). `--at`, `--checkpoint`, `--keep`.
+- `hypercube shell <run_dir>`: rebuild a finished run's room and open bash in it (files as the run left them, or as at a checkpoint; refused with what is missing when the record cannot reproduce them; processes are not restored). `--at` (trace seq), `--n` (checkpoint number; `--checkpoint` is the same), `--keep`.
+- `hypercube grade <run_dir|container>`: run the graders again and print the table, tearing nothing down: a run folder with `--at`/`--checkpoint` is regrade; a kept container (`run --keep`, `shell --keep`) is graded as it stands now, so a hand fix can be re-checked in seconds (checks it cannot evaluate faithfully are listed). `--out` (save the result there; never into a run folder, never a counted run), `--no-restart`.
 - `hypercube timeline <run_dir>`: when each check first passed and what broke it. `--every`, `--no-refine`, `--parallel`.
 - `hypercube kit <dir|npm> <source>`: package an agent for console mode. `--name`, `--node-image`.
 - `hypercube console <run_dirs>`: reenact a console for a run that had no terminal. `--force`.

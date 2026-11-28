@@ -39,7 +39,8 @@ def _usage(u: dict | None) -> dict:
     details = u.get("prompt_tokens_details") or {}
     return {"in": u.get("prompt_tokens", u.get("input_tokens")),
             "out": u.get("completion_tokens", u.get("output_tokens")),
-            "cache_read": details.get("cached_tokens") or u.get("cache_read_input_tokens"),
+            # a reported 0 is a measurement (nothing was reused), not a missing value
+            "cache_read": details["cached_tokens"] if details.get("cached_tokens") is not None else u.get("cache_read_input_tokens"),
             "cache_write": u.get("cache_creation_input_tokens")}
 
 

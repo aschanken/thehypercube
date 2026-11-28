@@ -20,9 +20,17 @@ function WriteSubjectReport({ subs }) {
     <${Btn} disabled=${!label || say === 'asking the Warden'} onClick=${go}>Write report<//>${say && html`<span class="dim" role="status">${say}</span>`}</div>`;
 }
 
-export function LedgerLens({ camps, reps, subs, ctx }) {
+export function LedgerLens({ camps, reps, subs, exps = [], ctx }) {
   const live = reportStates.value;
+  const expLamp = (x) => (x.status === 'running' ? 'live' : x.status === 'paused' ? 'paused' : x.status === 'queued' ? 'off' : x.status === 'done' ? (() => { const n = (x.arms?.a?.progress?.passed || 0) + (x.arms?.b?.progress?.passed || 0); return n === (x.progress?.total || 0) ? 'pass' : n ? 'mixed' : 'fail'; })() : 'stopped');
   return html`<div class="ax-ledger">
+    ${exps.length > 0 && html`<section><header class="ax-sec-head"><h3>Experiments</h3><span>${plural(exps.length, 'experiment')} · two arms run back to back, room by room, so the machine's state falls on both alike</span></header>
+      <div class="ax-camps">${exps.map((x) => html`<div class=${cx('ax-exp', x.status === 'running' && 'is-live')} key=${x.id}>
+        <${Lamp} state=${expLamp(x)} pulse=${x.status === 'running'} />
+        <div class="ax-exp-arms">${['a', 'b'].map((k) => { const arm = x.arms?.[k] || {}; return html`<a key=${k} href=${`#/campaign/${arm.campaign}`} title=${arm.notes || ''}><i class=${`ax-sw ax-sw--${k}`}></i><b>${arm.label || arm.name}</b><span class="num">${arm.progress ? `${arm.progress.passed}/${arm.progress.done} cleared` : ''}</span></a>`; })}</div>
+        <span class="ax-camp-prog"><${Progress} p=${{ total: x.progress?.total || 0, done: x.progress?.done || 0, passed: (x.arms?.a?.progress?.passed || 0) + (x.arms?.b?.progress?.passed || 0) }} live=${x.status === 'running' ? 1 : 0} /><span class="num">${x.status} · ${x.progress?.done ?? 0} of ${x.progress?.total ?? 0} attempts${x.progress?.next ? ` · next ${x.progress.next.arm.toUpperCase()} in ${x.progress.next.task}` : ''}</span></span>
+        <p class="ax-camp-note">${x.notes || html`<span class="dim">no hypothesis written</span>`}</p>
+        <span class="ax-camp-act">${x.compare_route && html`<a class="chip" href=${x.compare_route}>set A against B</a>`}</span></div>`)}</div></section>`}
     <section><header class="ax-sec-head"><h3>Campaigns</h3><span>${plural(camps.length, 'campaign')}, newest first · a campaign is one series</span></header>
       ${camps.length ? html`<div class="ax-camps">${camps.map((c) => { const st = live[c.id]?.state, has = c.report || ctx.reportKeys.has(c.id), over = ['done', 'stopped', 'failed'].includes(c.status);
         return html`<div class=${cx('ax-camp', c.status === 'running' && 'is-live')} key=${c.id}>

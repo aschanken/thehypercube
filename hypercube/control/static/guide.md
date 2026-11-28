@@ -76,6 +76,26 @@ The answer carries the campaign's `id`; `GET {BASE}/api/campaigns/<id>` follows 
 6. **Do not start loose runs under a campaign's label.** They would be counted with the subject but belong to no
    series.
 
+## Is B better than A? Run an experiment, not two campaigns
+
+When the question is whether a change helps (a pull request against main, one prompt against another), start one
+**A/B experiment** rather than two campaigns:
+
+```
+hypercube ab start all --harness locallad --model bonsai-2.5 --setup mirror \
+  --a-cmd './run-locallad.sh {prompt_file} --root main' --a-setup main \
+  --b-cmd './run-locallad.sh {prompt_file} --root pr-218' --b-setup pr-218 \
+  --repeat 3 --notes "PR 218's remedies make calc-web pass more often"
+```
+
+It files each arm as its own campaign (an ordinary series, with its own report), but runs them as one: room by
+room and attempt by attempt, A's attempt and B's attempt one after the other, so whatever the machine was doing at
+that time (heat, caches, the model server drifting) falls on both arms alike. Two campaigns run one after the other
+put all of that on one arm. Give each arm its own setup word: arms that would be filed as the same subject are
+refused, because the archive could not tell them apart. `hypercube ab report <id>` gives the archive's comparison
+and the statistics only pairing allows (each attempt of A against the attempt of B that ran beside it). Holding,
+pausing and a lost model stop and resume both arms together, at the next unfinished attempt of the schedule.
+
 ## Reading the result
 
 - [The archive](#/archive) has four lenses: a floor plan per subject, a matrix of subjects by rooms, the campaigns
