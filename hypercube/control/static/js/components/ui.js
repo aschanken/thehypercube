@@ -55,6 +55,15 @@ export const Btn = ({ children, icon, kind = 'plain', href, ...rest }) => href
   ? html`<a class=${cx('btn', `btn--${kind}`)} href=${href} ...${rest}>${icon && html`<${Icon} name=${icon} />`}${children}</a>`
   : html`<button type="button" class=${cx('btn', `btn--${kind}`)} ...${rest}>${icon && html`<${Icon} name=${icon} />`}${children}</button>`;
 
+// A campaign's progress as one bar: cleared, sealed, live, then the empty rail. Up to 30 attempts it is notched
+// one notch an attempt; past that it is a plain proportion, so a long campaign never wraps into a brick.
+export const Progress = ({ p, live = 0, class: c }) => {
+  const total = p.total || 0, pass = p.passed || 0, fail = Math.max(0, (p.done || 0) - pass), on = Math.min(live, Math.max(0, total - pass - fail)), rest = Math.max(0, total - pass - fail - on);
+  const say = [`${pass} of ${total} cleared`, fail && `${fail} sealed`, on && `${on} inside now`, rest && `${rest} to go`].filter(Boolean).join(', ');
+  return html`<span class=${cx('prog', total > 1 && total <= 30 && 'has-ticks', c)} style=${`--n:${total || 1}`} role="img" aria-label=${say} title=${say}>
+    ${pass > 0 && html`<i class="is-pass" style=${`flex:${pass}`}></i>`}${fail > 0 && html`<i class="is-fail" style=${`flex:${fail}`}></i>`}${on > 0 && html`<i class="is-live" style=${`flex:${on}`}></i>`}${rest > 0 && html`<i style=${`flex:${rest}`}></i>`}</span>`;
+};
+
 // --- outcome: lamp plus the number, never colour alone --------------------------------------------------
 export const Outcome = ({ run, long }) => {
   const o = outcome(run);

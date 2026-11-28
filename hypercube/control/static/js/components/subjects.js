@@ -40,7 +40,7 @@ function Card({ sub, at, setAt, all, hot, setHot, picked, pick, versus }) {
   const fresh = Date.now() / 1000 - sub.last_ts < DAY;
   const liveRoom = sub.live && rooms.value.find((r) => r.id === sub.live.task);
   const cost = all ? sers.reduce((a, s) => a + (s.cost_usd || 0), 0) || null : cur?.cost_usd;
-  return html`<article class=${cx('sub', fresh && 'is-fresh', picked && 'is-picked', sub.baseline && 'is-baseline')}>
+  return html`<article class=${cx('sub', sub.live ? 'is-live' : fresh && 'is-fresh', picked && 'is-picked', sub.baseline && 'is-baseline')}>
     <div class="sub-top"><span class="sub-harness">${sub.harness}</span>
       <span class="sub-when">${liveRoom ? html`<a href=${`#/run/${sub.live.run_id}`}>inside room ${liveRoom.designation} now</a>` : ago(iso(sub.last_ts))}</span>
       <button type="button" class="sub-pick" aria-pressed=${String(!!picked)} title="Pick to compare" aria-label=${`Pick ${sub.name} to compare`} onClick=${() => pick(sub.key)}></button></div>
@@ -57,8 +57,8 @@ function Card({ sub, at, setAt, all, hot, setHot, picked, pick, versus }) {
 
 function Readout({ id, shown, at, all }) {
   const room = rooms.value.find((r) => r.id === id);
-  if (!room) return html`<div class="readout is-idle"><div class="ro-hint">Point at a square to see that room on every card. Click it to open the attempt. Click a bar to look at an earlier series; pick two cards, or one card with two series, to compare.</div></div>`;
-  return html`<div class="readout"><div class="ro-room"><b>${room.designation}</b><div><span>${room.title}</span><small>${room.category} · the same square on every card</small></div></div>
+  if (!room) return html`<div class="sx-readout is-idle"><div class="ro-hint">Point at a square to see that room on every card. Click it to open the attempt. Click a bar to look at an earlier series; pick two cards, or one card with two series, to compare.</div></div>`;
+  return html`<div class="sx-readout"><div class="ro-room"><b>${room.designation}</b><div><span>${room.title}</span><small>${room.category} · the same square on every card</small></div></div>
     ${shown.slice(0, 6).map((sub) => { const f = floorOf(sub, at(sub), all).find((x) => x.room.id === id); return html`<div class="ro-cell" key=${sub.key}><b>${sub.harness} / ${sub.model}</b><span class=${f.s === 'pass' ? 'ok' : f.s === 'fail' || f.s === 'mixed' ? 'no' : ''}>${f.cell && f.cell.n > 1 ? `cleared ${f.cell.cleared} of ${f.cell.n}` : WORD[f.s]}</span>${f.series ? ` · series ${f.series.number}` : ''}</div>`; })}</div>`;
 }
 
@@ -122,7 +122,7 @@ export function Subjects({ subjects, showBase, reload }) {
     ${groups.map((g) => html`<section class=${cx('sx-group', hot && 'dimmed')} key=${g.k}>
       ${g.k && html`<div class="sx-group-head"><h3>${g.k}</h3><span>${plural(g.subs.length, group === 'model' && g.k !== 'Baselines' ? 'harness' : 'setup', group === 'model' && g.k !== 'Baselines' ? 'harnesses' : 'setups')} · ${g.subs.reduce((a, s) => a + realSeries(s).length, 0)} series</span><i></i></div>`}
       <div class="sx-cards">${g.subs.map((s) => html`<${Card} key=${s.key} sub=${s} at=${at(s)} setAt=${setAt} all=${all} hot=${hot} setHot=${setHot} picked=${picked.includes(s.key)} pick=${pick} versus=${versus[s.key]} />`)}</div></section>`)}
-    ${cmp ? html`<${Compare} ...${cmp} />` : ps.length === 1 ? html`<div class="readout is-idle"><div class="ro-hint">Pick a second card to compare the two, or click a later bar on this one to compare that series with the one before it.</div></div>` : ''}
+    ${cmp ? html`<${Compare} ...${cmp} />` : ps.length === 1 ? html`<div class="sx-readout is-idle"><div class="ro-hint">Pick a second card to compare the two, or click a later bar on this one to compare that series with the one before it.</div></div>` : ''}
     <${Readout} id=${hot} shown=${list} at=${at} all=${all} />
   </div>`;
 }

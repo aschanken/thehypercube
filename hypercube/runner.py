@@ -22,7 +22,7 @@ from . import snapshot
 from .adapters import Adapter, AgentContext
 from .config import PACKAGE_DIR, settings
 from .grading import GRADER_MOUNT, Grader, summarize
-from .sandbox import Sandbox
+from .sandbox import SANDBOX_REV, Sandbox
 from .sampler import Sampler
 from .task import Task
 from .trace import EventLog, Phases
@@ -225,7 +225,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
                 "report": task.spec.get("report") or {},
                 "task": {"id": task.id, "version": task.version, "title": task.spec["title"],
                          "category": task.spec["category"], "difficulty": task.spec["difficulty"]},
-                "agent": adapter.describe(), **({"mode": "console"} if adapter.name == "console" else {}),
+                "sandbox_rev": SANDBOX_REV, "agent": adapter.describe(), **({"mode": "console"} if adapter.name == "console" else {}),
                 "limits": dict(task.limits), "resources": resources,
                 "network": task.network, "host": {"platform": platform.platform(), "python": platform.python_version()},
                 "started": datetime.now(timezone.utc).isoformat()}
@@ -309,6 +309,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         sb.close_for_agent()
         sb.after_agent_command = None
         manifest["agent_process"] = sampler.stop()
+        manifest["oom_killed"] = sb.oom_killed()   # read now: the grader's restart clears Docker's flag
         trace.emit("harness", "agent.end", result={k: v for k, v in agent_result.items() if k != "traceback"})
         manifest["agent_result"] = agent_result
         manifest["usage"] = ctx.usage
@@ -374,6 +375,11 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
     finally:
         if recorder is not None:  # a console run that failed before its agent started
             recorder.stop()
+        if sb:
+            try:
+                manifest["oom_killed"] = sb.oom_killed()
+            except Exception:  # an unreadable container (it never started) is no verdict either way
+                manifest.setdefault("oom_killed", False)
         if sb and not keep:
             sb.destroy()
         elif sb:

@@ -4,7 +4,7 @@ import { html, cx, useState, useEffect, useMemo, useRef } from '../lib/h.js';
 import { api } from '../lib/api.js';
 import { rooms, campaigns, liveRuns, onPulse, des, hold } from '../lib/store.js';
 import { Structure } from '../components/structure.js';
-import { Plate, Lamp, Numeral, Outcome, Btn, Icon, Empty, Fault, Loading, useAsync, Vernier } from '../components/ui.js';
+import { Plate, Lamp, Numeral, Outcome, Btn, Icon, Empty, Fault, Loading, useAsync, Vernier, Progress } from '../components/ui.js';
 import { ago, clockStr, mins, pct, score, lane, usd, isBase, voided, outcome, plural, campWord, lostModel } from '../lib/fmt.js';
 import { modelLine, bare } from '../components/modelwatch.js';
 
@@ -42,7 +42,7 @@ function Occupied({ run }) {
 const CampaignRow = ({ c }) => html`<a class="crow" href=${`#/campaign/${c.id}`}>
   <${Lamp} state=${c.status === 'running' ? 'live' : c.status === 'queued' ? 'off' : c.status === 'paused' ? 'paused' : c.status === 'stopped' && !c.progress.done ? 'stopped' : c.status === 'failed' && !c.progress.done ? 'lost' : c.progress.failed ? (c.progress.passed ? 'mixed' : 'fail') : 'pass'} pulse=${c.status === 'running'} />
   <span class="crow-label">${c.label}</span>
-  <span class="crow-pips">${Array.from({ length: c.progress.total }, (_, i) => html`<i class=${i < c.progress.passed ? 'is-pass' : i < c.progress.done ? 'is-fail' : ''}></i>`)}</span>
+  <${Progress} class="crow-prog" p=${c.progress} live=${c.status === 'running' ? (c.current || []).length : 0} />
   <span class="crow-num">${c.status === 'queued' ? `${c.progress.total} attempts` : c.status === 'paused' ? `${c.progress.done}/${c.progress.total} graded` : c.status === 'stopped' || c.status === 'failed' ? `${c.status} · ${c.progress.passed}/${c.progress.total}` : `${c.progress.passed}/${c.progress.total}`}</span>
   <span class="crow-when">${c.status === 'queued' ? (hold.value?.held ? 'held' : 'queued') : c.status === 'running' ? campWord(c) : c.status === 'paused' ? campWord(c) : ago(c.ended || c.started)}</span></a>`;
 

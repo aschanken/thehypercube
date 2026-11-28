@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from . import checkpoints as cpmod
+from . import docker as dk
 from . import runner, snapshot
 from . import task as taskmod
 from .sandbox import Sandbox
@@ -36,6 +37,20 @@ def _restore(sb: Sandbox, task, run_dir: Path, state: dict) -> dict:
     return {"files": len(state), "removed": len(gone)}
 
 
+def pick_task_image(recorded: str | None, current: str) -> tuple[str, str | None]:
+    """The image to grade in, and a note saying which it is when that is not obvious. The image the run was made in
+    (the manifest's) wins while it still exists locally; otherwise the image the task's folder builds now."""
+    if not recorded:
+        return current, f"the run recorded no task image; graded in the task's current image {current}"
+    if recorded == current:
+        return current, None
+    if dk.image_exists(recorded):
+        return recorded, (f"graded in the recorded task image {recorded}, the one the run used "
+                          f"(the task's folder now builds {current})")
+    return current, (f"the task image the run used ({recorded}) no longer exists; "
+                     f"graded in the task's current image {current}")
+
+
 def regrade(run_dir: Path, seq: int | None = None, n: int | None = None, out_dir: Path | None = None,
             keep: bool = False, quiet: bool = True) -> dict:
     run_dir = Path(run_dir)
@@ -49,12 +64,13 @@ def regrade(run_dir: Path, seq: int | None = None, n: int | None = None, out_dir
         notes.append(f"the task is now version {task.version}; the run was graded at version {man['task'].get('version')}")
     t0 = time.time()
     images = runner.build_task(task, out / "build")
-    if images.get("task") != (man.get("images") or {}).get("task"):
-        notes.append("the task image was rebuilt since the run (its files changed)")
+    image, note = pick_task_image((man.get("images") or {}).get("task"), images["task"])
+    if note:
+        notes.append(note)
     rid = f"{man['run_id']}-rg{cp['n']}-{secrets.token_hex(2)}"
     trace = EventLog(out / "trace.jsonl", rid)
     services = [{**s, "image": images["services"][s["name"]]} for s in task.spec.get("services", [])]
-    sb = Sandbox(rid, images["task"], trace, resources=man.get("resources") or task.resources,
+    sb = Sandbox(rid, image, trace, resources=man.get("resources") or task.resources,
                  network_mode=task.network["mode"], allow_hosts=task.network["allow"], services=services,
                  base_image=images["base"], env=task.spec.get("env", {}), run_dir=out)
     result: dict = {}
@@ -81,7 +97,7 @@ def regrade(run_dir: Path, seq: int | None = None, n: int | None = None, out_dir
             phase = e.get("phase")
             break
     info = {"run_id": man["run_id"], "at_seq": cp["seq"], "checkpoint": cp["n"], "asked": {"seq": seq, "n": n},
-            "phase": phase, "restored": restored, "seconds": round(time.time() - t0, 1), "notes": notes,
+            "phase": phase, "image": image, "restored": restored, "seconds": round(time.time() - t0, 1), "notes": notes,
             "passed": result.get("passed"), "score": result.get("score"),
             "checks": {c["id"]: {"passed": c["passed"], "score": c["score"], "skipped": c["skipped"]}
                        for c in result.get("checks", [])}}

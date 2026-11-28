@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import ipaddress
 import json
 import select
 import socket
@@ -30,6 +31,23 @@ def log(**ev):
 
 def allowed(host: str) -> bool:
     return any(fnmatch.fnmatch(host.lower(), pat.lower()) for pat in ARGS.allow_list)
+
+
+def refusal(addresses: list[str]) -> str | None:
+    """Why a name that resolved to these addresses must not be connected to, or None when every one is global.
+    One private answer among public ones refuses the name: the resolver may hand out either on the next lookup."""
+    for text in addresses:
+        try:
+            ip = ipaddress.ip_address(text.split("%")[0])
+        except ValueError:
+            return f"{text} is not an address"
+        if ip.version == 6 and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if not ip.is_global:
+            kind = ("loopback" if ip.is_loopback else "link-local" if ip.is_link_local else "private"
+                    if ip.is_private else "non-global")
+            return f"resolves to {text}, a {kind} address"
+    return None
 
 
 def pipe(a: socket.socket, b: socket.socket, idle: float | None = 60) -> tuple[int, int]:
@@ -89,7 +107,22 @@ class Handler(socketserver.StreamRequestHandler):
                              b"Blocked by TheHypercube egress policy\n")
             return
         try:
-            upstream = socket.create_connection((host, port), timeout=20)
+            found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except OSError as e:
+            log(kind="error", client=client, method=method, host=host, port=port, url=url, error=str(e))
+            self.wfile.write(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
+            return
+        addresses = [f[4][0] for f in found]
+        why = refusal(addresses) if addresses else "did not resolve to any address"
+        if why:
+            log(kind="blocked", client=client, method=method, host=host, port=port, url=url,
+                reason=f"{host} {why}")
+            self.wfile.write(b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\n\r\n"
+                             b"Blocked by TheHypercube egress policy\n")
+            return
+        try:
+            # The address that was checked is the address that is connected to: no second lookup to race.
+            upstream = socket.create_connection((addresses[0], port), timeout=20)
         except OSError as e:
             log(kind="error", client=client, method=method, host=host, port=port, url=url, error=str(e))
             self.wfile.write(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
@@ -101,7 +134,8 @@ class Handler(socketserver.StreamRequestHandler):
             path = (u.path or "/") + (("?" + u.query) if u.query else "")
             upstream.sendall(f"{method} {path} {parts[2]}\r\n".encode("latin-1") + b"".join(
                 h for h in headers if not h.lower().startswith(b"proxy-")) + b"\r\n")
-        up, down = pipe(self.connection, upstream)
+        # A tunnel waits as long as a model takes to think or to send a first token; plain HTTP keeps the idle limit.
+        up, down = pipe(self.connection, upstream, idle=None if method == "CONNECT" else 60)
         upstream.close()
         log(kind="allowed", client=client, method=method, host=host, port=port, url=url,
             bytes_up=up, bytes_down=down, duration=round(time.time() - start, 3))

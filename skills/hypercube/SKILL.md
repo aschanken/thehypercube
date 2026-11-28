@@ -156,7 +156,7 @@ All off by default; `run` and `campaign start` take the same ones.
 - **Across runs:** `hypercube report --spread --label <label>` (pass rates and spread across repeats) and
   `hypercube compare <A> <B>` (per task and check, flags differences within run-to-run noise).
 - Failure classes in metrics: `timeout`, `agent_error`, `command_budget`, `no_action`, `loop`, `required_check`,
-  `gave_up_early`, `partial`, `infra`.
+  `gave_up_early`, `partial`, `infra`, `oom` (the room ran out of memory).
 - The full HTTP API is in `docs/control-room.md`.
 
 ## Rules

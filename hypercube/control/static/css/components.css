@@ -71,10 +71,16 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 .outcome-word { font: 600 var(--t-11)/1 var(--f-ui); letter-spacing: .08em; text-transform: uppercase; }
 .outcome--pass .outcome-word { color: var(--pass); } .outcome--fail .outcome-word { color: var(--fail); } .outcome--live .outcome-word { color: var(--lamp-ink); }
 .outcome-score { font: 500 var(--t-12) var(--f-mono); } .outcome-why { color: var(--ink-3); }
-.pips, .crow-pips { display: inline-flex; gap: 2px; align-items: center; }
-.pips i, .crow-pips i, .face-pips i { width: 6px; height: 6px; box-shadow: inset 0 0 0 1px var(--seam-2); }
-.pips .is-pass, .crow-pips .is-pass, .face-pips .is-pass, .matrix-cell .is-pass { background: var(--pass); box-shadow: none; }
-.pips .is-fail, .crow-pips .is-fail, .face-pips .is-fail, .matrix-cell .is-fail { box-shadow: inset 0 0 0 2px var(--fail); }
+.pips { display: inline-flex; gap: 2px; align-items: center; }
+.pips i, .face-pips i { width: 6px; height: 6px; box-shadow: inset 0 0 0 1px var(--seam-2); }
+.pips .is-pass, .face-pips .is-pass { background: var(--pass); box-shadow: none; }
+.pips .is-fail, .face-pips .is-fail { box-shadow: inset 0 0 0 2px var(--fail); }
+/* a campaign's progress: one bar however many attempts. Cleared is solid, sealed is hollow, live is the lamp, the rest is the empty rail. */
+.prog { display: flex; height: 8px; min-width: 60px; background: var(--panel-3); box-shadow: inset 0 0 0 1px var(--seam); position: relative; }
+.prog i { display: block; min-width: 0; } .prog .is-pass { background: var(--pass); } .prog .is-fail { background: var(--fail-wash); box-shadow: inset 0 0 0 2px var(--fail); }
+.prog .is-live { background: var(--lamp); animation: prog-live 1.2s steps(2) infinite; } @keyframes prog-live { 50% { opacity: .45; } }
+.prog.has-ticks::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(100% / var(--n) - 1px), var(--panel) calc(100% / var(--n) - 1px) calc(100% / var(--n))); background-size: 100% 100%; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .prog .is-live { animation: none; } }
 
 /* --- the tape, as a fingerprint ---------------------------------------------------------------------- */
 .tape-print { display: block; min-width: 0; } .tp { display: block; width: 100%; }
