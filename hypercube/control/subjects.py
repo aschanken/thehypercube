@@ -23,6 +23,7 @@ import json
 import os
 import re
 import shlex
+import statistics
 from pathlib import Path
 
 from .auth import config_path
@@ -207,7 +208,11 @@ class Names:
 
 def series(runs: list[dict]) -> list[dict]:
     """Split one subject's runs (any order) into series, oldest first. A campaign is a series; loose runs under one
-    label are one until six hours pass between them."""
+    label are one until six hours pass between them.
+
+    `id` is what a series has always been called; a loose one's can repeat across subjects (two baselines under one
+    label) and carries the label, which may hold anything. `sid` is unique and safe in an address: the campaign's
+    id, or `loose-` and the series' first run id."""
     out: dict[str, dict] = {}
     last: dict[str, tuple[float, str]] = {}
     for r in sorted(runs, key=lambda r: r["started_ts"] or 0):
@@ -218,7 +223,38 @@ def series(runs: list[dict]) -> list[dict]:
             prev = last.get(r["label"] or "")
             sid = prev[1] if prev and t - prev[0] < SERIES_GAP else f"loose:{r['label']}:{int(t)}"
             last[r["label"] or ""] = (r["ended_ts"] or t, sid)
-        s = out.setdefault(sid, {"id": sid, "campaign": r.get("campaign"), "label": r["label"], "started_ts": t,
+        s = out.setdefault(sid, {"id": sid, "sid": r["campaign"] if r.get("campaign") else f"loose-{r['run_id']}",
+                                 "campaign": r.get("campaign"), "label": r["label"], "started_ts": t,
                                  "trial": bool((r.get("who") or {}).get("trial")), "runs": []})
         s["runs"].append(r)
     return sorted(out.values(), key=lambda s: s["started_ts"])
+
+
+def counted(r: dict) -> bool:
+    """Whether an attempt counts in a series' figures: finished, neither stopped nor lost, and comparable."""
+    return not (r["live"] or r["lost"] or r["stopped"]) and r.get("comparable", True) is not False
+
+
+def tally(runs: list[dict]) -> dict:
+    """What a set of counted attempts did: how many passed, in how many rooms every attempt passed (`clean`,
+    pass^k) and in how many at least one did (`any`, pass@k), and the mean and sample sd of their scores. A figure
+    with nothing to compute it from is None."""
+    rooms: dict[str, list[bool]] = {}
+    for r in runs:
+        rooms.setdefault(r["task"], []).append(bool(r["passed"]))
+    scores = [r["score"] for r in runs if isinstance(r["score"], (int, float))]
+    return {"attempts": len(runs), "passed": sum(1 for r in runs if r["passed"]), "rooms": len(rooms),
+            "clean": sum(1 for v in rooms.values() if all(v)), "any": sum(1 for v in rooms.values() if any(v)),
+            "mean_score": round(statistics.fmean(scores), 4) if scores else None,
+            "score_sd": round(statistics.stdev(scores), 4) if len(scores) > 1 else None}
+
+
+def one(values) -> object | None:
+    """The value when there is exactly one distinct one, else None."""
+    got = set(values)
+    return next(iter(got)) if len(got) == 1 else None
+
+
+def classes(runs: list[dict]) -> list:
+    """The distinct classes (local, commercial) of some runs' models; None, for runs with no class, last."""
+    return sorted({(r.get("provider") or {}).get("class") for r in runs}, key=lambda c: (c is None, c or ""))

@@ -10,8 +10,15 @@ import { claudeState } from './airlock.js';
 import { play } from '../lib/sound.js';
 
 const BLANK = () => ({ label: '', subject: { harness: '', model: '', setup: '' }, tasks: [], repeat: 1, parallel: 1, order: 'listed',
-  agent: { adapter: 'command', command: '', raw_prompt: false, endpoint: null, model: null, api_key_env: 'HC_AGENT_API_KEY', max_steps: 200 },
-  limits: { timeout_minutes: null, max_commands: null }, resources: { cpus: null, memory: null }, keep: false, warden: { enabled: true }, notes: '' });
+  agent: { adapter: 'command', command: '', raw_prompt: false, endpoint: null, model: null, api_key_env: 'HC_AGENT_API_KEY', max_steps: 200, kit: '', size: '', allow: '', relay: '', env: '' },
+  limits: { timeout_minutes: null, max_commands: null }, resources: { cpus: null, memory: null }, keep: false, warden: { enabled: true }, notes: '',
+  diagnostics: { checkpoints: false, phases: false, grader_detail: false, model_log: null }, model_server: null, model_restart: null });
+// A campaign's stored terms, laid back into the form: lists become the comma lines the form edits, and whatever
+// the stored campaign predates (diagnostics, the model watch) keeps the form's blank.
+const fromConfig = (cfg) => { const b = BLANK(), a = cfg.agent || {}, line = (v) => (Array.isArray(v) ? v.join(', ') : v || '');
+  return { ...b, label: '', subject: { harness: cfg.subject?.harness || '', model: cfg.subject?.model || '', setup: line(cfg.subject?.setup) }, tasks: cfg.tasks || [], repeat: cfg.repeat || 1, parallel: cfg.parallel || 1, order: cfg.order || 'listed',
+    agent: { ...b.agent, ...a, kit: a.kit || '', size: a.size || '', allow: line(a.allow), relay: line(a.relay), env: line(a.env) }, limits: { ...b.limits, ...(cfg.limits || {}) }, resources: { ...b.resources, ...(cfg.resources || {}) },
+    keep: !!cfg.keep, warden: { enabled: cfg.warden?.enabled !== false }, notes: '', diagnostics: { ...b.diagnostics, ...(cfg.diagnostics || {}) }, model_server: cfg.model_server || null, model_restart: cfg.model_restart || null }; };
 const getPath = (o, p) => p.split('.').reduce((a, k) => a?.[k], o);
 const setPath = (o, p, v) => { const c = structuredClone(o), ks = p.split('.'); let a = c; ks.slice(0, -1).forEach((k) => { a = a[k]; }); a[ks[ks.length - 1]] = v; return c; };
 const CATS = ['build', 'ops', 'debug', 'data', 'forensics', 'algorithm'];
@@ -93,6 +100,10 @@ export function LaunchView({ query }) {
   const set = (p, v) => { setDirty(true); setForm((f) => setPath(f, p, v)); };
   const unlatch = (p) => { setLatches((l) => { const c = { ...l }; delete c[p]; return c; }); play('latch'); };
   useEffect(() => { api.presets().then((p) => setPresets(Array.isArray(p) ? { saved: p, archive: [] } : p)).catch(() => {}); }, []);
+  // #/launch?clone=<campaign>: the same terms again, ready for the one thing that changes. The note is left blank
+  // on purpose: it says what is different this time, and the old one is shown beside it.
+  const [cloned, setCloned] = useState(null);
+  useEffect(() => { if (!query.clone) return; api.campaign(query.clone).then((c) => { setForm(fromConfig(c.config || {})); setCloned({ id: c.id, label: c.label, notes: c.config?.notes || '' }); setDirty(true); }).catch((e) => setCloned({ id: query.clone, error: String(e.message || e) })); }, [query.clone]);
   // the Operator's patch: fields change by themselves, one at a time, each latching with its reason
   const onPatch = (e) => {
     Object.entries(e.fields).forEach(([p, v], i) => setTimeout(() => {
@@ -110,11 +121,13 @@ export function LaunchView({ query }) {
   const shownProblems = dirty ? Object.entries(problems) : [];
   const goField = (p) => { const el = document.getElementById(`f-${p}`) || document.querySelector(`[data-path="${p}"]`); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.focus?.({ preventScroll: true }); };
   const ahead = campaigns.value.filter((c) => c.status === 'running' || c.status === 'queued').length;
-  const F = { latches, unlatch, problems: dirty ? problems : {} }, ad = form.agent.adapter, attempts = chosen.length * form.repeat;
+  const F = { latches, unlatch, problems: dirty ? problems : {} }, ad = form.agent.adapter, dg = form.diagnostics || {}, attempts = chosen.length * form.repeat;
   const pickPreset = (name) => { const p = name.startsWith('archive:') ? (presets.archive || []).find((x) => x.label === name.slice(8)) : presets.saved.find((x) => x.name === name); if (!p) return; setDirty(true); setForm((f) => ({ ...f, label: f.label || p.label, agent: { ...f.agent, ...p.agent } })); };
 
   return html`<div class="launch">
     <header class="page-head"><div><h1 class="stencil">Launch bay</h1><p class="page-sub">One campaign: a subject, the rooms it enters, and the terms. Nothing starts until you seal it. <a class="link" href="#/guide">How to run series that can be compared</a></p></div></header>
+    ${cloned && (cloned.error ? html`<p class="clone-note is-bad" role="alert"><${Icon} name="warn" size=${14} /> That campaign could not be read (${cloned.error}). The form is blank.</p>`
+      : html`<p class="clone-note" role="status"><b>The terms of <a class="link" href=${`#/campaign/${cloned.id}`}>${cloned.label}</a>, laid in again.</b> Change the one thing that differs and say what it is in the note. ${cloned.notes ? html`Its note was: <q>${cloned.notes}</q>` : 'It had no note.'}</p>`)}
     <div class="launch-grid">
     <form class="launch-form" onSubmit=${(e) => e.preventDefault()}>
       <${Plate} title="Subject" meta="who goes in">
@@ -126,10 +139,18 @@ export function LaunchView({ query }) {
             <p class="subject3-say">${named ? html`Filed as <b>${[sj.harness || read.harness, sj.model || read.model, (Array.isArray(sj.setup) ? sj.setup.join(', ') : sj.setup) || (read.setup || []).join(', ')].filter(Boolean).join(' / ') || form.label}</b>. The series numbers itself, so no counter or date belongs here.` : 'Harness and model are read from the command when it names them. Type them when it does not.'}</p></div>
           <${Field} path="label" label="Nickname" hint="optional" ...${F}><input class="input" id="f-label" placeholder="made from the three parts" value=${form.label} onInput=${(e) => set('label', e.target.value)} /><//>
           <div class="field"><div class="field-head"><label class="label" for="f-preset">Start from a saved subject</label></div><label class="select select--block"><select id="f-preset" onChange=${(e) => pickPreset(e.target.value)}><option value="">choose…</option>${presets.saved.length ? html`<optgroup label="Saved by hand">${presets.saved.map((p) => html`<option value=${p.name}>${p.name}</option>`)}</optgroup>` : ''}${presets.archive?.length ? html`<optgroup label="Seen in the archive">${presets.archive.map((p) => html`<option value=${`archive:${p.label}`}>${p.label} · ${p.agent.adapter}</option>`)}</optgroup>` : ''}</select></label></div>
-          <${Field} path="agent.adapter" label="Adapter" wide ...${F}><${Seg} label="Adapter" value=${ad} onChange=${(v) => set('agent.adapter', v)} options=${[{ value: 'command', label: 'command (any CLI)' }, { value: 'openai-tools', label: 'openai-tools' }, { value: 'reference', label: 'reference' }, { value: 'noop', label: 'noop' }]} /><//>
+          <${Field} path="agent.adapter" label="Adapter" wide ...${F}><${Seg} label="Adapter" value=${ad} onChange=${(v) => set('agent.adapter', v)} options=${[{ value: 'console', label: 'in-room (console)', title: 'The harness runs inside the room on a recorded terminal' }, { value: 'command', label: 'hatch (any CLI)', title: 'The harness runs outside and reaches in through the hatch' }, { value: 'openai-tools', label: 'openai-tools' }, { value: 'reference', label: 'reference' }, { value: 'noop', label: 'noop' }]} /><//>
           ${ad === 'command' && html`
             <${Field} path="agent.command" label="Command template" hint="{prompt_file} {prompt} {workdir} {bin}" wide ...${F}><textarea class="input input--code" id="f-agent.command" rows="2" spellcheck=${false} placeholder=${'claude -p "$(cat {prompt_file})" --allowedTools Bash'} value=${form.agent.command || ''} onInput=${(e) => set('agent.command', e.target.value)}></textarea><//>
             <${Field} path="agent.raw_prompt" label="Raw prompt" hint="skip the sandbox preamble" ...${F}><${Switch} id="f-agent.raw_prompt" label="Raw prompt" on=${form.agent.raw_prompt} onChange=${(v) => set('agent.raw_prompt', v)} /><//>`}
+          ${ad === 'console' && html`
+            <${Field} path="agent.command" label="Command in the room" hint="{prompt_file} {prompt}" wide ...${F}><textarea class="input input--code" id="f-agent.command" rows="2" spellcheck=${false} placeholder="locallad-room {prompt_file}" value=${form.agent.command || ''} onInput=${(e) => set('agent.command', e.target.value)}></textarea><//>
+            <${Field} path="agent.kit" label="Kit" hint="from hypercube kit --name" ...${F}><input class="input input--code" id="f-agent.kit" placeholder="none: the room's own tools" value=${form.agent.kit || ''} onInput=${(e) => set('agent.kit', e.target.value)} /><//>
+            <${Field} path="agent.size" label="Terminal" hint="columns x rows" ...${F}><input class="input input--code" id="f-agent.size" placeholder="120x36" value=${form.agent.size || ''} onInput=${(e) => set('agent.size', e.target.value)} /><//>
+            <${Field} path="agent.relay" label="Relay to a model on this machine" hint="a port, or PORT=HOST:PORT" ...${F}><input class="input input--code" id="f-agent.relay" placeholder="8091" value=${form.agent.relay || ''} onInput=${(e) => set('agent.relay', e.target.value)} /><//>
+            <${Field} path="agent.allow" label="Hosts the agent may reach" hint="public names only, comma separated" ...${F}><input class="input input--code" id="f-agent.allow" placeholder="api.anthropic.com" value=${form.agent.allow || ''} onInput=${(e) => set('agent.allow', e.target.value)} /><//>
+            <${Field} path="agent.env" label="Variables passed in" hint="names, never values" wide ...${F}><input class="input input--code" id="f-agent.env" placeholder="ANTHROPIC_API_KEY" value=${form.agent.env || ''} onInput=${(e) => set('agent.env', e.target.value)} /><//>
+            <p class="field-note field--wide">The harness runs inside the room and is watched from the wall. A model on this machine is reached through a relay; a model on a LAN or tailnet address is too, since the allow list refuses any name that resolves to a private address.</p>`}
           ${ad === 'openai-tools' && html`
             <${Field} path="agent.endpoint" label="Endpoint" ...${F}><input class="input input--code" id="f-agent.endpoint" placeholder="http://localhost:1234/v1" value=${form.agent.endpoint || ''} onInput=${(e) => set('agent.endpoint', e.target.value || null)} /><//>
             <${Field} path="agent.model" label="Model" ...${F}><input class="input input--code" id="f-agent.model" value=${form.agent.model || ''} onInput=${(e) => set('agent.model', e.target.value || null)} /><//>
@@ -157,6 +178,17 @@ export function LaunchView({ query }) {
           <${Field} path="notes" label="Notes" wide ...${F}><textarea class="input" id="f-notes" rows="2" placeholder="why this campaign exists" value=${form.notes} onInput=${(e) => set('notes', e.target.value)}></textarea><//>
         </div>
       <//>
+      ${(ad === 'console' || ad === 'command' || ad === 'openai-tools') && html`<${Plate} title="Diagnostics and model watch" meta="off unless asked for: each one costs time or disk" actions=${html`<span class="chips"><${Chip} on=${dg.checkpoints && dg.phases && dg.grader_detail} onClick=${() => { const on = !(dg.checkpoints && dg.phases && dg.grader_detail); set('diagnostics', { ...dg, checkpoints: on, phases: on, grader_detail: on }); }} title="The same as --diagnose">all three<//></span>`}>
+        <div class="fields fields--terms">
+          <${Field} path="diagnostics.checkpoints" label="Checkpoints" hint="the files after every command" ...${F}><${Switch} id="f-diagnostics.checkpoints" label="Checkpoints" on=${dg.checkpoints} onChange=${(v) => set('diagnostics.checkpoints', v)} /><//>
+          <${Field} path="diagnostics.grader_detail" label="Grader detail" hint="expected, actual, last touch" ...${F}><${Switch} id="f-diagnostics.grader_detail" label="Grader detail" on=${dg.grader_detail} onChange=${(v) => set('diagnostics.grader_detail', v)} /><//>
+          <${Field} path="diagnostics.phases" label="Phases" hint="the harness's own stages" ...${F}><${Switch} id="f-diagnostics.phases" label="Phases" on=${dg.phases} onChange=${(v) => set('diagnostics.phases', v)} /><//>
+          <${Field} path="diagnostics.model_log" label="Model log" hint="record every call to this server" wide ...${F}><input class="input input--code" id="f-diagnostics.model_log" placeholder="http://127.0.0.1:8091" value=${dg.model_log || ''} onInput=${(e) => set('diagnostics.model_log', e.target.value || null)} /><//>
+          <${Field} path="model_server" label="Model server to watch" hint="blank reads it from the terms above; off stops the watch" wide ...${F}><input class="input input--code" id="f-model_server" placeholder="http://127.0.0.1:8091" value=${form.model_server || ''} onInput=${(e) => set('model_server', e.target.value || null)} /><//>
+          <${Field} path="model_restart" label="Restart command" hint="run on this machine if the watched server stops answering" wide ...${F}><input class="input input--code" id="f-model_restart" placeholder="node ~/tools/llamactl.mjs restart <profile>" value=${form.model_restart || ''} onInput=${(e) => set('model_restart', e.target.value || null)} /><//>
+          <p class="field-note field--wide">If the watched server stops answering, the attempts under way are voided, not failed, and the campaign holds until it answers again.</p>
+        </div>
+      <//>`}
     </form>
     <div class="launch-side">
       <${Intercom} form=${form} onPatch=${onPatch} demo=${FIXTURES && query.demo === 'operator'} />

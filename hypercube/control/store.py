@@ -29,7 +29,8 @@ from . import subjects as subjectsmod
 BASELINES = ("reference", "noop")
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$")
 IMAGE_TYPES = {".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
-SOURCE_FILES = ("manifest.json", "live.json", "metrics.json", "grades.json", "shots")  # shots: pictures can be added later
+# shots: pictures can be added later; timeline.json is written afterwards too, by `hypercube timeline`
+SOURCE_FILES = ("manifest.json", "live.json", "metrics.json", "grades.json", "shots", "timeline.json")
 
 
 class NotFound(KeyError):
@@ -106,6 +107,7 @@ class Store:
         self.tasks_dir = Path(tasks_dir or settings.tasks_dir)
         self._runs: dict[str, tuple[tuple, dict]] = {}
         self._tasks: tuple[tuple, list[taskmod.Task]] | None = None
+        self._tapes: dict[str, tuple[tuple, dict]] = {}   # finished runs' tapes, by the trace they were read from
         self.classes = Classes()   # local or commercial, with the hand corrections
 
     # ---------------- runs ----------------
@@ -168,6 +170,17 @@ class Store:
         # local or commercial, read off the same parts: the model's name, and wherever the model was reached
         s["provider"] = self.classes.of(s["who"]["key"], label, agent, None if s["who"]["guessed"] else s["who"].get("model"),
                                            (man.get("diagnostics") or {}).get("model_log"))
+        # how the agent ran (on a recorded terminal in the room, or outside it through the hatch), in which sandbox,
+        # whether its figures can stand beside others', and which of the opt-in diagnostics it left on disk
+        s["mode"] = None if s["baseline"] else "in-room" if agent.get("adapter") == "console" else "hatch"
+        s["sandbox_rev"] = next((x["sandbox_rev"] for x in (man, live) if x.get("sandbox_rev") is not None), 1)
+        s["comparable"] = man.get("comparable", True) is not False
+        s["task_version"] = task.get("version")
+        diag = man.get("diagnostics") or {}
+        s["diag"] = {"checkpoints": (d / "checkpoints").is_dir(), "model_log": (d / "model.jsonl").is_file(),
+                     "phases": bool(diag.get("phase_types")),
+                     "grader_detail": bool(diag.get("grader_detail")) or any(c.get("failure") for c in checks),
+                     "timeline": (d / "timeline.json").is_file()}
         if s["category"] is None and s["task"]:
             t = self._task_or_none(s["task"])
             if t:
@@ -232,11 +245,19 @@ class Store:
         """A run's fingerprint: one mark per action (see tape_marks)."""
         d = self.run_dir(run_id)
         s = self.summary(run_id)
+        try:
+            st = (d / "trace.jsonl").stat()
+            sig = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            sig = None
+        held = self._tapes.get(run_id)
+        if not s["live"] and held and held[0] == sig:
+            return held[1]
         cache = d / "tape.json"
-        if not s["live"] and cache.exists() and cache.stat().st_mtime >= (d / "trace.jsonl").stat().st_mtime:
+        if not s["live"] and sig and cache.exists() and cache.stat().st_mtime_ns >= sig[0]:
             hit = _read(cache)
             if hit and hit.get("v") == TAPE_VERSION:
-                return hit
+                return self._hold_tape(run_id, sig, hit)
         marks = tape_marks(read_events(d / "trace.jsonl"), self.actor(run_id))
         out = {"v": TAPE_VERSION, "run_id": run_id, "agent_s": s["agent_s"], "budget_s": s["budget_s"], "marks": marks}
         if not s["live"] and (d / "manifest.json").exists():
@@ -244,7 +265,16 @@ class Store:
                 cache.write_text(json.dumps(out))
             except OSError:
                 pass
+            return self._hold_tape(run_id, sig, out)
         return out
+
+    def _hold_tape(self, run_id: str, sig: tuple | None, tape: dict) -> dict:
+        """Keep a finished run's tape in memory, the most recent TAPES_HELD of them."""
+        self._tapes.pop(run_id, None)
+        self._tapes[run_id] = (sig, tape)
+        while len(self._tapes) > TAPES_HELD:
+            self._tapes.pop(next(iter(self._tapes)))
+        return tape
 
     def console(self, run_id: str) -> dict:
         """What the mini console needs: whether there is a console, of which kind, and how it lines up with the
@@ -466,19 +496,26 @@ class Store:
     def subjects(self, notes: dict[str, str] | None = None) -> list[dict]:
         """Every subject with its series, oldest first, and what each series did in each room. `notes` maps a
         campaign id to the note it was launched with."""
+        return self.series_index(notes)[0]
+
+    def series_index(self, notes: dict[str, str] | None = None) -> tuple[list[dict], dict[str, tuple[dict, dict, list[dict]]]]:
+        """(subjects as `subjects` gives them, {series sid: (subject, series, its runs oldest first)})."""
         groups: dict[str, list[dict]] = {}
         for s in self.runs():
             if not s["lost"] and not s["stopped"] and s["task"]:
                 groups.setdefault(s["who"]["key"], []).append(s)
-        out = []
+        out, index = [], {}
         for k, rs in groups.items():
             who = rs[0]["who"]
-            sers = []
+            sers, their_runs = [], []
             for ser in subjectsmod.series(rs):
                 rooms: dict[str, dict] = {}
                 for r in ser["runs"]:  # oldest first, so `run` ends as the room's newest attempt
-                    c = rooms.setdefault(r["task"], {"n": 0, "cleared": 0, "best": None, "live": False, "run": None})
+                    c = rooms.setdefault(r["task"], {"n": 0, "cleared": 0, "best": None, "live": False, "run": None, "attempts": []})
                     c["run"] = r["run_id"]
+                    c["attempts"].append({"run": r["run_id"], "passed": None if r["live"] else r["passed"], "score": r["score"],
+                                          "agent_s": r["agent_s"], "failure_class": r["failure_class"], "live": r["live"],
+                                          "comparable": r["comparable"]})
                     if r["live"]:
                         c["live"] = True
                         continue
@@ -488,28 +525,47 @@ class Store:
                         c["best"] = max(c["best"] or 0, r["score"])
                 done = [r for r in ser["runs"] if not r["live"]]
                 cost = sum(r["cost_usd"] or 0 for r in done)
-                sers.append({"id": ser["id"], "campaign": ser["campaign"], "label": ser["label"], "trial": ser["trial"],
-                             "started": ser["runs"][0]["started"], "started_ts": ser["started_ts"],
-                             "last_ts": max(r["ended_ts"] or r["started_ts"] or 0 for r in ser["runs"]),
-                             "note": (notes or {}).get(ser["campaign"] or "") or None,
-                             "runs": len(done), "live": any(r["live"] for r in ser["runs"]),
-                             "entered": sum(1 for c in rooms.values() if c["n"]),
-                             "cleared": sum(1 for c in rooms.values() if c["n"] and c["cleared"] == c["n"]),
-                             "repeat": max([c["n"] for c in rooms.values()] or [0]),
-                             "cost_usd": round(cost, 4) or None,
-                             "tokens": sum(r["tokens"] or 0 for r in done) or None,
-                             "agent_s": round(sum(r["agent_s"] or 0 for r in done), 1), "rooms": rooms})
+                t = subjectsmod.tally([r for r in ser["runs"] if subjectsmod.counted(r)])
+                row = {"id": ser["id"], "sid": ser["sid"], "campaign": ser["campaign"], "label": ser["label"], "trial": ser["trial"],
+                       "started": ser["runs"][0]["started"], "started_ts": ser["started_ts"],
+                       "last_ts": max(r["ended_ts"] or r["started_ts"] or 0 for r in ser["runs"]),
+                       "note": (notes or {}).get(ser["campaign"] or "") or None,
+                       "runs": len(done), "live": any(r["live"] for r in ser["runs"]),
+                       "entered": sum(1 for c in rooms.values() if c["n"]),
+                       "cleared": sum(1 for c in rooms.values() if c["n"] and c["cleared"] == c["n"]),
+                       "repeat": max([c["n"] for c in rooms.values()] or [0]),
+                       **{f: t[f] for f in ("attempts", "passed", "clean", "any", "mean_score", "score_sd")},
+                       "mode": subjectsmod.one(r["mode"] for r in ser["runs"]),
+                       "sandbox_revs": sorted({r["sandbox_rev"] for r in ser["runs"]}),
+                       "comparable": all(r["comparable"] for r in ser["runs"]),
+                       "cost_usd": round(cost, 4) or None,
+                       "tokens": sum(r["tokens"] or 0 for r in done) or None,
+                       "agent_s": round(sum(r["agent_s"] or 0 for r in done), 1), "rooms": rooms,
+                       "report": ser["campaign"] if ser["campaign"] and self._filed(ser["campaign"]) else None}
+                sers.append(row)
+                their_runs.append(ser["runs"])
             n = 0
             for ser in sers:
                 if not ser["trial"]:
                     n += 1
                     ser["number"] = n
             live = next((r for r in rs if r["live"]), None)
-            out.append({**{f: who[f] for f in ("key", "name", "harness", "model", "setup", "baseline", "guessed")},
-                        "labels": sorted({r["label"] for r in rs if r["label"]}), "series": sers,
-                        "last_ts": max(s["last_ts"] for s in sers), "live": live and {"run_id": live["run_id"], "task": live["task"]}})
+            cls = subjectsmod.classes(rs)
+            labels = sorted({r["label"] for r in rs if r["label"]})
+            mine = [k for k in (_subject_report(x) for x in labels) if k and self._filed(k)]
+            sub = {**{f: who[f] for f in ("key", "name", "harness", "model", "setup", "baseline", "guessed")},
+                   "labels": labels, "series": sers,
+                   "report": max(mine, key=lambda k: (self.runs_dir / "_reports" / k / "report.json").stat().st_mtime_ns) if mine else None,
+                   "class": cls[0] if len(cls) == 1 else None, "classes": cls,
+                   "modes": sorted({r["mode"] for r in rs if r["mode"]}),
+                   "last_ts": max(s["last_ts"] for s in sers), "live": live and {"run_id": live["run_id"], "task": live["task"]}}
+            out.append(sub)
+            index.update((row["sid"], (sub, row, runs)) for row, runs in zip(sers, their_runs))
         out.sort(key=lambda x: (x["baseline"], -(x["last_ts"] or 0)))
-        return out
+        return out, index
+
+    def _filed(self, key: str) -> bool:
+        return (self.runs_dir / "_reports" / key / "report.json").is_file()
 
     def names_table(self) -> list[dict]:
         """Each label in the archive with the parts it is filed under, for correcting by hand."""
@@ -599,6 +655,15 @@ class Store:
         return [t.id for t in self._load_tasks() if t.status == "ready"]
 
 
+def _subject_report(label: str) -> str | None:
+    """The key a subject report on this label is filed under, or None if it cannot have one."""
+    from .reports import key_for   # reports reads through the store, so it is imported when needed
+    try:
+        return key_for(label=label)
+    except NotFound:
+        return None
+
+
 def _excerpt(prompt: str, n: int = 260) -> str:
     for para in re.split(r"\n\s*\n", prompt):
         p = " ".join(line.strip() for line in para.splitlines() if not line.lstrip().startswith("#")).strip()
@@ -608,6 +673,7 @@ def _excerpt(prompt: str, n: int = 260) -> str:
 
 
 TAPE_VERSION = 2   # bump when the marks change shape, so cached tapes are rebuilt
+TAPES_HELD = 2000  # finished tapes kept in memory; a few hundred runs' worth is a few megabytes
 
 
 def tape_marks(events: list[dict], actor: str) -> list[list]:

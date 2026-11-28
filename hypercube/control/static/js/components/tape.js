@@ -57,6 +57,11 @@ export function LiveTape({ store }) {
         if (a.exit) { ctx.fillRect(X, y, w, lh / 2); ctx.fillStyle = col.fail; ctx.fillRect(X, y + lh / 2, w, lh / 2); } else ctx.fillRect(X, y, w, lh);
         if (a.kind === 'test') { const bad = a.held != null ? !a.held : !!a.exit; ctx.fillStyle = bad ? col.fail : col.pass; const s = 7; if (bad) { ctx.fillRect(X, 2, s, s); ctx.fillStyle = col.bg; ctx.fillRect(X + 2, 4, s - 4, s - 4); } else ctx.fillRect(X, 2, s, s); }
       }
+      // what the attempt kept, once it is read (the Diagnostics tab): the harness's phases as bands along the top
+      // edge, and each call to the model as a line under the lanes, dark until its first token arrived
+      const dg = store.diag;
+      if (dg?.phases?.agent) dg.phases.agent.forEach((p, i) => { if (p.start == null) return; const X = x(p.start), w = Math.max(1, x((p.end ?? now) - p.start) - 1); ctx.fillStyle = i % 2 ? col.ink3 : col.ink; ctx.globalAlpha = i % 2 ? 0.55 : 0.8; ctx.fillRect(X, top - 9, w, 3); ctx.globalAlpha = 1; });
+      if (dg?.model?.list) for (const m of dg.model.list) { if (m.t == null || m.latency_s == null) continue; const X = x(m.t), w = Math.max(1, x(m.latency_s)), y = top + liveH + 2; ctx.fillStyle = m.error ? col.fail : col.ink3; ctx.globalAlpha = m.error ? 1 : 0.45; ctx.fillRect(X, y, w, 3); ctx.globalAlpha = 1; if (m.ttft_s != null && !m.error) { ctx.fillStyle = col.ink; ctx.fillRect(X, y, Math.max(1, x(m.ttft_s)), 3); } }
       // tripwires
       for (const w of store.tripwires) { ctx.fillStyle = w.severity === 'alarm' ? col.fail : col.lamp; const X = x(w.t); ctx.fillRect(X, top - 4, 2, liveH + 6); ctx.beginPath(); ctx.moveTo(X - 4, 0); ctx.lineTo(X + 6, 0); ctx.lineTo(X + 1, 7); ctx.fill(); }
       // the head

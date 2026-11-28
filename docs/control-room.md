@@ -89,8 +89,11 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `GET /api/runs?label=&task=&campaign=&live=&limit=` | `[RunSummary]`, newest first |
 | `GET /api/runs/{id}` | `{summary: RunSummary, manifest, metrics, grades, shots: [Shot], shots_note}`. `Shot` is `{file, title, caption, width, height, url, rebuilt?}`; `rebuilt` is when a picture was taken after the run, by `hypercube shots`. A filed report picks up pictures taken later each time it is read |
 | `GET /api/runs/{id}/steps?withhold=0\|1` | `[Step]`: `{t, kind, cmd, exit, dur, out}`. `withhold=1` applies the private-task rule of a published report (kind, time and exit only) |
+| `GET /api/runs/{id}/diagnostics?withhold=0\|1` | what the run kept beyond the basics, in one call; see "Run diagnostics" below |
+| `GET /api/runs/{id}/model/{n}?withhold=0\|1` | one model call in full (`n` counts from 1, as in `diagnostics.model.list`); 404 when the run kept no model log or `n` is out of range |
+| `POST /api/runs/{id}/timeline` | starts a bisect (`hypercube timeline`: regrade at every checkpoint, narrowing each change down) as a background job and returns `{state, note, started}`. 409, with `{error}` as a sentence, when one is already running for the run, the run kept no checkpoints, the run is still going, or the cube is held |
 | `GET /api/runs/{id}/tape` | the run's fingerprint: `{agent_s, budget_s, marks: [[t, dur, kind, exit], ...]}`, one mark per action. A test run's mark has a fifth element, 1 or 0: whether the run held by the runner's own summary, since a pipe can hide its exit code |
-| `GET /api/tapes?ids=a,b,c` | `{<run id>: tape}` for up to 80 runs in one call |
+| `GET /api/tapes?ids=a,b,c` | `{<run id>: tape}` for up to 80 distinct runs in one call; more is a 422, not a short answer. An id named twice is answered once and one that is no run is left out. A finished run's tape is built once (`tape.json` in its folder) and then served from memory, so small batches for the rows on screen are cheap |
 | `GET /api/runs/{id}/shots/{file}` | an image |
 | `GET /api/runs/{id}/console` | what the run's console is: `{available, mode: "recorded"\|"reenacted", cols, rows, live, duration, lead, markers, capped, bytes, url}`, or `{available: false, reason}`. `recorded` is the agent's own terminal from a console-mode run. `reenacted` is a screen rebuilt from the command log of a run that had no terminal; it is built once, the first time it is asked for, and is always labelled as a reconstruction. `lead` is the seconds between the tape's zero and the recording's |
 | `GET /api/runs/{id}/console.cast` | the recording, asciicast v3, with secrets masked |
@@ -99,6 +102,7 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `GET /api/classes` · `PUT /api/classes/{subject key}` | every subject with its class and why; `{"class": "local"\|"commercial"\|null}` corrects one by hand (`null` returns it to what the runs say) |
 | `GET /api/runs/{id}/output?withhold=0\|1` | what the run left: `{files: [{path, state: "added"\|"changed", size, kind, kept, named, plus, minus}], counts: {added, changed, deleted}, deleted: [path], ports, shots: [Shot], shots_note, private}`. Files the room names in `report.outputs` come first (`named`). `kind` is how the file can be looked at: `page`, `image`, `table`, `markdown`, `json`, `text` or `binary`. `kept` says whether the file itself was kept (large files and dependency folders are not). A private room, when withheld, gives counts only |
 | `GET /api/runs/{id}/output/files/{path}?diff=0\|1` | one file the subject added or changed, or its diff. Text is masked like everything else. Served boxed in: `Content-Security-Policy: sandbox allow-scripts` with nothing loadable from outside the run's own files, so a page a subject wrote can be opened and used without being able to reach the control room |
+| `GET /api/compare?a=<sid,...>&b=<sid,...>` | two arms of pooled series, room by room, with a noise verdict on every headline difference. See "Comparing series" |
 | `GET /api/labels` | `[{label, agent, runs, tasks, passes, pass_rate, mean_score, tokens, cost_usd, last}]` |
 | `GET /api/campaigns` | `[Campaign]` |
 | `GET /api/campaigns/{id}` | `Campaign` with `runs: [RunSummary]` |
@@ -119,14 +123,20 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 `RunSummary`: `{run_id, task, room, title, category, difficulty, label, subject, baseline, agent: {adapter, model,
 command}, campaign, started, started_ts, ended, ended_ts, live, lost, stopped, paused, phase, phase_started, deadline,
 passed, score, failure_class, agent_s, budget_s, commands, max_commands, actions, tokens, cost_usd, checks:
-{total, passed, failed, skipped}, traps: {<check id>: disarmed|sprung|shrouded}, shots}`. `subject` is the label, or the agent when a run has none; `baseline`
-marks the reference solution and the do-nothing agent; `lost` is a run whose process died mid-way.
+{total, passed, failed, skipped}, traps: {<check id>: disarmed|sprung|shrouded}, shots, mode, sandbox_rev, comparable,
+task_version, diag: {checkpoints, model_log, phases, grader_detail, timeline}}`. `subject` is the label, or the agent when a run has none; `baseline`
+marks the reference solution and the do-nothing agent; `lost` is a run whose process died mid-way. `mode` is
+`"in-room"` for the console adapter (the agent on a recorded terminal inside the room), `"hatch"` for any other
+agent, `null` for a baseline. `sandbox_rev` is the manifest's sandbox revision (1 when it records none);
+`comparable` is false for a run the manifest marks not comparable (`--budget-exempt-tag`). `diag` says which
+diagnostics the run left: a `checkpoints/` folder, a `model.jsonl` model log, phase labels (`--phases`), grader
+detail (`--grader-detail`), and a `timeline.json` from `hypercube timeline`.
 
 `Campaign`: `{id, label, status: queued|running|paused|done|stopped|failed, stopping, pausing: {now, asked}|null,
 paused: {at, reason: paused|interrupted|inference, note, model?: {url, lost_at, detail, cut, answers, checked, seen,
 restart: {command, used, max, last, code}|null}}|null, model_server, resumes, resumed, requeued, created, started, ended, config:
 LaunchConfig, run_ids, current: [{run_id, task, phase}], progress: {total, done, passed, failed}, score, tokens,
-cost_usd, reported, report, error}`. `report` is true once `runs/_reports/<id>/report.json` exists. Campaigns run one at a time, oldest first; `parallel` sets how many rooms one
+cost_usd, reported, report, error}`. `report` is the campaign's id once `runs/_reports/<id>/report.json` exists, else `null`. Campaigns run one at a time, oldest first; `parallel` sets how many rooms one
 campaign occupies at once.
 
 `Hold`: `{held, since, now, running: [campaign id], paused: [campaign id], queued, quiet}`. `quiet` is true when
@@ -162,6 +172,47 @@ nothing is under way, so the control room and the machine can go down without cu
 }
 ```
 
+## Run diagnostics
+
+`GET /api/runs/{id}/diagnostics` gathers everything a run kept beyond the basics. A section the run did not keep is
+`null`, so the page can say "not kept". `t` is always seconds since the agent started, the same zero as the tape.
+`withhold=1` applies the private-room rule of a published report (for a room with `report.private_output`): commands,
+grader output, expected and seen values and the files a check reads are withheld; the control room itself asks without it.
+
+```jsonc
+{ "run_id", "kept": {"checkpoints", "model_log", "phases", "grader_detail", "timeline"},   // as RunSummary.diag
+  "traps": [ {"id", "title", "state": "disarmed|sprung|shrouded", "required", "weight", "penalty", "score",
+              "detail",                       // the grader's one line
+              "rule",                         // the task's rule this check enforces
+              "asserted", "expected", "actual",            // from grader detail (--grader-detail), else null
+              "cases": [{"case", "ok", "got", "want"}],    // when the grader reported cases, else null
+              "stdout", "stderr", "clipped",               // grader output (the last 8000 characters), clipped: whether any was cut
+              "reads": [paths],                            // what the check reads: the grader's, else the task's
+              "last_touch": {"seq", "t", "cmd", "kind", "how", "paths", "phase"} } ] | null,
+  "phases": {"run": {"build", "seal", "agent", "grade", ...},     // seconds, as the manifest records
+             "agent": [{"name", "start", "end"}] | null},         // the harness's own status lines (--phases)
+  "ledger": {"max_commands", "used", "exempt", "refused", "exhausted_at": {"seq", "t"} | null,
+             "by_tag": [{"tag", "n", "share", "failed", "seconds"}] | null,
+             "top_repeats": [{"cmd", "n", "tag"}] | null} | null,
+  "model": {"calls", "errors", "total_latency_s", "truncated",
+            "list": [{"n", "seq", "t", "tag", "phase", "latency_s", "ttft_s", "status", "error", "prompt_tokens",
+                      "completion_tokens", "reasoning_tokens", "cached_tokens", "finish", "tools", "streamed"}]} | null,
+  "timeline": <timeline.json as stored> | null,
+  "can_bisect": bool,                            // checkpoints, no timeline yet, the run is over, no bisect running
+  "bisect": {"state": "running|done|failed", "note", "started"} | null }   // since the server started
+```
+
+`state` is the check's trap state as in `RunSummary.traps`. `last_touch.how` is `checkpoints` (exact) or a
+`guess: ...` from the trace. `refused` is the number of commands refused after the budget ran out, `null` when it never
+did. `ledger.used` is every counted action (commands, reads and writes) less the budget-exempt ones; `share` is of all
+actions. `model.list` holds the first 500 calls (`truncated` counts the rest); `tools` is how many tool calls the
+response made, `reasoning_tokens` is `null` unless the server reported it, and `streamed` is `null` for a call that
+got an HTTP error. `model/{n}` returns `{n, seq, t, tag, phase, method, path, status, latency_s, ttft_s, error, usage:
+{in, out, cache_read, cache_write}, finish, request: {model, messages, system?, tools?, params}, response, clipped:
+{strings, limit}, withheld}`: the shared system prompt and tool list are put back in, every string is masked, and
+a string over 12000 characters is cut with a note (all of them to 2000 when the call is still over 1.5 MB). `response`
+is as the recorder stored it (`content`, `reasoning_content`, `tool_calls`, `usage`, `finish`, or `{error}`).
+
 ## The Operator (`POST /api/operator/{sid}`)
 
 The chat agent. It fills the launch form and answers questions about the archive; it has no tool that launches,
@@ -192,7 +243,7 @@ A report covers one campaign (`key` is the campaign id, `c-...`) or everything o
 
 | route | does |
 |---|---|
-| `GET /api/reports` | every report: `{key, label, kind, generated, author, totals, verdict, status}`, newest first |
+| `GET /api/reports` | every report, filed or being written, newest first: `{id, key, kind: "campaign"\|"subject", campaign, label, subject: {key, name}\|null, state, status, note, generated, written, author, totals, verdict, route}`. `id` and `key` are the same; `campaign` is the campaign's id for a campaign report, `label` the label a subject report covers, and `subject` who the runs are filed under. `state` is `judging`, `writing`, `done` or `failed` (`status` is the same, kept for older callers); `written` is when the filed version was written (ISO time), `null` while the first one is being written. `route` is the interface's address for it, `#/report/<id>`. A subject in `/api/subjects` carries `report` (the newest subject report on one of its labels, or `null`), and so does each of its series (its campaign's report) |
 | `POST /api/reports` | `{campaign}` or `{label}`, and optionally `{"warden": false}`: write or rewrite it. Answers `{key, status}` at once; the writing happens in the background |
 | `GET /api/reports/{key}` | `{key, status, report}`. `report` is null while the first version is being written; poll `status` (`state`, `note` and the `log` of what the Warden has done so far) |
 | `GET /api/reports/{key}/export` | the report as one self-contained HTML file: `static/report/index.html` with the report written into its `<script id="report-data" type="application/json">` slot and screenshots embedded. Consoles ride along while they are small (400 KB each, 2.5 MB in all), together with the terminal that plays them; a longer one is named as left out |
@@ -304,12 +355,16 @@ action's kind, timing and exit code.
 
 | type | data |
 |---|---|
-| `hello` | `{campaigns: [Campaign], live: [RunSummary], hold: Hold, now}` |
+| `hello` | `{campaigns: [Campaign], live: [RunSummary], hold: Hold, now}`, sent to each client when it connects |
 | `hold` | `Hold`, whenever it changes |
 | `campaign` | `Campaign`, whenever it changes |
 | `run` | `RunSummary`, when a run starts, changes phase or ends |
 | `pulse` | `{run_id, ts, kind, exit_code}` for each finished action of any live run, for ambient activity |
 | `report` | `{key, state: judging\|done\|failed, note}` as the Warden works on a report and when it files it |
+
+One loop serves every connected client and runs only while one is connected. A quiet tick looks at the live runs,
+at folders that have appeared, at the campaign and hold files and at each report's status file, and asks for the
+campaigns only when one of those moved; it never walks the finished runs.
 
 ## Tripwires
 
@@ -335,7 +390,7 @@ A subject is three parts: `harness` (the program that drives the model), `model`
 (whatever else differs; usually empty). A run records only its label and its agent, so the parts are read from
 those (`hypercube/control/subjects.py`): the command names the program and often the model (`--model`), and an
 old label gives the rest once counters (`-2`, `r2`) and trial words (`smoke`) are taken off. That reading is a
-guess (`guessed: true`). The parts set for a label, by hand in the Archive ("Correct names") or by a launch that
+guess (`guessed: true`). The parts set for a label, by hand in the Archive (the Subject registry) or by a launch that
 named them, are kept in `subjects.json` beside `control.json`: `{"<label>": {harness, model, setup, trial}}`.
 Labels with the same three parts are one subject.
 
@@ -344,17 +399,111 @@ between them. Trial series are kept aside and not numbered.
 
 | method and path | returns |
 |---|---|
-| `GET /api/subjects` | `[{key, name, harness, model, setup, baseline, guessed, labels, last_ts, live, series: [{id, campaign, label, number, trial, started, started_ts, last_ts, note, runs, live, entered, cleared, repeat, cost_usd, tokens, agent_s, rooms: {<task>: {n, cleared, best, live, run}}}]}]`, series oldest first |
+| `GET /api/subjects` | `[{key, name, harness, model, setup, baseline, guessed, labels, class, classes, modes, report, last_ts, live, series: [Series]}]`, series oldest first |
 | `GET /api/subjects/names` | every label with the parts it is filed under: `[{label, key, name, harness, model, setup, trial, guessed, command}]` |
 | `PUT /api/subjects/names/{label}` | body `{harness, model, setup, trial}`; `DELETE` goes back to the reading |
+
+A subject's `class` is `local`, `commercial` or `null`: the class its runs share, `null` when they disagree or have
+none; `classes` lists every class its runs have (`null` last, for runs with none). `modes` is every mode its runs
+used (`in-room`, `hatch`). `report` is the key of the newest subject report filed on one of its labels, a
+series' `report` its campaign's; `null` when there is none.
+
+`Series`: `{id, sid, campaign, label, number, trial, started, started_ts, last_ts, note, runs, live, entered, cleared,
+repeat, attempts, passed, clean, any, mean_score, score_sd, mode, sandbox_revs, comparable, report, cost_usd, tokens, agent_s,
+rooms: {<task>: {n, cleared, best, live, run, attempts: [{run, passed, score, agent_s, failure_class, live,
+comparable}]}}}`.
+
+- `sid` names the series everywhere it is asked for (`/api/compare`): the campaign id, or `loose-<first run id>`
+  for loose runs. It is unique and needs no escaping; `id` is kept as it was, but a loose series' `id` can repeat
+  across subjects.
+- `runs` and `cleared` keep their old meaning: finished attempts, and rooms where every one passed.
+- `attempts`, `passed`, `clean`, `any`, `mean_score` and `score_sd` count only attempts that are finished, not
+  stopped or lost, and comparable. `clean` is rooms where every such attempt passed (pass^k), `any` rooms where at
+  least one did (pass@k). `score_sd` is the sample standard deviation, `null` under two attempts.
+- `mode` is the series' one mode, `null` when it mixes modes or is a baseline; `sandbox_revs` lists the sandbox
+  revisions it ran under; `comparable` is false when any of its runs is not.
+- A room's `attempts` lists every attempt there oldest first, live ones (`passed: null`) and not-comparable ones
+  included and marked, so they can be shown even though they are not counted.
 
 Every `RunSummary` carries `who: {key, name, harness, model, setup, trial, baseline, guessed}`. A `LaunchConfig`
 may carry `subject: {harness, model, setup}`; with it, or when the command names both parts, `label` is optional
 and is made from the parts. `POST /api/campaigns/validate` also returns `read`: what the command says by itself.
 
-The Archive shows one card per subject: a square per room in room order, ten to a row, so a room is in the same
-place on every card. The rail under it is the subject's series; a bar selects the series shown. Picking two cards
-compares their series room by room; picking one card compares its series with the one before.
+The Archive is four lenses over the same runs, under one scope strip (class, mode, baselines, voided, a search)
+that narrows all of them. Lens, scope and compare bays are kept in the address, so a view can be reloaded or sent:
+`#/archive?lens=matrix&class=local&a=<series>,<series>&b=<series>&cmp=1`.
+
+- **Floor plans**: one card per subject, a square per room in room order, so a room is in the same place on every
+  card. A room with several attempts carries one small square per attempt along its foot (filled cleared, hollow
+  sealed) and opens a tray listing them. A card leads with attempts cleared and puts rooms clean (every attempt
+  cleared) and the mean score beside it. The rail under the floor is the subject's series; a bar selects the
+  series shown and its height is the share of that series' attempts that cleared.
+- **Matrix**: subjects down, rooms across, every column sortable; a room's numeral sorts by that room and says how
+  the scope did in it and which trap springs most there.
+- **Campaigns and reports**: each campaign on one line with one progress bar, its note and its report; every
+  report filed, and a control to have a subject's report written.
+- **Attempts**: the log, sortable, filterable by subject, room, campaign, outcome, ending and whether diagnostics
+  were kept. Tapes are fetched for the rows on screen.
+
+**Comparing.** Every card, matrix row and campaign has an A key and a B key that send its series to one of two
+bays in the dock at the foot of the screen. Several series in one bay are pooled into one arm, so a control run as
+series 1 and 4 can be set against a treatment run as series 2 and 3. *Compare* opens the workbench
+(`GET /api/compare`): whether the difference is signal or within noise and on what basis, the headline figures
+over the rooms both arms entered, the traps disarmed at a different rate, and each room with both arms' tapes on
+one clock. It warns when the arms ran under different sandbox revisions, classes or modes. An attempt made with a
+development switch (`comparable: false`) is shown and never counted.
+
+The **Subject registry** (a drawer from the scope strip) is where a label's three parts and a subject's class are
+corrected, together, with one save.
+
+## Comparing series (`GET /api/compare`)
+
+`GET /api/compare?a=<sid,...>&b=<sid,...>` sets arm A against arm B. Each arm is one or more series `sid`s,
+comma-separated; several in one arm are pooled into one arm, so an interleaved A/B (control = series 1 and 4,
+treatment = series 2 and 3) is `?a=<sid 1>,<sid 4>&b=<sid 2>,<sid 3>`. A sid that is no series is a 404 naming it
+(`{error, unknown: [sid]}`); an empty arm, or a series in both arms, is a 422. The work is in
+`hypercube/control/compare.py`.
+
+```jsonc
+{
+  "a": Arm, "b": Arm,
+  "shared_rooms": ["calc-web"], "only_a": [], "only_b": [],          // task ids, in room order
+  "headline": {"<metric>": {"a", "b", "delta", "verdict": "signal" | "noise" | null, "basis": "<one sentence>"}},
+  "rooms": [{"task", "room", "title", "a": Cell, "b": Cell, "score_delta", "time_delta"}],   // every room either arm ran
+  "flips": [{"task", "room", "check", "title", "required", "a": {"disarmed", "sprung", "shrouded", "rate"}, "b": {...},
+             "rate_delta"}],
+  "warnings": ["<plain sentence>"]
+}
+```
+
+- `Arm`: `{series: [{sid, key, name, number, note, campaign, started}], subjects: [name], attempts, passed, pass_rate,
+  rooms, clean, any, mean_score, score_sd, median_agent_s, mean_commands, fail_rate, tokens, cost_usd, class,
+  classes, modes, sandbox_revs, left_out: {live, not_comparable}}`, over everything the arm ran. `tokens` and
+  `cost_usd` are totals; `median_agent_s` is over the attempts that passed.
+- `Cell`: `{attempts: [{run, passed, score, agent_s, failure_class}], n, passed, mean_score, median_agent_s}`;
+  `median_agent_s` again over the attempts that passed. `score_delta` and `time_delta` are B minus A, `null` when
+  either side has nothing.
+- The headline metrics are `pass_rate`, `mean_score`, `clean`, `any`, `median_agent_s`, `mean_commands`,
+  `fail_rate`, `tokens` and `cost_usd`, taken over the shared rooms only, so both arms are measured on the same
+  rooms. `delta` is B minus A. `tokens` and `cost_usd` are per attempt here (means), because the arms may have run
+  different numbers of attempts; a run that recorded 0 tokens or 0 cost counts as not recorded, as in the field.
+- `verdict` for a figure each attempt has (everything but `clean` and `any`) is the spread rule of
+  `hypercube compare` (`report.noise`): the difference is `noise` when it is no bigger than the larger of the two
+  arms' run-to-run spreads, else `signal`. An arm's spread is the sample standard deviation of its attempts within
+  each shared room, pooled over the rooms (for one room, exactly the spread `hypercube compare` uses). An arm with
+  no room it tried twice has no spread, and the verdict is `null`.
+- `clean` and `any` count rooms, one value per room per arm, so they have no run-to-run spread. Their verdict is an
+  exact two-sided McNemar test on the shared rooms the arms disagree on, `signal` below p = 0.05. With fewer than
+  six shared rooms no result could reach that, and the verdict is `null`.
+- `basis` says in one sentence how the verdict was reached, with the numbers, or why there is none.
+- `flips` lists each trap of each shared room whose disarmed rate (disarmed over disarmed plus sprung; a shrouded
+  trap was not graded) differs between the arms, the largest difference first, required traps first on ties.
+- `warnings` says what makes the arms unlike or what was left out: rooms only one arm ran, an arm pooling several
+  subjects, different sandbox revisions, modes or classes, a room run at different task versions, unequal attempts
+  per shared room, attempts marked not comparable and attempts still under way.
+
+Stopped and lost attempts, attempts still under way and attempts marked not comparable are left out of every
+figure.
 
 ## Local or commercial, and the field
 

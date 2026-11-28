@@ -20,12 +20,15 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from .. import __version__
 from ..config import settings
 from . import access as accessmod
+from . import compare as comparemod
 from . import field as fieldmod
 from . import claude as claudemod
+from . import diagnostics
 from .auth import COOKIE, SESSION_DAYS, Auth
+from .broadcast import Broadcaster
 from .campaigns import Campaigns, ConfigError
 from .forecast import forecast
-from .live import RunFeed, Tail
+from .live import RunFeed
 from .operator import Operators, sdk_brain
 from .presets import Presets
 from .reports import Reports, key_for
@@ -33,6 +36,7 @@ from .store import NotFound, Store, mask
 from . import warden as wardenmod
 
 STATIC = Path(__file__).parent / "static"
+TAPES_AT_ONCE = 80
 OPEN_PATHS = ("/api/session", "/api/login", "/login")
 PLACEHOLDER = """<!doctype html><meta charset="utf-8"><title>TheHypercube</title>
 <body style="font:16px/1.5 system-ui;background:#0c0d10;color:#d8dae0;max-width:40rem;margin:15vh auto;padding:0 1rem">
@@ -312,6 +316,29 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     async def shot(run_id: str, name: str):
         return FileResponse(store.shot_path(run_id, name), headers={"Cache-Control": "private, max-age=86400"})
 
+    # ---------------- what a run kept: diagnostics, one model call, the bisect job ----------------
+    bisects = diagnostics.Bisects()
+    bisecting: dict[str, asyncio.Task] = {}
+
+    @app.get("/api/runs/{run_id}/diagnostics")
+    async def run_diagnostics(run_id: str, withhold: bool = False):
+        return await bg(diagnostics.build, store, run_id, withhold, bisects.get(run_id))
+
+    @app.get("/api/runs/{run_id}/model/{n}")
+    async def run_model_call(run_id: str, n: int, withhold: bool = False):
+        return await bg(diagnostics.model_call, store, run_id, n, withhold)
+
+    @app.post("/api/runs/{run_id}/timeline")
+    async def run_bisect(run_id: str):
+        """Regrade a run at its checkpoints in the background (`hypercube timeline`); its state is in the diagnostics."""
+        held = (await bg(campaigns.hold))["held"]
+        why = await bg(bisects.refusal, store, held, run_id)
+        if why:
+            return JSONResponse({"error": why}, status_code=409)
+        state = bisects.begin(run_id)
+        bisecting[run_id] = asyncio.create_task(bg(bisects.run, store.run_dir(run_id), run_id))
+        return state
+
     @app.get("/api/labels")
     async def labels():
         return await bg(store.labels)
@@ -322,6 +349,25 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
             notes = {c["id"]: (c.get("config") or {}).get("notes") for c in campaigns.list()}
             return store.subjects(notes)
         return await bg(work)
+
+    @app.get("/api/compare")
+    async def compare_(a: str = "", b: str = ""):
+        """Two arms of series, each one or more series ids (`sid`) separated by commas and pooled. See
+        hypercube/control/compare.py."""
+        arm_a, arm_b = ([x for x in dict.fromkeys(v.strip() for v in arm.split(",")) if x] for arm in (a, b))
+        if not arm_a or not arm_b:
+            raise HTTPException(422, "name at least one series for each arm: ?a=<sid,...>&b=<sid,...>")
+        both = [x for x in arm_a if x in arm_b]
+        if both:
+            raise HTTPException(422, f"a series cannot be in both arms: {', '.join(both)}")
+
+        def work():
+            notes = {c["id"]: (c.get("config") or {}).get("notes") for c in campaigns.list()}
+            return comparemod.compare(store, arm_a, arm_b, notes)
+        try:
+            return await bg(work)
+        except comparemod.UnknownSeries as e:
+            return JSONResponse({"error": f"no such series: {', '.join(e.ids)}", "unknown": e.ids}, status_code=404)
 
     @app.get("/api/subjects/names")
     async def subject_names():
@@ -416,13 +462,18 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
 
     @app.get("/api/tapes")
     async def tapes(ids: str = ""):
-        """Several tapes in one call: `?ids=a,b,c` (up to 80)."""
+        """Several tapes in one call: `?ids=a,b,c`, up to TAPES_AT_ONCE distinct ids. An id that is no run is left
+        out of the answer; asking for more is refused rather than cut short in silence."""
+        want = list(dict.fromkeys(x.strip() for x in ids.split(",") if x.strip()))
+        if len(want) > TAPES_AT_ONCE:
+            raise HTTPException(422, f"at most {TAPES_AT_ONCE} tapes at once, {len(want)} asked for")
+
         def read():
             out = {}
-            for rid in [x for x in ids.split(",") if x][:80]:
+            for rid in want:
                 try:
                     out[rid] = store.tape(rid)
-                except NotFound:
+                except (NotFound, OSError):
                     pass
             return out
         return await bg(read)
@@ -474,75 +525,30 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
 
         return stream(gen())
 
+    broadcaster = Broadcaster(store, campaigns, reports)
+    app.state.broadcaster = broadcaster
+
     @app.get("/api/stream")
     async def global_stream(request: Request):
+        """The whole cube: a `hello` with the current state, then the changes. One shared loop (broadcast.py) works
+        out the changes for every client."""
         async def gen():
-            def snapshot():
-                return campaigns.list(), store.runs(live=True)
-
-            cs, live = await bg(snapshot)
-            hold = await bg(campaigns.hold)
-            yield sse({"type": "hello", "campaigns": cs, "live": live, "hold": hold, "now": time.time()})
-            sent_h = json.dumps(hold, sort_keys=True)
-            sent_c = {c["id"]: json.dumps(c, sort_keys=True, default=str) for c in cs}
-            sent_r = {r["run_id"]: json.dumps(r, sort_keys=True, default=str) for r in live}
-            tails: dict[str, Tail] = {}
-            quiet = time.time()
-
-            def report_states():
-                return {d.name: (st.get("state"), st.get("note")) for d in (reports.dir.iterdir() if reports.dir.is_dir() else [])
-                        if (st := reports.status(d.name)).get("state") not in (None, "none")}
-
-            sent_p = await bg(report_states)
-            while not await request.is_disconnected():
-                await asyncio.sleep(1.0)
-                cs, live = await bg(snapshot)
-                out = []
-                hold = await bg(campaigns.hold)
-                if json.dumps(hold, sort_keys=True) != sent_h:
-                    sent_h = json.dumps(hold, sort_keys=True)
-                    out.append({"type": "hold", **hold})
-                for c in cs:
-                    j = json.dumps(c, sort_keys=True, default=str)
-                    if sent_c.get(c["id"]) != j:
-                        sent_c[c["id"]] = j
-                        out.append({"type": "campaign", **c})
-                for key, (state, note) in (await bg(report_states)).items():
-                    if sent_p.get(key) != (state, note):
-                        sent_p[key] = (state, note)
-                        out.append({"type": "report", "key": key, "state": state, "note": note})
-                now_live = {r["run_id"]: r for r in live}
-                for rid in [rid for rid in sent_r if rid not in now_live]:   # finished since the last look
-                    del sent_r[rid]
-                    tails.pop(rid, None)
+            client, hello = await broadcaster.subscribe()
+            try:
+                yield sse(hello)
+                quiet = time.time()
+                while not client.dropped and not await request.is_disconnected():
                     try:
-                        out.append({"type": "run", **store.summary(rid)})
-                    except NotFound:
-                        pass
-                for rid, r in now_live.items():
-                    j = json.dumps(r, sort_keys=True, default=str)
-                    if sent_r.get(rid) != j:
-                        sent_r[rid] = j
-                        out.append({"type": "run", **r})
-                    if rid not in tails:
-                        tails[rid] = Tail(store.runs_dir / rid / "trace.jsonl")
-                        try:
-                            tails[rid].pos = (store.runs_dir / rid / "trace.jsonl").stat().st_size
-                        except OSError:
-                            pass
-                    for e in tails[rid].read():
-                        if e.get("kind") == "exec.end" and e.get("source") in ("agent", "reference"):
-                            from ..metrics import command_kind
-                            d = e.get("data") or {}
-                            out.append({"type": "pulse", "run_id": rid, "task": r["task"], "ts": e.get("ts"),
-                                        "kind": command_kind(d.get("cmd", "")), "exit_code": d.get("exit_code")})
-                for ev in out:
+                        ev = await asyncio.wait_for(client.queue.get(), 1.0)
+                    except asyncio.TimeoutError:
+                        if time.time() - quiet > 15:
+                            yield b": keep-alive\n\n"
+                            quiet = time.time()
+                        continue
                     yield sse(ev)
-                if out:
                     quiet = time.time()
-                elif time.time() - quiet > 15:
-                    yield b": keep-alive\n\n"
-                    quiet = time.time()
+            finally:
+                broadcaster.unsubscribe(client)
 
         return stream(gen())
 

@@ -22,7 +22,7 @@ from pathlib import Path
 from .. import html_report
 from ..trace import read_events
 from .live import Normalizer
-from .store import IMAGE_TYPES, NotFound, Store, _read, mask
+from .store import IMAGE_TYPES, NotFound, Store, _iso, _read, mask
 
 KEY = re.compile(r"^(c-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}|s-[A-Za-z0-9][A-Za-z0-9._-]{0,63})$")
 FAILURE_WORDS = {**html_report.FAILURE_WORDS, "stopped": "was stopped", "pass": "passed"}
@@ -44,6 +44,7 @@ class Reports:
     def __init__(self, store: Store):
         self.store = store
         self.dir = store.runs_dir / "_reports"
+        self._rows: dict[str, tuple[int, dict]] = {}   # what `list` read from each report.json, by its mtime
 
     def path(self, key: str) -> Path:
         if not KEY.match(key or ""):
@@ -86,15 +87,48 @@ class Reports:
         return st
 
     def list(self) -> list[dict]:
+        """Every report, filed or being written, newest first, with what it covers and where it is read
+        (`route`, the interface's hash route). A report being written for the first time has no `written` yet."""
+        if not self.dir.is_dir():
+            return []
+        whose: dict[str, dict] = {}   # campaign id or label: the subject its runs are filed under
+        for r in self.store.runs():
+            for k in (r["campaign"], r["label"]):
+                if k:
+                    whose.setdefault(k, {"key": r["who"]["key"], "name": r["who"]["name"]})
         out = []
-        if self.dir.is_dir():
-            for d in self.dir.iterdir():
-                rep = _read(d / "report.json")
-                if rep:
-                    out.append({"key": d.name, **{k: rep.get(k) for k in ("kind", "label", "generated", "author", "totals")},
-                                "verdict": (rep.get("narrative") or {}).get("verdict"), "status": self.status(d.name).get("state")})
-        out.sort(key=lambda r: r.get("generated") or 0, reverse=True)
+        for d in self.dir.iterdir():
+            if not KEY.match(d.name):
+                continue
+            st, rep = self.status(d.name), self._digest(d)
+            if not rep and st.get("state") in (None, "none"):
+                continue
+            key, campaign = d.name, d.name if d.name.startswith("c-") else None
+            state = st.get("state") if st.get("state") not in (None, "none") else "done"
+            out.append({"key": key, "id": key, "kind": rep.get("kind") or ("campaign" if campaign else "subject"),
+                        "campaign": campaign, "label": rep.get("label") or (None if campaign else key[2:]),
+                        "subject": whose.get(campaign or key[2:]),
+                        "generated": rep.get("generated"), "written": _iso(rep.get("generated")),
+                        "author": rep.get("author"), "totals": rep.get("totals"), "verdict": rep.get("verdict"),
+                        "state": state, "status": state, "note": st.get("note") or None, "route": f"#/report/{key}"})
+        out.sort(key=lambda r: r.get("generated") or (self.status(r["key"]).get("updated") or 0), reverse=True)
         return out
+
+    def _digest(self, d: Path) -> dict:
+        """The parts of a filed report a list shows, read once per version of the file."""
+        p = d / "report.json"
+        try:
+            stamp = p.stat().st_mtime_ns
+        except OSError:
+            return {}
+        hit = self._rows.get(d.name)
+        if hit and hit[0] == stamp:
+            return hit[1]
+        rep = _read(p) or {}
+        row = {**{k: rep.get(k) for k in ("kind", "label", "generated", "author", "totals")},
+               "verdict": (rep.get("narrative") or {}).get("verdict")} if rep else {}
+        self._rows[d.name] = (stamp, row)
+        return row
 
     # ---------------- gathering ----------------
     def runs_for(self, key: str) -> tuple[str, list[dict], dict | None]:

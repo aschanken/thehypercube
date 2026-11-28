@@ -78,7 +78,10 @@ The answer carries the campaign's `id`; `GET {BASE}/api/campaigns/<id>` follows 
 
 ## Reading the result
 
-- [The archive](#/archive) lists campaigns at the bottom and every attempt at the top.
+- [The archive](#/archive) has four lenses: a floor plan per subject, a matrix of subjects by rooms, the campaigns
+  with their reports, and every attempt. To compare, press **A** on one series and **B** on another (several in a
+  bay are pooled), then **Compare**: it says whether the difference is signal or within noise, and which traps
+  flipped.
 - A campaign's page shows its rooms and links to its report.
 - A report compares the subject's attempts with every other subject's latest attempt in the same rooms.
 

@@ -6,6 +6,7 @@ import csv
 import re
 import io
 import json
+import math
 import statistics
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -187,18 +188,47 @@ def table(runs_dir: Path, fmt: str = "text", by: str = "task", label: str | None
     return render(aggregate(all_metrics(runs_dir, recompute, label, baselines), by), fmt)
 
 
-def _noise(pa, pb, na: int, nb: int, values_a: list, values_b: list) -> tuple[float | None, str]:
-    """Is the difference between A and B smaller than the run-to-run spread? Spread is the larger of the two sides'
-    sample standard deviations over their runs; with one run on a side there is no spread to compare against."""
+def spread_within(groups) -> tuple[float | None, int]:
+    """Run-to-run spread of repeated attempts, and its degrees of freedom: the sample standard deviation within each
+    group (one room's attempts), pooled over the groups. For one group it is that group's sample sd; a group of one
+    attempt says nothing about spread and adds nothing. (None, 0) when no group has two attempts."""
+    gs = [[x for x in g if isinstance(x, (int, float)) and not isinstance(x, bool)] for g in groups]
+    gs = [g for g in gs if len(g) > 1]
+    dof = sum(len(g) - 1 for g in gs)
+    if not dof:
+        return None, 0
+    if len(gs) == 1:
+        return statistics.stdev(gs[0]), dof
+    return math.sqrt(math.fsum(statistics.variance(g) * (len(g) - 1) for g in gs) / dof), dof
+
+
+def noise(pa, pb, groups_a, groups_b) -> dict:
+    """Is the difference between A and B (pb - pa) smaller than the run-to-run spread? The spread is the larger of the
+    two sides' `spread_within` over their attempts, grouped by room. `verdict` is "noise" when the difference is no
+    bigger than it, "signal" when it is, None when a side has no value (`why` "missing") or no room it tried twice
+    (`why` "one run")."""
+    out = {"delta": None, "verdict": None, "why": "missing", "spread": None, "spread_a": None, "spread_b": None, "dof_a": 0, "dof_b": 0}
     if pa is None or pb is None:
+        return out
+    (sa, na), (sb, nb) = spread_within(groups_a), spread_within(groups_b)
+    out.update(delta=round(pb - pa, 3), spread_a=sa, spread_b=sb, dof_a=na, dof_b=nb, why="one run")
+    if sa is None or sb is None:
+        return out
+    sd = max(sa, sb)
+    out.update(spread=sd, why=None, verdict="noise" if abs(out["delta"]) <= sd + 1e-9 else "signal")
+    return out
+
+
+def _noise(pa, pb, na: int, nb: int, values_a: list, values_b: list) -> tuple[float | None, str]:
+    """`noise` for one task, as `hypercube compare` words it."""
+    n = noise(pa, pb, [values_a], [values_b])
+    if n["why"] == "missing":
         return None, "missing"
-    delta = round(pb - pa, 3)
-    if na < 2 or nb < 2:
-        return delta, "one run: can't tell"
-    sd = max(statistics.stdev(values_a), statistics.stdev(values_b))
-    if abs(delta) <= sd + 1e-9:
-        return delta, f"within noise (spread {sd:.2f})"
-    return delta, f"beyond spread ({sd:.2f})"
+    if n["why"] == "one run":
+        return n["delta"], "one run: can't tell"
+    if n["verdict"] == "noise":
+        return n["delta"], f"within noise (spread {n['spread']:.2f})"
+    return n["delta"], f"beyond spread ({n['spread']:.2f})"
 
 
 def compare_data(runs_dir: Path, a: str, b: str, include_not_comparable: bool = False) -> dict:

@@ -6,6 +6,7 @@ import { session, liveRuns, hold, boot, bootError, des, link, notices, dismiss, 
 import { soundOn, toggleSound } from './lib/sound.js';
 import { Mark, Icon, Lamp, Fault, Loading } from './components/ui.js';
 import { HoldControl, HoldBar } from './components/hold.js';
+import { Dispatch } from './components/dispatch.js';
 import { CubeView } from './views/cube.js';
 import { RunView } from './views/run.js';
 import { RoomView } from './views/room.js';
@@ -39,6 +40,7 @@ function TopBar({ tab }) {
       ${live.length ? html`<a class="livechip" href=${`#/run/${live[0].run_id}`}><${Lamp} state="live" pulse /><span>room ${des(live[0].task)}</span><b>${live[0].label}</b></a>` : html`<span class="livechip is-idle"><${Lamp} state="off" /><span>idle</span></span>`}
       ${s?.signed_in && html`<${HoldControl} />`}
       ${link.value === 'lost' && html`<span class="livechip is-lost" role="status" title="The connection to the server dropped. The page keeps trying; what you see may be stale."><${Lamp} state="fail" pulse /><span>reconnecting</span></span>`}
+      ${s?.signed_in && html`<button type="button" class="qd-open" title="Go to a room, a subject, a campaign or a report" aria-label="Quick dispatch" onClick=${() => dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))}>go to<kbd>/</kbd></button>`}
       ${notifyState() !== 'unsupported' && html`<button type="button" class="iconbtn" aria-pressed=${String(notifyOn.value)} disabled=${notifyState() === 'denied'} aria-label=${notifyOn.value ? 'Browser notifications on' : 'Browser notifications off'} title=${notifyState() === 'denied' ? 'Notifications are blocked for this site in the browser' : notifyOn.value ? 'Notifying when a campaign ends or a report is filed' : 'Notify me when a campaign ends or a report is filed'} onClick=${toggleNotify}><${Icon} name=${notifyOn.value ? 'bell' : 'belloff'} /></button>`}
       <button type="button" class="iconbtn" aria-pressed=${String(soundOn.value)} aria-label=${soundOn.value ? 'Sound on' : 'Sound off'} title="Sound" onClick=${toggleSound}><${Icon} name=${soundOn.value ? 'sound' : 'mute'} /></button>
       ${s?.signed_in && s.claude?.access && html`<a class="livechip is-idle" href="#/airlock" title="How the Operator and the Warden reach Claude. Press to change it."><${Lamp} state=${s.claude.ready ? (s.claude.access.using === 'key' ? 'live' : 'pass') : 'fail'} /><span>Claude</span><b>${s.claude.access.using === 'key' ? 'API key' : 'sign-in'}</b></a>`}
@@ -64,6 +66,7 @@ function App() {
     <main id="main" class=${`view view--${world}`} key=${route.path}>
       ${bootError.value ? html`<${Fault} error=${bootError.value} retry=${() => { bootError.value = null; boot(); }} />` : !s ? html`<${Loading} what="Waking the mechanism" />` : hit ? hit.el() : html`<${Fault} error=${`There is no room at ${route.path}`} />`}
     </main>
+    ${s?.signed_in && hit?.tab !== 'airlock' && html`<${Dispatch} />`}
     <div class="notices" role="status" aria-live="polite">${notices.value.map((n) => html`<div key=${n.id} class=${cx('notice', n.tone && `notice--${n.tone}`)}><a href=${n.href} onClick=${() => dismiss(n.id)}>${n.text}</a><button type="button" class="iconbtn" aria-label="Dismiss" onClick=${() => dismiss(n.id)}><${Icon} name="x" size=${12} /></button></div>`)}</div></div>`;
 }
 

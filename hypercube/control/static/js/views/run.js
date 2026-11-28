@@ -10,6 +10,7 @@ import { Clock, Counters, Gauges, PhaseRail, LiveLamp } from '../components/inst
 import { LiveTape } from '../components/tape.js';
 import { ConsoleDeck } from '../components/console.js';
 import { TrapWall } from '../components/traps.js';
+import { Diagnostics } from '../components/diagnostics.js';
 import { Numeral, Icon, Btn, Seg, Loading, Fault, Lamp, useFrame } from '../components/ui.js';
 import { clockStr, LANE_NAME, score, bytes, FAILURE, dur, lostModel, hms } from '../lib/fmt.js';
 import { bare } from '../components/modelwatch.js';
@@ -61,8 +62,9 @@ function Feed({ store }) {
   store.version.value;
   const [tab, setTab] = useState('activity'), [open, setOpen] = useState(null);
   const items = useMemo(() => store.feed.slice(-160).reverse(), [store.version.value]);
-  const files = [...store.files.values()].sort((a, b) => b.last - a.last);
-  const tabs = [{ value: 'activity', label: 'Activity' }, { value: 'files', label: `Files ${files.length}` }, { value: 'trip', label: `Tripwires ${store.tripwires.length}` }, { value: 'output', label: store.shots.length ? `Output · ${store.shots.length} ${store.shots.length === 1 ? 'photo' : 'photos'}` : 'Output' }];
+  const files = [...store.files.values()].sort((a, b) => b.last - a.last), over = !!store.ended || !store.run?.live;
+  const tabs = [{ value: 'activity', label: 'Activity' }, { value: 'files', label: `Files ${files.length}` }, { value: 'trip', label: `Tripwires ${store.tripwires.length}` }, { value: 'output', label: store.shots.length ? `Output · ${store.shots.length} ${store.shots.length === 1 ? 'photo' : 'photos'}` : 'Output' },
+    ...(over && !store.run.baseline ? [{ value: 'diag', label: 'Diagnostics', title: 'Why traps sprang, where the commands went, the model\'s calls' }] : [])];
   return html`<section class="feed panel" aria-label="Activity">
     <header class="feed-head"><${Seg} small value=${tab} options=${tabs} onChange=${setTab} label="What to show" />${store.task?.private_output && html`<span class="private-tag" title="This room is private. On your own machine you see its commands and output in full. A report, the export and the Warden only ever get each action's kind, timing and exit code."><${Icon} name="lock" size=${12} /> private room: shown here, withheld in reports</span>`}</header>
     <${NowLine} store=${store} />
@@ -70,6 +72,7 @@ function Feed({ store }) {
       ${!items.length && html`<li class="fr fr--phase"><span>Nothing has happened yet</span></li>`}</ol>`}
     ${tab === 'files' && html`<ul class="filelist">${files.length ? files.map((f) => html`<li><${Icon} name="file" /><code>${f.path}</code><span class="filelist-n">${f.writes ? html`<b class="is-write">${f.writes} written</b>` : ''}${f.reads ? html`<b>${f.reads} read</b>` : ''}</span><span class="dim">${bytes(f.bytes)} · ${clockStr(f.last)}</span></li>`) : html`<li class="quiet">No files touched yet.</li>`}</ul>`}
     ${tab === 'trip' && html`<ul class="triplist">${store.tripwires.length ? store.tripwires.map((w) => html`<li class=${`is-${w.severity}`}><${Icon} name="warn" /><div><b>${w.rule}</b> <span class="dim">at ${clockStr(w.t)} · ${w.severity}</span><p>${w.message}</p></div></li>`) : html`<li class="quiet">No tripwire has fired. Tripwires never change a score; they mark things worth a look.</li>`}</ul>`}
+    ${tab === 'diag' && html`<${Diagnostics} store=${store} id=${store.run.run_id} />`}
     ${tab === 'output' && html`<${OutputCard} runId=${store.run.run_id} shots=${store.shots} ended=${!!store.ended || !store.run?.live} />`}
   </section>`;
 }

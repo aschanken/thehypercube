@@ -187,11 +187,22 @@ beside the traps as the subject never sees them, with how often each has been di
 timelines**: every attempt's tape on one time scale. Then best times and, for rooms with a page, what subjects
 built. A private room shows its traps and timings and withholds commands and output.
 
-**Archive** (machine). Every attempt as a row with its tape fingerprint, filterable by subject, room and outcome.
-Then the subjects, one floor plan each: a square per room, always in the same place, with the subject's series on a
-rail beneath; pick two cards, or two series of one card, to compare them room by room. Then the campaigns, each
-with one progress bar however long it is. A card is amber only while its subject is inside a room; a card run in
-the last day wears a steel tick. At phone width rows become cards.
+**Archive** (machine). The inspection gallery: one fixed frame and four lenses that travel into it on a rail
+(floor plans, matrix, campaigns and reports, attempts). The scope strip above the lenses never moves; changing lens
+slides the workspace one slot on the slide curve and stops dead. Rules that are this screen's own:
+
+- A room square shows its attempts, not a verdict: the stencil numeral, and one small square per attempt along its
+  foot, filled for cleared and hollow for sealed. The square itself is green or red only when every attempt agrees.
+- A card leads with attempts cleared. Rooms clean and the mean score sit beside it, in the words the reports use.
+- Amber is the live lamp and nothing else. A card run in the last day wears a steel tick.
+- A series' note is its hypothesis, so it is set in the prose face at reading width, never cut to an ellipsis.
+- The compare dock is two docking bays at the foot of the window. A is solid and always first; B is hatched and
+  always second; neither is a colour. Series pool inside a bay.
+- The workbench says its verdict as a word before any number: SIGNAL solid, WITHIN NOISE hollow. Trap flips come
+  before the room table, because which check flipped is what gets acted on.
+- Its rules live in `archive.css` under the `ax-` prefix and touch no other screen.
+
+At phone width cards stack, the dock wraps to two rows and tables scroll inside their own frame.
 
 **Launch bay** (machine). Three plates: subject, rooms, terms. Right column: the Operator intercom, the forecast,
 the seal. The Operator's patches arrive one field at a time; each field latches amber with a one-line reason and a

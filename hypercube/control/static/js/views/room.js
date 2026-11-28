@@ -7,7 +7,7 @@ import { md } from '../lib/md.js';
 import { TrapDevice } from '../components/traps.js';
 import { ConsoleDeck } from '../components/console.js';
 import { Numeral, Icon, Btn, Async, useAsync, Tape, Outcome, Lamp, Seg, Empty, Stat } from '../components/ui.js';
-import { clockStr, score, usd, ago, mins, pct, isBase, voided, outcome, plural } from '../lib/fmt.js';
+import { clockStr, score, usd, ago, mins, pct, isBase, voided, outcome, plural, FAILURE } from '../lib/fmt.js';
 
 const hasShots = (t) => (Array.isArray(t.ui_shots) ? t.ui_shots.length > 0 : !!t.ui_shots);
 
@@ -96,14 +96,33 @@ function Built({ t }) {
   </section>`;
 }
 
+// Failure anatomy: of the graded attempts in view, how many cleared and how the rest ended, on one bar, and the
+// trap that springs most. Cleared is solid, every ending is hollow; the words carry which is which.
+function Anatomy({ runs, checks }) {
+  const done = runs.filter((r) => !isBase(r) && !r.live && !voided(r) && r.passed != null);
+  if (!done.length) return null;
+  const sealed = done.filter((r) => !r.passed), by = {};
+  sealed.forEach((r) => { const k = r.failure_class || 'unclassed'; by[k] = (by[k] || 0) + 1; });
+  const ends = Object.entries(by).sort((a, b) => b[1] - a[1]);
+  const kill = checks.map((c) => ({ c, n: done.filter((r) => ['disarmed', 'sprung'].includes(r.traps?.[c.id])).length, sprung: done.filter((r) => r.traps?.[c.id] === 'sprung').length })).filter((x) => x.sprung).sort((a, b) => b.sprung / b.n - a.sprung / a.n || b.sprung - a.sprung)[0];
+  return html`<div class="anat" aria-label="Failure anatomy">
+    <div class="anat-bar" role="img" aria-label=${`${done.length - sealed.length} of ${done.length} attempts cleared`}>${done.length > sealed.length && html`<i class="is-pass" style=${`flex:${done.length - sealed.length}`}></i>`}${ends.map(([k, n], i) => html`<i key=${k} class=${`is-end is-end-${i % 3}`} style=${`flex:${n}`} title=${`${FAILURE[k] || k}: ${n}`}></i>`)}</div>
+    <ul class="anat-key"><li><b>${done.length - sealed.length}</b> cleared</li>${ends.map(([k, n], i) => html`<li key=${k}><i class=${`is-end-${i % 3}`}></i><b>${n}</b> ${FAILURE[k] || k}</li>`)}</ul>
+    ${kill && html`<p class="anat-kill"><span class="label">Springs most</span> <b>${kill.c.title}</b>${kill.c.required ? html` <span class="trap-tag trap-tag--lethal">lethal</span>` : ''} sprang in ${kill.sprung} of ${plural(kill.n, 'attempt')} it fired on.</p>`}</div>`;
+}
+
 export function RoomView({ id }) {
   const st = useAsync(async () => {
     const t = await api.task(id), tapes = await api.tapes(t.runs.map((r) => r.run_id));
     return { t, tapes };
   }, [id]);
-  const [whole, setWhole] = useState(false);
+  const [whole, setWhole] = useState(false), [cls, setCls] = useState(''), [mode, setMode] = useState('');
   return html`<div class="chamber roomview"><${Async} state=${st} what="Opening the dossier">${({ t, tapes }) => {
-    const subj = t.runs.filter((r) => !isBase(r) && !r.live), live = liveRuns.value.find((r) => r.task === id);
+    // who is in view: the timelines, the best times and the anatomy all follow it, so local models are not
+    // read against a wall of commercial ones, nor in-room attempts against hatch ones
+    const inView = (r) => (!cls || r.provider?.class === cls) && (!mode || r.mode === mode), seenRuns = t.runs.filter((r) => isBase(r) || inView(r));
+    const everyone = t.runs.filter((r) => !isBase(r)), has = (f) => everyone.some(f);
+    const subj = seenRuns.filter((r) => !isBase(r) && !r.live), live = liveRuns.value.find((r) => r.task === id);
     const ref = t.runs.find((r) => r.agent.adapter === 'reference'), noop = t.runs.find((r) => r.agent.adapter === 'noop');
     const best = subj.filter((r) => r.passed).sort((a, b) => a.agent_s - b.agent_s).slice(0, 3);
     const lethal = t.checks.filter((c) => c.required).length, pts = t.checks.reduce((a, c) => a + (c.weight || 0), 0);
@@ -129,12 +148,17 @@ export function RoomView({ id }) {
       </section>
       <section class="panel" aria-label="Traps">
         <header class="panel-head"><h2 class="label">Traps</h2><span class="quiet">${t.checks.length} devices · the subject never sees these</span></header>
+        <${Anatomy} runs=${seenRuns} checks=${t.checks} />
         ${t.private_output && html`<p class="private-note"><${Icon} name="lock" size=${14} /><span><b>Private room.</b> On this machine, which is yours, every command and its output is shown in the live view and on run pages. In a report, in the exported file and to the Warden, each action is reduced to its kind, timing and exit code. <a class="link" href=${t.runs[0] ? `#/run/${t.runs[0].run_id}` : '#/archive'}>What you see here</a> is not what a report shows.</span></p>`}
         <ul class="traps traps--dossier">${t.checks.map((c) => html`<${TrapDevice} key=${c.id} c=${c} state="armed" stat=${t.record.check_stats?.[c.id]} />`)}</ul>
         <p class="trap-key"><span><b class="trap-tag trap-tag--lethal">lethal</b> required: springs, and the room is sealed</span><span><b class="trap-tag">30</b> points toward the score</span><span><b class="trap-tag trap-tag--penalty">×0.5</b> penalty: scales the score down</span></p>
       </section>
     </div>
-    <section class="panel" aria-label="Attempts"><${Timelines} runs=${t.runs} tapes=${tapes} budget=${t.limits.timeout_minutes * 60} /></section>
+    ${everyone.length > 0 && html`<div class="roomscope" role="group" aria-label="Whose attempts are shown"><span class="label">In view</span>
+      <${Seg} small label="Class" value=${cls} onChange=${setCls} options=${[{ value: '', label: 'everyone' }, { value: 'local', label: 'local', disabled: !has((r) => r.provider?.class === 'local') }, { value: 'commercial', label: 'commercial', disabled: !has((r) => r.provider?.class === 'commercial') }]} />
+      <${Seg} small label="Mode" value=${mode} onChange=${setMode} options=${[{ value: '', label: 'any mode' }, { value: 'in-room', label: 'in-room', disabled: !has((r) => r.mode === 'in-room') }, { value: 'hatch', label: 'hatch', disabled: !has((r) => r.mode === 'hatch') }]} />
+      <span class="quiet">${cls || mode ? `${plural(seenRuns.filter((r) => !isBase(r)).length, 'attempt')} of ${everyone.length} · the anatomy, the timelines and the best times follow` : `all ${plural(everyone.length, 'attempt')}`}</span></div>`}
+    <section class="panel" aria-label="Attempts"><${Timelines} runs=${seenRuns} tapes=${tapes} budget=${t.limits.timeout_minutes * 60} /></section>
     <div class="dossier-low">
       <section class="panel" aria-label="Best times"><header class="panel-head"><h2 class="label">Best times</h2><span class="quiet">cleared attempts only</span></header>
         ${best.length ? html`<ol class="podium">${best.map((r, i) => html`<li><span class="podium-n">${i + 1}</span><a href=${`#/run/${r.run_id}`}><b>${r.label}</b></a><span class="podium-t">${clockStr(r.agent_s)}</span><span class="dim">${r.commands} commands · ${usd(r.cost_usd)}</span></li>`)}</ol>` : html`<p class="quiet">No subject has cleared this room yet.</p>`}
