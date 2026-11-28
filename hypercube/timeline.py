@@ -90,6 +90,8 @@ def summarize(run_dir: Path, graded: dict[int, dict], by_n: dict[int, dict], eve
         checks[cid] = row
     data = {"run": str(run_dir.name), "every": every, "refined": refine, "graded": len(ns),
             "checkpoints": len(by_n), "points": [{"n": n, "seq": by_n[n]["seq"], "phase": graded[n].get("phase"),
+                                                   "torn": graded[n].get("torn") or [],
+                                                   "later_actions": graded[n].get("later_actions") or [],
                                                    "score": graded[n]["score"], "passed": graded[n]["passed"],
                                                    "checks": {k: _status(v) for k, v in graded[n]["checks"].items()}}
                                                   for n in ns],
@@ -124,6 +126,11 @@ def render(data: dict) -> str:
     head = f"{'seq':>6}  {'score':>5}  " + "  ".join(f"{c[:10]:<10}" for c in ids) + "  phase"
     rows = [head, "-" * len(head)]
     for p in data["points"]:
-        rows.append(f"{p['seq']:>6}  {p['score'] if p['score'] is not None else '-':>5}  "
+        mark = ("*" if p.get("torn") else "") + ("+" if p.get("later_actions") else "")
+        rows.append(f"{p['seq']:>6}{mark:<2}{p['score'] if p['score'] is not None else '-':>5}  "
                     + "  ".join(f"{p['checks'].get(c, '-'):<10}" for c in ids) + f"  {_short(p.get('phase'), 40)}")
-    return "\n".join(rows) + "\n\n" + render_summary(data)
+    foot = ("\n  * files changed while this checkpoint was copied; they may be half-written"
+            if any(p.get("torn") for p in data["points"]) else "") \
+        + ("\n  + taken while the agent worked on: later actions may be in it (regrade.json names them)"
+           if any(p.get("later_actions") for p in data["points"]) else "")
+    return "\n".join(rows) + foot + "\n\n" + render_summary(data)

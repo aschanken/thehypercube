@@ -60,6 +60,15 @@ def regrade(run_dir: Path, seq: int | None = None, n: int | None = None, out_dir
     out = Path(out_dir or run_dir / "regrade" / f"at-{cp['seq']}")
     out.mkdir(parents=True, exist_ok=True)
     notes = []
+    from .trace import read_events
+    later = cpmod.later_actions(cp, read_events(run_dir / "trace.jsonl"))
+    if later:
+        notes.append(f"this checkpoint was taken after seq {cp['seq']} while the agent worked on: "
+                     f"{len(later)} later action(s) (seq {', '.join(map(str, later[:5]))}) may be in it")
+    torn = cpmod.torn_in(run_dir, cp["n"])
+    if torn:
+        notes.append(f"{len(torn)} file(s) changed while this checkpoint was copied and may be half-written: "
+                     + ", ".join(torn[:5]) + (" ..." if len(torn) > 5 else ""))
     if task.version != man["task"].get("version"):
         notes.append(f"the task is now version {task.version}; the run was graded at version {man['task'].get('version')}")
     t0 = time.time()
@@ -97,7 +106,8 @@ def regrade(run_dir: Path, seq: int | None = None, n: int | None = None, out_dir
             phase = e.get("phase")
             break
     info = {"run_id": man["run_id"], "at_seq": cp["seq"], "checkpoint": cp["n"], "asked": {"seq": seq, "n": n},
-            "phase": phase, "image": image, "restored": restored, "seconds": round(time.time() - t0, 1), "notes": notes,
+            "phase": phase, "image": image, "torn": torn, "later_actions": later, "restored": restored,
+            "seconds": round(time.time() - t0, 1), "notes": notes,
             "passed": result.get("passed"), "score": result.get("score"),
             "checks": {c["id"]: {"passed": c["passed"], "score": c["score"], "skipped": c["skipped"]}
                        for c in result.get("checks", [])}}

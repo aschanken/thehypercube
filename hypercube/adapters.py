@@ -325,18 +325,26 @@ class ConsoleAdapter(Adapter):
         cast = console.CastWriter(ctx.run_dir / console.CAST, cols=self.size[0], rows=self.size[1],
                                   title=f"{ctx.task.id}", command=self.template, secrets=secrets)
         over = threading.Event()
+        trips = console.Tripwires(sb.trace)
+        # Checkpoints (when on) after each command ends, and after each burst of the agent's own file writes.
+        cps = console.CheckpointQueue(sb._agent_done)
 
         def on_command(count, ev):
             sb.command_count = count
             sb._last_agent_seq = ev["seq"]
+            trips.check_command(ev)
             if ctx.max_commands and count > ctx.max_commands and not over.is_set():
                 over.set()
                 sb.budget_exhausted = {"seq": ev["seq"], "at": round(time.time(), 3), "limit": ctx.max_commands,
                                        "refused": 0, "enforced": "agent stopped"}
                 sb.trace.emit("harness", "budget.exhausted", seq=ev["seq"], limit=ctx.max_commands, cmd=ev["data"]["cmd"])
 
-        log = console.CommandLog(sb.trace, on_command, sb._agent_done)
-        watch = console.WallWatch(sb.name, log)
+        log = console.CommandLog(sb.trace, on_command, cps.request)
+        watch = console.WallWatch(sb.name, log, trips)
+        from .checkpoints import config as cp_config
+        files = console.FileWatch(sb.trace, log, ctx.task.watch, cp_config(ctx.task)["skip"], tripwires=trips,
+                                  on_write=lambda seq: cps.request(seq, console.WRITE_BURST_S))
+        files.start(sb.name)
         ctx.transcript.emit("adapter", "agent.start", cmd=self.template, mode="console")
         session = console.Session(sb.name, cmd, cast, console.LineTap(ctx.transcript, secrets), env=self.env, path=path)
         status = "done"
@@ -350,10 +358,14 @@ class ConsoleAdapter(Adapter):
             time.sleep(0.25)
         code = session.finish()
         watch.stop()
+        wall = files.stop()
+        cps.stop()
         sb.command_count = min(log.count, ctx.max_commands) if ctx.max_commands else log.count
         ctx.transcript.emit("adapter", "agent.end", exit_code=code, status=status)
+        self.last_watch = files
         return {"status": status, "exit_code": code, "console": {"events": cast.events, "bytes": cast.bytes,
-                                                                "capped": cast.capped}, "commands_seen": log.count}
+                                                                "capped": cast.capped}, "commands_seen": log.count,
+                "files_watched": wall, "tripwires": trips.fired}
 
 
 def make(name: str, **kw) -> Adapter:

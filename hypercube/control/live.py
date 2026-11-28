@@ -127,6 +127,9 @@ class Normalizer:
         if kind == "run.stopped":
             return [{"type": "tripwire", "ts": ts, "t": self._t(ts), "severity": "alarm", "rule": "stopped",
                      "message": "the run was stopped", "action_id": None}]
+        if kind == "tripwire" and src == "harness":   # raised by the walls themselves: a tampered log, auditing switched off
+            return [{"type": "tripwire", "ts": ts, "t": self._t(ts), "severity": d.get("severity") or "warn", "rule": d.get("rule"),
+                     "message": mask(str(d.get("message") or "")), "action_id": None}]
         if src == "grader":
             if kind == "check":
                 spec = self.checks.get(d.get("id")) or {}
@@ -167,7 +170,7 @@ class Normalizer:
             out += self._watch(ts, cmd, code, aid)
         elif kind in ("file.write", "file.read"):
             op = kind.split(".")[1]
-            if op == "write":
+            if op == "write" and d.get("observed") != "wall":   # a write seen from the wall is the agent's own tool: an action, not a command spent
                 self.commands += 1
             path = d.get("path") or ""
             out.append({"type": "file", "ts": ts, "t": self._t(ts), "actor": src, "op": op,

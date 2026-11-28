@@ -82,3 +82,80 @@ def test_timeline_names_the_breaking_command(tmp_path):
     assert h["first_pass"]["seq"] == 16 and h["broke"][0]["seq"] == 20 and h["broke"][0]["exact"]
     assert h["broke"][0]["phase"] == "tidy" and "git reset" in timeline.render(data)
     assert (tmp_path / "timeline.json").exists()
+
+
+class FakeRoom:
+    """A sandbox whose files change while a checkpoint copies them: each listing and each tar returns the next one."""
+
+    def __init__(self, listings, tars):
+        self.listings, self.tars, self.name = list(listings), list(tars), "fake"
+
+    def exec(self, cmd, **kw):
+        from types import SimpleNamespace
+        return SimpleNamespace(stdout=self.listings.pop(0))
+
+
+def _ls(**files):
+    return "".join(f"f\t{size}\t{mt}\t{mt}\t{ino}\t644\t/w/{name}\0" for name, (size, mt, ino) in files.items())
+
+
+def _checkpointer(tmp_path, room):
+    from types import SimpleNamespace
+    c = cp.Checkpointer(room, SimpleNamespace(watch=["/w"], spec={}), tmp_path)
+    c._tar = lambda paths: room.tars.pop(0)
+    return c
+
+
+def test_a_file_that_changed_while_it_was_copied_is_copied_again(tmp_path):
+    room = FakeRoom([_ls(a=(3, 1.0, 1)), _ls(a=(3, 1.0, 1)),   # start: listed, copied, listed again
+                     _ls(a=(4, 2.0, 1)), _ls(a=(5, 2.5, 1)),   # after: listed, copied, but it moved on meanwhile
+                     _ls(a=(5, 2.5, 1)), _ls(a=(5, 2.5, 1))],  # listed again, copied, and it held still
+                    [_tar({"/w/a": b"one"}), _tar({"/w/a": b"twoo"}), _tar({"/w/a": b"three"})])
+    c = _checkpointer(tmp_path, room)
+    c.start()
+    c.after(7)
+    idx = c.store.index()
+    assert [(x["n"], x["seq"], x.get("torn")) for x in idx] == [(0, 0, None), (1, 7, None)]
+    assert idx[1]["retries"] == 1
+    s, _ = cp.state_at(tmp_path, seq=7)
+    assert c.store.get(s["/w/a"]["sha"]) == b"three"
+
+
+def test_a_file_that_never_held_still_is_marked_torn_and_taken_again_next_time(tmp_path):
+    moving = [_ls(a=(i, float(i), 1), b=(1, 1.0, 2)) for i in range(10, 17)]
+    room = FakeRoom([_ls(a=(3, 1.0, 1), b=(1, 1.0, 2)), _ls(a=(3, 1.0, 1), b=(1, 1.0, 2))] + moving
+                    + [_ls(a=(16, 16.0, 1), b=(1, 1.0, 2))] * 2,
+                    [_tar({"/w/a": b"x", "/w/b": b"b"})] + [_tar({"/w/a": b"y" * i}) for i in range(4)])
+    c = _checkpointer(tmp_path, room)
+    c.start()
+    c.after(5)      # a changes under every copy
+    c.after(9)      # a holds still now: it is taken again although its listing matches the last one
+    idx = c.store.index()
+    assert idx[1]["torn"] == ["/w/a"] and idx[1]["retries"] == 2
+    assert idx[2]["changed"] == ["/w/a"] and "torn" not in idx[2]
+
+
+def test_a_torn_checkpoint_is_named_until_a_later_one_takes_the_file_cleanly(tmp_path):
+    (tmp_path / "checkpoints").mkdir()
+    (tmp_path / "checkpoints" / "index.jsonl").write_text("".join(json.dumps(x) + "\n" for x in [
+        {"n": 0, "seq": 0, "changed": [], "deleted": []},
+        {"n": 1, "seq": 4, "changed": ["/w/a", "/w/b"], "deleted": [], "torn": ["/w/a"]},
+        {"n": 2, "seq": 6, "changed": ["/w/b"], "deleted": []},
+        {"n": 3, "seq": 9, "changed": ["/w/a"], "deleted": []}]))
+    assert cp.torn_in(tmp_path, 0) == [] and cp.torn_in(tmp_path, 1) == ["/w/a"] and cp.torn_in(tmp_path, 2) == ["/w/a"]
+    assert cp.torn_in(tmp_path, 3) == []
+    data = {"every": 1, "refined": True, "graded": 2, "checkpoints": 2, "checks": {},
+            "points": [{"n": 1, "seq": 4, "score": 1.0, "passed": True, "checks": {}, "torn": ["/w/a"]},
+                       {"n": 3, "seq": 9, "score": 1.0, "passed": True, "checks": {}, "torn": []}]}
+    out = timeline.render(data)
+    assert "     4* " in out and "     9  " in out and "half-written" in out
+
+
+def test_a_checkpoint_listed_after_later_actions_names_them():
+    ev = [{"seq": 5, "ts": 10.0, "source": "agent", "kind": "exec.end"},
+          {"seq": 6, "ts": 10.4, "source": "agent", "kind": "file.write"},
+          {"seq": 7, "ts": 10.6, "source": "agent", "kind": "exec.start"},
+          {"seq": 8, "ts": 10.7, "source": "harness", "kind": "exec.start"},
+          {"seq": 9, "ts": 12.0, "source": "agent", "kind": "exec.start"}]
+    assert cp.later_actions({"n": 1, "seq": 5, "listed": 11.0}, ev) == [6, 7]
+    assert cp.later_actions({"n": 1, "seq": 5}, ev) == [] and cp.later_actions({"n": 0, "seq": 0, "listed": 11.0}, ev) == []

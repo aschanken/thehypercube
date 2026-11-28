@@ -1123,3 +1123,15 @@ def test_tapes_come_in_small_batches_once_each(client):
     got = c.get("/api/tapes", params={"ids": f"{rid},{rid},nope,../x,{rid}"}).json()
     assert list(got) == [rid] and got[rid]["marks"]
     assert c.get("/api/tapes", params={"ids": ",".join(f"r{i}" for i in range(81))}).status_code == 422
+
+
+def test_a_write_seen_from_the_wall_is_shown_and_not_spent_and_the_walls_tripwires_are_shown():
+    from hypercube.control.live import Normalizer
+    n = Normalizer()
+    n.trace({"kind": "agent.start", "source": "harness", "ts": 100.0, "data": {}})
+    ev = n.trace({"kind": "file.write", "source": "agent", "ts": 101.0, "data": {"path": "/workspace/a.py", "bytes": 3, "observed": "wall"}})
+    assert n.commands == 0 and ev[0]["type"] == "file" and ev[0]["op"] == "write"
+    n.trace({"kind": "file.write", "source": "agent", "ts": 102.0, "data": {"path": "/workspace/b.py", "bytes": 3}})
+    assert n.commands == 1
+    trip = n.trace({"kind": "tripwire", "source": "harness", "ts": 103.0, "data": {"rule": "wall-log", "severity": "alarm", "message": "commands.log was truncated"}})
+    assert trip == [{"type": "tripwire", "ts": 103.0, "t": 3.0, "severity": "alarm", "rule": "wall-log", "message": "commands.log was truncated", "action_id": None}]

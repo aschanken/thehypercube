@@ -26,7 +26,11 @@ BUDGET_SPENT = "command budget spent"
 #   1  memory capped, but Docker allowed as much swap again; sidecars had no cpu or pid limits
 #   2  swap capped at memory for the task container and the sidecars; service sidecars and the proxy have
 #      cpu, memory and pid limits
-SANDBOX_REV = 2
+#   3  what the room holds while it is watched: an interactive bash carries the suite's PS0 and PROMPT_COMMAND
+#      entries and an EXIT trap (so a typed line has its own exit code and duration); a console room runs one
+#      extra process while the agent works, the file watcher (python3, about 17 MB, one inotify instance), which
+#      the agent can see in ps; a checkpoint lists the files once more after copying them
+SANDBOX_REV = 3
 
 SERVICE_DEFAULTS = {"cpus": 1, "memory": "512m", "pids": 512}
 PROXY_LIMITS = {"cpus": 1, "memory": "256m", "pids": 256}

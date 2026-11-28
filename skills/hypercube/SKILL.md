@@ -90,8 +90,11 @@ ones count as the agent's own work.
 **In-room, or console** (`--agent console`): the agent runs inside the room with its own tools, a lasting working
 folder and a real recorded terminal. The prompt is the task's own text, no preamble. The walls watch:
 `console.cast` (asciicast), and each top-level **bash** command written to the trace as `exec.start`/`exec.end` with
-`observed: "wall"`. Those count as actions and against the command budget. At the time limit or the budget the room
-ends the whole terminal session; it cannot refuse a single command the way the hatch can.
+`observed: "wall"` (a line typed into a long-lived interactive bash is one command). Those count as actions and
+against the command budget. Files the agent writes with its own tools appear as `file.write` with `observed: "wall"`:
+actions, but not commands. Integrity alarms are `tripwire` trace events (also in `agent_result.tripwires`). At the
+time limit or the budget the room ends the whole terminal session; it cannot refuse a single command the way the
+hatch can.
 
 What in-room needs:
 

@@ -87,8 +87,8 @@ def test_an_oom_kill_is_remembered_across_a_restart(tmp_path, monkeypatch):
     assert sb.oom_killed() is True
 
 
-def test_sandbox_rev_is_two():
-    assert sandbox.SANDBOX_REV == 2
+def test_sandbox_rev_is_three():
+    assert sandbox.SANDBOX_REV == 3
 
 
 def _run(tmp_path, manifest, passed=False):

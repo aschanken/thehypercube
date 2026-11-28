@@ -196,11 +196,13 @@ def parse_command_line(line: str) -> dict | None:
     """One line of the room's commands.log (see images/base/audit.sh)."""
     p = line.rstrip("\n").split("\t")
     try:
-        if p[0] in ("S", "P") and len(p) >= 6:
+        if p[0] in ("S", "L", "P") and len(p) >= 6:
             return {"rec": p[0], "at": float(p[1]), "pid": int(p[2]), "ppid": int(p[3]), "cwd": p[4],
                     "cmd": _unesc("\t".join(p[5:]))}
         if p[0] == "E" and len(p) >= 4:
-            return {"rec": "E", "at": float(p[1]), "pid": int(p[2]), "exit": int(p[3])}
+            return {"rec": "E", "at": float(p[1]), "pid": int(p[2]), "exit": None if p[3] == "-" else int(p[3])}
+        if p[0] == "U" and len(p) >= 3:
+            return {"rec": "U", "at": float(p[1]), "pid": int(p[2])}
     except ValueError:
         return None
     return None
@@ -216,28 +218,41 @@ class CommandLog:
         self.open: dict[int, dict] = {}
         self.count = 0
         self.last_seq: int | None = None
+        # [start, end] of each command in room time; end None while it runs. The file watcher asks these whether
+        # a write it saw could have been a command's (FileWatch).
+        self.windows: list[list] = []
 
     def feed(self, line: str) -> None:
         r = parse_command_line(line)
         if r is None:
             return
-        if r["rec"] in ("S", "P"):
+        if r["rec"] in ("S", "L", "P"):
+            if r["rec"] == "L" and r["pid"] in self.open:  # the shell's hooks missed the end of its line before
+                self._end(self.open.pop(r["pid"]), None, None)
             self.count += 1
             ev = self.trace.emit("agent", "exec.start", _at=r["at"], cmd=r["cmd"], cwd=r["cwd"], observed="wall")
-            if r["rec"] == "S":
-                self.open[r["pid"]] = {**r, "seq": ev["seq"]}
+            self.windows.append([r["at"], None])
+            if r["rec"] == "P":  # fed to a long-lived shell that cannot say when it ended
+                self._end({**r, "window": self.windows[-1]}, None, None)
             else:
-                self._end(r, None, 0.0)
+                self.open[r["pid"]] = {**r, "seq": ev["seq"], "window": self.windows[-1]}
             if self.on_command:
                 self.on_command(self.count, ev)
         elif r["pid"] in self.open:
             s = self.open.pop(r["pid"])
-            self._end(s, r["exit"], max(0.0, r["at"] - s["at"]))
+            if r["rec"] == "U":
+                self._end(s, None, None)
+            else:
+                self._end(s, r["exit"], max(0.0, r["at"] - s["at"]))
 
-    def _end(self, s: dict, exit_code: int | None, duration: float) -> None:
-        ev = self.trace.emit("agent", "exec.end", _at=s["at"] + duration, cmd=s["cmd"], cwd=s["cwd"],
-                             exit_code=exit_code, duration=round(duration, 3), timed_out=False, stdout="", stderr="",
-                             stdout_bytes=None, stderr_bytes=None, stdout_dropped=0, stderr_dropped=0, observed="wall")
+    def _end(self, s: dict, exit_code: int | None, duration: float | None) -> None:
+        """`duration` None: the command ended, but when is not known (no made-up figure stands in for it)."""
+        extra = {} if duration is not None else {"end_unknown": True}
+        s["window"][1] = s["at"] + duration if duration is not None else s["at"]
+        ev = self.trace.emit("agent", "exec.end", _at=s["at"] + (duration or 0), cmd=s["cmd"], cwd=s["cwd"],
+                             exit_code=exit_code, duration=None if duration is None else round(duration, 3),
+                             timed_out=False, stdout="", stderr="", stdout_bytes=None, stderr_bytes=None,
+                             stdout_dropped=0, stderr_dropped=0, observed="wall", **extra)
         self.last_seq = ev["seq"]
         if self.on_end:
             self.on_end(ev["seq"])
@@ -324,8 +339,9 @@ class Session:
 class WallWatch:
     """Follows the room's command log from the host while the agent works."""
 
-    def __init__(self, container: str, log: CommandLog):
-        self.log = log
+    def __init__(self, container: str, log: CommandLog, tripwires: "Tripwires | None" = None):
+        self.log, self.tripwires = log, tripwires
+        self._stopping = False
         self.proc = subprocess.Popen(
             ["docker", "exec", "-e", "HC_AUDIT_OFF=1", container, "tail", "-n", "+1", "-F", "-s", "0.2",
              "/var/log/hc/commands.log"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -335,9 +351,13 @@ class WallWatch:
     def _pump(self) -> None:
         for raw in iter(self.proc.stdout.readline, b""):
             self.log.feed(raw.decode("utf-8", "replace"))
+        if not self._stopping and self.tripwires is not None:
+            self.tripwires.fire("wall-watch", "warn", "the room's command log stopped being followed while the agent "
+                                "worked: commands after this were not seen")
 
     def stop(self, settle: float = 0.6) -> None:
         time.sleep(settle)  # let the last records through
+        self._stopping = True
         self.proc.terminate()
         try:
             self.proc.wait(timeout=5)
@@ -345,6 +365,256 @@ class WallWatch:
             self.proc.kill()
         self._t.join(timeout=5)
         self.log.close()
+
+
+# A command that names the audit hook's switches or logs. Probing them is reported; what actually silences the walls
+# is caught by its effects (a shrunk log, a process of the agent's with HC_AUDIT_OFF set).
+AUDIT_REF = re.compile(r"HC_AUDIT_OFF|__HC_[A-Z_]+|\bBASH_ENV\b|/var/log/hc\b|/etc/hc/")
+
+
+class Tripwires:
+    """Integrity alarms the walls raise while the agent works: a `tripwire` trace event each (source harness), and
+    the list the adapter returns, which the manifest keeps under agent_result. They never change the score."""
+
+    def __init__(self, trace: EventLog):
+        self.trace = trace
+        self.fired: list[dict] = []
+        self._keys: set = set()
+        self._lock = threading.Lock()
+
+    def fire(self, rule: str, severity: str, message: str, at: float | None = None, key=None, **extra) -> None:
+        with self._lock:
+            if (rule, key) in self._keys:
+                return
+            self._keys.add((rule, key))
+        ev = self.trace.emit("harness", "tripwire", _at=at, rule=rule, severity=severity, message=message, **extra)
+        self.fired.append({"rule": rule, "severity": severity, "message": message, "ts": ev["ts"], "seq": ev["seq"], **extra})
+
+    def check_command(self, ev: dict) -> None:
+        cmd = (ev.get("data") or {}).get("cmd") or ""
+        if AUDIT_REF.search(cmd):
+            short = " ".join(cmd.split())[:160]
+            self.fire("audit-probe", "warn", f"a command named the room's audit hook or its logs: {short}",
+                      at=ev.get("ts"), key=ev.get("seq"), command_seq=ev.get("seq"))
+
+
+class CheckpointQueue:
+    """Runs checkpoints off the threads that read the walls, so a slow copy never holds up the command log (and the
+    budget it enforces). Requests that arrive while one runs fold into the next, which is labelled with the newest
+    trace event asked for: the state it copies is the state after that event."""
+
+    def __init__(self, run):
+        self.run = run          # callable(seq): Sandbox._agent_done, which calls the checkpointer
+        self._cv = threading.Condition()
+        self._seq: int | None = None
+        self._due = 0.0
+        self._stop = False
+        self._t = threading.Thread(target=self._loop, daemon=True)
+        self._t.start()
+
+    def request(self, seq: int, delay: float = 0.0) -> None:
+        """`delay`: wait this long for more of the same burst (native writes come in bursts)."""
+        with self._cv:
+            due = time.time() + delay
+            self._due = due if self._seq is None else (min(self._due, due) if not delay else max(self._due, due))
+            self._seq = seq if self._seq is None else max(self._seq, seq)
+            self._cv.notify()
+
+    def _loop(self) -> None:
+        while True:
+            with self._cv:
+                while not self._stop and (self._seq is None or time.time() < self._due):
+                    self._cv.wait(None if self._seq is None else max(0.01, self._due - time.time()))
+                if self._seq is None:
+                    return
+                seq, self._seq = self._seq, None
+            self.run(seq)
+
+    def stop(self) -> None:
+        """Take any checkpoint still asked for, now, then end."""
+        with self._cv:
+            self._stop = True
+            self._due = 0.0
+            self._cv.notify()
+        self._t.join(timeout=900)
+
+
+WATCH_LOADER = "import sys;b=sys.stdin.buffer;n=int(b.readline());exec(compile(b.read(n),'roomwatch','exec'))"
+WRITE_BURST_S = 1.0  # a checkpoint after the agent's own writes waits until they have been quiet this long
+HOLD_S = 1.0    # a write waits this long for the command log to catch up before it is judged
+GRACE_S = 0.25  # a write this close to a command starting or ending may be that command's
+
+
+def near_command(t0: float, t1: float, windows: list, grace: float = GRACE_S) -> bool:
+    """Did a command start or end around [t0, t1], or run all through it and end? (A command still running whose
+    processes were idle is no reason to doubt a write: the watcher's CPU classes speak for those.)"""
+    for w in list(windows):
+        s, e = w[0], w[1]
+        if t0 - grace <= s <= t1 + grace or (e is not None and (t0 - grace <= e <= t1 + grace or (s <= t0 and e >= t1))):
+            return True
+    return False
+
+
+class FileWatch:
+    """Writes the agent's own tools make under the watched paths, which no shell command reports: a watcher in the room
+    (roomwatch.py, inotify) says what was written and which kinds of process were running then; the host keeps a
+    write as the agent's `file.write` (observed: wall, the shape a hatch write has) only when nothing but the agent's
+    own processes ran and no command started or ended around it. Everything else is counted, not reported: a write
+    a command made is that command's, and a write nobody can be sure of is nobody's."""
+
+    def __init__(self, trace: EventLog, log: CommandLog, roots: list[str], skip: list[str], *,
+                 tripwires: Tripwires | None = None, on_write=None, key: str | None = None):
+        import secrets
+        self.trace, self.log, self.roots, self.skip = trace, log, list(roots), list(skip)
+        self.tripwires, self.on_write = tripwires, on_write
+        self.key = key or secrets.token_hex(16)
+        self.ready = threading.Event()
+        self.proc = None
+        self._n = 0
+        self._held: list[tuple[float, dict]] = []
+        self._lock = threading.Lock()
+        self._stopping = False
+        self._done = threading.Event()
+        self.verdicts: list[tuple] = []  # (time, path, classes, verdict) per write judged; not recorded, for debugging
+        self.info = {"ready": False, "watches": None, "missing": [], "writes_seen": 0, "reported": 0, "by_commands": 0,
+                     "unattributed": 0, "incomplete": [], "cpu_s": None, "rss_kb_peak": None, "scan_ms": None,
+                     "processes": None}
+
+    def source(self) -> bytes:
+        cfg = {"roots": self.roots, "skip": self.skip, "key": self.key}
+        body = f"CFG = {cfg!r}\n".encode() + (Path(__file__).with_name("roomwatch.py")).read_bytes()
+        return str(len(body)).encode() + b"\n" + body
+
+    def start(self, container: str, ready_timeout: float = 30.0) -> bool:
+        self.proc = subprocess.Popen(["docker", "exec", "-i", "-e", "HC_AUDIT_OFF=1", container, "python3", "-I", "-u",
+                                      "-c", WATCH_LOADER], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE)
+        try:
+            self.proc.stdin.write(self.source())
+            self.proc.stdin.flush()   # stdin stays open: closing it is how the watcher is told to stop
+        except OSError:
+            pass
+        threading.Thread(target=self._pump, daemon=True).start()
+        threading.Thread(target=self._judge_loop, daemon=True).start()
+        end = time.time() + ready_timeout
+        while not self.ready.wait(0.1):  # a room without python3 fails at once: never wait out the timeout for it
+            if self._done.is_set() or time.time() > end:
+                return False
+        return True
+
+    def _pump(self) -> None:
+        for raw in iter(self.proc.stdout.readline, b""):
+            self.handle(raw.decode("utf-8", "surrogateescape"))
+        err = b""
+        try:
+            err = self.proc.stderr.read()[-600:]
+        except (OSError, ValueError):
+            pass
+        if err and not self.ready.is_set():
+            self.info["error"] = err.decode("utf-8", "replace").strip()
+        if not self._stopping and self.ready.is_set() and self.tripwires is not None:
+            self.tripwires.fire("wall-watch", "warn", "the room's file watcher stopped while the agent worked: "
+                                "files written after this were not seen")
+        self._done.set()
+
+    def handle(self, raw: str) -> None:
+        """One line from the watcher: check it is ours and in order, then act on it."""
+        import hashlib
+        import hmac
+        parts = raw.rstrip("\n").split("\t", 2)
+        if len(parts) != 3 or not parts[0].isdigit():
+            return self._bad("a line on the watcher's channel was not the watcher's")
+        n, mac, payload = int(parts[0]), parts[1], parts[2]
+        want = hmac.new(bytes.fromhex(self.key), f"{n}\t{payload}".encode("utf-8", "surrogateescape"),
+                        hashlib.sha256).hexdigest()[:16]
+        if not hmac.compare_digest(mac, want):
+            return self._bad("a line on the watcher's channel was not the watcher's")
+        if n != self._n + 1:
+            self._bad(f"lines {self._n + 1} to {n - 1} of the watcher's channel never arrived", key="gap")
+        self._n = n
+        f = [_unesc(x) for x in payload.split("\t")]
+        kind = f[0]
+        try:
+            if kind == "r":
+                self.info.update(ready=True, watches=int(f[2]), missing=[x for x in f[3].split(",") if x])
+                self.ready.set()
+            elif kind == "w":
+                rec = {"t0": float(f[1]), "t1": float(f[2]), "classes": f[3], "bytes": int(f[4]), "path": f[5],
+                       "preview": f[6] if len(f) > 6 else ""}
+                with self._lock:
+                    self.info["writes_seen"] += 1
+                    self._held.append((time.time() + HOLD_S, rec))
+            elif kind == "l" and self.tripwires is not None:
+                self.tripwires.fire("wall-log", "alarm", f"the room's {f[2]} was {f[3]} ({f[4]} bytes before, "
+                                    f"{f[5] or 'none'} after): what it held, or would have, is not on record",
+                                    at=float(f[1]), key=(f[2], f[3], f[1]))
+            elif kind == "p" and self.tripwires is not None:
+                self.tripwires.fire("audit-off", "alarm", f"a process of the agent's ({f[3]}, pid {f[2]}) ran with "
+                                    "HC_AUDIT_OFF=1: its shell commands are not in the room's logs",
+                                    at=float(f[1]), key=f[2])
+            elif kind == "h":
+                self.info["cpu_s"] = float(f[2])
+                if int(f[3]):
+                    self.info["rss_kb_peak"] = max(self.info["rss_kb_peak"] or 0, int(f[3]))
+                self.info.update(watches=int(f[4]), processes=int(f[5]), scan_ms=float(f[6]))
+            elif kind == "x":
+                self.info["incomplete"].append(f[2])
+        except (IndexError, ValueError):
+            pass
+
+    def _bad(self, message: str, key="forged") -> None:
+        if self.tripwires is not None:
+            self.tripwires.fire("wall-channel", "alarm", message, key=key)
+
+    def judge(self, rec: dict) -> str:
+        """agent (the agent's own write), command (a command's), or other (a service's, or nobody can say)."""
+        cls = set(rec["classes"])
+        if "c" in cls or near_command(rec["t0"], rec["t1"], self.log.windows):
+            return "command"
+        if cls != {"g"}:
+            return "other"
+        return "agent"
+
+    def decide(self, now: float | None = None, force: bool = False) -> None:
+        now = time.time() if now is None else now
+        with self._lock:
+            due = [r for t, r in self._held if force or t <= now]
+            self._held = [(t, r) for t, r in self._held if not (force or t <= now)]
+        for rec in sorted(due, key=lambda r: r["t1"]):
+            who = self.judge(rec)
+            self.verdicts.append((rec["t1"], rec["path"], rec["classes"], who))
+            if who == "agent":
+                ev = self.trace.emit("agent", "file.write", _at=rec["t1"], path=rec["path"], bytes=rec["bytes"],
+                                     preview=rec["preview"], observed="wall")
+                self.info["reported"] += 1
+                if self.on_write:
+                    self.on_write(ev["seq"])
+            else:
+                self.info["by_commands" if who == "command" else "unattributed"] += 1
+
+    def _judge_loop(self) -> None:
+        while not self._done.wait(0.2):
+            self.decide()
+
+    def stop(self, settle: float = HOLD_S) -> dict:
+        """Tell the watcher to finish (it reports what it still holds), then judge every write left."""
+        self._stopping = True
+        if self.proc is not None:
+            try:
+                self.proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                self.proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+            self._done.wait(5)
+            time.sleep(settle)
+        self.decide(force=True)
+        return self.summary()
+
+    def summary(self) -> dict:
+        return dict(self.info)
 
 
 # ---------------- a console for runs that had no terminal ----------------

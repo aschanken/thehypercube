@@ -202,4 +202,4 @@ def test_a_server_that_comes_back_still_voids_the_attempt_it_failed_during(harne
 def test_every_manifest_carries_the_sandbox_revision_and_whether_the_room_was_oom_killed(harness):
     task, eng, w, runs = harness
     m = manifest(runner.run(task, Agent(seconds=1), runs_dir=runs, quiet=True))
-    assert m["sandbox_rev"] == 2 and m["oom_killed"] is False
+    assert m["sandbox_rev"] == 3 and m["oom_killed"] is False
