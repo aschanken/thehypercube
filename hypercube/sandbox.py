@@ -305,11 +305,15 @@ class Sandbox:
         dk.docker("cp", "-", f"{self.name}:{dest}", input=buf.getvalue(), timeout=300)
         self.trace.emit(actor, "copy.in", src=src.name, dest=dest)
 
-    def tar_out(self, cmd: str, timeout: float = 600) -> bytes:
-        """Run a command that writes a tar stream to stdout; returns the raw bytes (unlogged)."""
-        p = subprocess.run(["docker", "exec", "-e", "HC_AUDIT_OFF=1", self.name, "bash", "-c", cmd],
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
-        return p.stdout
+    def tar_out(self, cmd: str, timeout: float = 600, stdin: bytes | None = None) -> bytes:
+        """Run a command that writes a tar stream to stdout; returns the raw bytes (unlogged). A command that
+        outlives `timeout` yields what it had written so far."""
+        try:
+            p = subprocess.run(["docker", "exec", "-i", "-e", "HC_AUDIT_OFF=1", self.name, "bash", "-c", cmd],
+                               input=stdin or b"", stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+            return p.stdout
+        except subprocess.TimeoutExpired as e:
+            return e.stdout or b""
 
     def _put_bytes(self, container: str, path: str, data: bytes, mode: int = 0o644) -> None:
         buf = io.BytesIO()
