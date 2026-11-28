@@ -187,9 +187,11 @@ beside the traps as the subject never sees them, with how often each has been di
 timelines**: every attempt's tape on one time scale. Then best times and, for rooms with a page, what subjects
 built. A private room shows its traps and timings and withholds commands and output.
 
-**Archive** (machine). A matrix of subjects by room, one lamp per attempt; tick two subjects to compare them room
-by room. Below, every attempt as a row with its tape fingerprint, filterable by subject, room and outcome. At
-phone width rows become cards.
+**Archive** (machine). Every attempt as a row with its tape fingerprint, filterable by subject, room and outcome.
+Then the subjects, one floor plan each: a square per room, always in the same place, with the subject's series on a
+rail beneath; pick two cards, or two series of one card, to compare them room by room. Then the campaigns, each
+with one progress bar however long it is. A card is amber only while its subject is inside a room; a card run in
+the last day wears a steel tick. At phone width rows become cards.
 
 **Launch bay** (machine). Three plates: subject, rooms, terms. Right column: the Operator intercom, the forecast,
 the seal. The Operator's patches arrive one field at a time; each field latches amber with a one-line reason and a
