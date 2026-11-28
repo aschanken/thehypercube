@@ -43,6 +43,8 @@
         "properties": {
           "name": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
           "memory": {"type": "string"},
+          "cpus": {"type": "number"},
+          "pids": {"type": "integer"},
           "command": {"type": "array", "items": {"type": "string"}}
         }
       }

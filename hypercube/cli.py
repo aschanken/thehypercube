@@ -107,6 +107,7 @@ def cmd_regrade(a):
           + f"): {'PASS' if i['passed'] else 'FAIL'} score {i['score']} in {i['seconds']}s")
     for cid, c in i["checks"].items():
         print(f"  {'skip' if c['skipped'] else ('pass' if c['passed'] else 'FAIL'):<4}  {cid}  {c['score']}")
+    print("image:", i["image"])
     for n in i["notes"]:
         print("note:", n)
     print("->", r["dir"])

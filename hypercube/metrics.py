@@ -486,6 +486,8 @@ def compute(run_dir: Path) -> dict:
         fclass = "infra"
     elif passed:
         fclass = "pass"
+    elif m.get("oom_killed"):
+        fclass = "oom"   # the room's memory limit killed something: not the agent's crash, whatever the exit code says
     elif ar.get("status") == "timeout" or (used_time or 0) >= 0.98:
         fclass = "timeout"
     elif ar.get("status") == "crash" or model["llm_errors"]:

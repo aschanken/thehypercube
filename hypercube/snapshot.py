@@ -48,15 +48,8 @@ def take(sb: Sandbox, paths: list[str], label: str, run_dir: Path) -> dict:
     keep = [p for p, m in files.items() if m.get("size", 0) <= CONTENT_LIMIT and not _is_noise(p)]
     contents = b""
     if keep:
-        listing = "\n".join(keep).encode()
-        p = sb.exec("tar --null -cf - -T - 2>/dev/null | gzip -1 | base64 -w0",
-                    actor="harness", log=False, timeout=900,
-                    stdin=listing.replace(b"\n", b"\0"))
-        try:
-            import base64
-            contents = gzip.decompress(base64.b64decode(p.stdout))
-        except Exception:
-            contents = b""
+        contents = sb.tar_out("tar --null -cf - -T - 2>/dev/null", timeout=900,
+                              stdin=b"\0".join(p.encode() for p in keep))
     snap_dir = run_dir / "snapshots"
     snap_dir.mkdir(parents=True, exist_ok=True)
     (snap_dir / f"{label}.tar.gz").write_bytes(gzip.compress(contents, 6))
