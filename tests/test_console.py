@@ -83,7 +83,7 @@ def test_command_log_becomes_trace_events(tmp_path):
                                                    ("exec.start", 104.0), ("exec.end", 104.0), ("exec.end", ev[-1]["ts"])]
     assert ev[0]["data"] == {"cmd": "pytest -q\n# two\tcols", "cwd": "/workspace", "observed": "wall"}
     assert ev[2]["data"]["exit_code"] == 2 and ev[2]["data"]["duration"] == 2.5 and ev[2]["data"]["observed"] == "wall"
-    assert ev[4]["data"]["exit_code"] is None and ev[4]["data"]["duration"] == 0
+    assert ev[4]["data"]["exit_code"] is None and ev[4]["data"]["duration"] is None and ev[4]["data"]["end_unknown"]
     assert ev[5]["data"]["cmd"] == "sleep 99" and ev[5]["data"]["unfinished"] and ev[5]["data"]["duration"] is None
     assert all(e["source"] == "agent" for e in ev) and seen == [1, 2, 3] and len(ended) == 2 and log.count == 3
 
@@ -123,6 +123,156 @@ def test_an_agent_written_in_bash_is_not_a_command_but_its_commands_are(tmp_path
 
 def test_audit_off_keeps_the_harness_out_of_the_log(tmp_path):
     assert run_hook(tmp_path, "bash -c 'echo grader'", {"HC_AUDIT_OFF": "1"}) == []
+
+
+PS1 = "HC-PROMPT> "
+
+
+def run_session(tmp_path, lines, *, on_start=None, hangup=False):
+    """Play a harness that keeps one interactive bash open on a terminal and types lines into it, waiting for
+    the prompt after each. Returns the commands.log records."""
+    import pty
+    import select
+    import time
+    hook = tmp_path / "rc.sh"  # bash.bashrc in the room: the prompt, then the hook
+    hook.write_text(f"PS1='{PS1}'\n" + AUDIT.read_text().replace("/var/log/hc/", f"{tmp_path}/"))
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.chdir(tmp_path)
+        os.execve("/bin/bash", ["bash", "--rcfile", str(hook), "-i"],
+                  {"PATH": os.environ["PATH"], "TERM": "dumb", "HOME": str(tmp_path)})
+    out = b""
+
+    def until_prompt(limit=15.0):
+        nonlocal out
+        end = time.time() + limit
+        while time.time() < end:
+            r, _, _ = select.select([fd], [], [], 0.05)
+            if r:
+                try:
+                    out += os.read(fd, 65536)
+                except OSError:
+                    return
+            elif out.endswith(PS1.encode()):
+                return
+
+    until_prompt()
+    if on_start:
+        on_start(pid)
+    for line in lines:
+        out = b""
+        os.write(fd, (line + "\n").encode())
+        until_prompt()
+    try:
+        if hangup:  # the terminal goes away under an idle shell, as when a harness is stopped
+            import signal
+            os.kill(pid, signal.SIGHUP)
+        else:
+            os.write(fd, b"exit\n")
+    except OSError:
+        pass
+    os.waitpid(pid, 0)
+    os.close(fd)
+    p = tmp_path / "commands.log"
+    return [console.parse_command_line(x) for x in p.read_text().splitlines()] if p.exists() else []
+
+
+def lines_of(recs):
+    """(command, end record, exit code, seconds) per typed line, in order."""
+    out, cur = [], None
+    for r in recs:
+        if r["rec"] == "L":
+            cur = [r["cmd"], None, None, r["at"]]
+            out.append(cur)
+        elif r["rec"] in ("E", "U") and cur is not None:
+            cur[1], cur[2], cur[3] = r["rec"], r.get("exit"), round(r["at"] - cur[3], 3)
+            cur = None
+    return [tuple(x) for x in out]
+
+
+def test_a_persistent_shell_records_one_command_per_line_with_its_end(tmp_path):
+    recs = run_session(tmp_path, ["echo a; echo b | cat", "for i in 1 2 3; do echo $i; done", "false",
+                                  "(exit 3)", "sleep 0.4", "f(){ echo in; return 4; }", "f", "", "bash -c 'echo x'",
+                                  "cat <<EOF\nheredoc\nEOF"])
+    got = lines_of(recs)
+    assert [x[:3] for x in got] == [
+        ("echo a; echo b | cat", "E", 0), ("for i in 1 2 3; do echo $i; done", "E", 0), ("false", "E", 1),
+        ("(exit 3)", "E", 3), ("sleep 0.4", "E", 0), ("f(){ echo in; return 4; }", "E", 0),
+        ("f", "E", 4), ("bash -c 'echo x'", "E", 0), ("cat <<EOF\nheredoc\nEOF", "E", 0), ("exit", "E", None)]
+    assert got[4][3] >= 0.4 and all(x[3] < 0.4 for i, x in enumerate(got) if i != 4)
+    assert {r["pid"] for r in recs} == {recs[0]["pid"]}  # the nested bash -c is part of the line, not a command
+    assert all(r["rec"] in ("L", "E") for r in recs)
+
+
+def test_a_persistent_shell_survives_the_harness_setting_its_own_prompt_command(tmp_path):
+    recs = run_session(tmp_path, ["PROMPT_COMMAND='echo mine; true'", "echo one", "false",
+                                  "PROMPT_COMMAND+=('echo added')", "echo two",
+                                  "PROMPT_COMMAND=('echo replaced')", "echo three", "echo four",
+                                  "unset PROMPT_COMMAND", "echo five", "trap 'echo trapped' INT", "echo six",
+                                  "set -u", "PS0='[ps0]'", "(cd /tmp && false)"])
+    got = lines_of(recs)
+    # Every line typed is one command, and nothing a prompt ran is.
+    assert [x[0] for x in got] == [
+        "PROMPT_COMMAND='echo mine; true'", "echo one", "false", "PROMPT_COMMAND+=('echo added')", "echo two",
+        "PROMPT_COMMAND=('echo replaced')", "echo three", "echo four", "unset PROMPT_COMMAND", "echo five",
+        "trap 'echo trapped' INT", "echo six", "set -u", "PS0='[ps0]'", "(cd /tmp && false)", "exit"]
+    ends = {x[0]: x[1:3] for x in got}
+    for line in ("echo one", "echo two", "echo four", "echo five", "echo six"):
+        assert ends[line] == ("E", 0), line
+    assert ends["false"] == ("E", 1) and ends["(cd /tmp && false)"] == ("E", 1)
+    assert all(e in ("E", "U") for e, _ in ends.values())  # no line is left open
+    assert sum(1 for r in recs if r["rec"] in ("E", "U")) == len(got)  # and none is ended twice
+
+
+def test_a_line_bash_did_not_save_is_recorded_by_its_first_command(tmp_path):
+    recs = run_session(tmp_path, ["HISTCONTROL=ignorespace", "echo saved; true", " echo hidden; true", "set +o history",
+                                  "echo nohist; true"])
+    assert [x[0] for x in lines_of(recs)] == ["HISTCONTROL=ignorespace", "echo saved; true", "echo hidden",
+                                              "set +o history", "echo nohist", "exit"]
+
+
+def test_a_line_still_running_when_the_shell_is_killed_has_no_end(tmp_path):
+    import signal
+    import threading
+    timer = []
+    recs = run_session(tmp_path, ["sleep 30"],
+                       on_start=lambda pid: timer.append(threading.Timer(1.0, os.kill, (pid, signal.SIGKILL))) or timer[0].start())
+    assert [(r["rec"], r.get("cmd")) for r in recs] == [("L", "sleep 30")]
+    trace = EventLog(tmp_path / "trace.jsonl", "r")
+    log = console.CommandLog(trace)
+    for r in (tmp_path / "commands.log").read_text().splitlines():
+        log.feed(r + "\n")
+    log.close()
+    trace.close()
+    end = read_events(tmp_path / "trace.jsonl")[-1]["data"]
+    assert end["unfinished"] and end["duration"] is None and end["exit_code"] is None and log.count == 1
+
+
+def test_a_non_interactive_shell_fed_commands_counts_each_input_line_once(tmp_path):
+    recs = run_hook(tmp_path, "printf 'echo a; echo b | cat\\nfor i in 1 2; do echo $i; done\\ncd /tmp\\n' | bash")
+    assert [(r["rec"], r.get("cmd")) for r in recs] == [("P", "echo a"), ("P", "for i in 1 2"), ("P", "cd /tmp")]
+
+
+def test_typed_lines_pair_with_their_end_and_a_fed_command_has_no_known_duration(tmp_path):
+    trace = EventLog(tmp_path / "trace.jsonl", "r")
+    seen, ended = [], []
+    log = console.CommandLog(trace, lambda n, ev: seen.append(n), ended.append)
+    for line in ["L\t10.0\t5\t1\t/workspace\tmake test",
+                 "E\t12.5\t5\t2",
+                 "L\t12.6\t5\t1\t/workspace\texit",
+                 "E\t12.8\t5\t-",                     # the shell ended with the line: when is known, how is not
+                 "L\t13.0\t5\t1\t/workspace\tPROMPT_COMMAND=x",
+                 "L\t20.0\t5\t1\t/workspace\tls",       # the line before ended where the shell's hooks did not see it
+                 "U\t21.0\t5",                          # and so did this one
+                 "P\t30.0\t8\t1\t/tmp\tcd /tmp"]:
+        log.feed(line + "\n")
+    log.close()
+    trace.close()
+    ev = [e for e in read_events(tmp_path / "trace.jsonl") if e["kind"] == "exec.end"]
+    got = [(e["data"]["cmd"], e["data"]["exit_code"], e["data"]["duration"], e["data"].get("end_unknown", False)) for e in ev]
+    assert got == [("make test", 2, 2.5, False), ("exit", None, 0.2, False), ("PROMPT_COMMAND=x", None, None, True),
+                   ("ls", None, None, True), ("cd /tmp", None, None, True)]
+    assert ev[0]["ts"] == 12.5 and seen == [1, 2, 3, 4, 5] and log.count == 5 and len(ended) == 5
 
 
 def hatch_events():
@@ -175,3 +325,101 @@ def test_sizes_env_and_adapter_description(monkeypatch):
     assert a.sandbox_options()["kit_image"] == "hypercube/kit-pi:latest"
     assert adapters.make("noop").sandbox_options() == {}
     assert console.quote_template("agent {prompt_file} {prompt}", "it's") == "agent /hc/agent/prompt.txt 'it'\"'\"'s'"
+
+
+# ---------------- the file watcher and the tripwires (the host's side; the room's side is roomwatch.py) ----------------
+def signed(key, n, *fields):
+    import hashlib
+    import hmac
+    payload = "\t".join(str(f) for f in fields)
+    mac = hmac.new(bytes.fromhex(key), f"{n}\t{payload}".encode(), hashlib.sha256).hexdigest()[:16]
+    return f"{n}\t{mac}\t{payload}\n"
+
+
+def watch_fixture(tmp_path):
+    trace = EventLog(tmp_path / "trace.jsonl", "r")
+    trips = console.Tripwires(trace)
+    log = console.CommandLog(trace)
+    wrote = []
+    fw = console.FileWatch(trace, log, ["/workspace"], [], tripwires=trips, on_write=wrote.append, key="ab" * 16)
+    return trace, trips, log, fw, wrote
+
+
+def test_a_write_only_the_agent_was_running_for_becomes_a_file_write(tmp_path):
+    trace, trips, log, fw, wrote = watch_fixture(tmp_path)
+    k = fw.key
+    log.feed("S\t100.0\t7\t1\t/workspace\tnpm run dev\n")           # a server started long before: still running
+    log.feed("S\t200.0\t8\t1\t/workspace\tpytest\n")
+    log.feed("E\t203.0\t8\t1\n")
+    fw.handle(signed(k, 1, "r", "99.0", "12", ""))
+    fw.handle(signed(k, 2, "w", "150.0", "150.1", "g", "12", "/workspace/app.py", "print('hi')\\n"))   # native, alone
+    fw.handle(signed(k, 3, "w", "160.0", "160.0", "cg", "3", "/workspace/out.txt", ""))       # a command's process ran
+    fw.handle(signed(k, 4, "w", "203.1", "203.1", "g", "5", "/workspace/.pytest_x", ""))      # just as a command ended
+    fw.handle(signed(k, 5, "w", "201.0", "201.5", "g", "5", "/workspace/during", ""))         # inside a command
+    fw.handle(signed(k, 6, "w", "170.0", "170.0", "gs", "5", "/workspace/svc.db", ""))        # a service ran too
+    fw.handle(signed(k, 7, "w", "180.0", "180.0", "", "5", "/workspace/nobody", ""))          # nobody we know ran
+    fw.decide(force=True)
+    trace.close()
+    ev = [e for e in read_events(tmp_path / "trace.jsonl") if e["kind"] == "file.write"]
+    assert [(e["ts"], e["source"], e["data"]) for e in ev] == [
+        (150.1, "agent", {"path": "/workspace/app.py", "bytes": 12, "preview": "print('hi')\n", "observed": "wall"})]
+    assert wrote == [ev[0]["seq"]]
+    s = fw.summary()
+    assert s["ready"] and s["writes_seen"] == 6 and s["reported"] == 1 and s["by_commands"] == 3 and s["unattributed"] == 2
+    assert trips.fired == []
+
+
+def test_the_watchers_channel_and_the_rooms_logs_raise_tripwires(tmp_path):
+    trace, trips, log, fw, wrote = watch_fixture(tmp_path)
+    k = fw.key
+    fw.handle(signed(k, 1, "r", "99.0", "3", ""))
+    fw.handle(signed("cd" * 16, 2, "w", "150.0", "150.0", "g", "1", "/workspace/forged", ""))  # not signed with our key
+    fw.handle(signed(k, 2, "l", "151.0", "commands.log", "truncated", "900", "0"))
+    fw.handle(signed(k, 3, "p", "152.0", "77", "bash"))
+    fw.handle(signed(k, 9, "h", "153.0", "0.5", "9000", "3", "20", "1.5"))                     # lines 4-8 never came
+    fw.decide(force=True)
+    trace.close()
+    trips_ev = [(e["data"]["rule"], e["data"]["severity"]) for e in read_events(tmp_path / "trace.jsonl")
+                if e["kind"] == "tripwire"]
+    assert trips_ev == [("wall-channel", "alarm"), ("wall-log", "alarm"), ("audit-off", "alarm"), ("wall-channel", "alarm")]
+    assert [t["rule"] for t in trips.fired] == ["wall-channel", "wall-log", "audit-off", "wall-channel"]
+    assert not [e for e in read_events(tmp_path / "trace.jsonl") if e["kind"] == "file.write"]
+    assert fw.summary()["cpu_s"] == 0.5
+
+
+def test_a_command_that_names_the_audit_hook_is_a_tripwire_and_ordinary_ones_are_not(tmp_path):
+    trace = EventLog(tmp_path / "trace.jsonl", "r")
+    trips = console.Tripwires(trace)
+    for cmd in ["pytest -q", "cat /var/log/syslog", "export HC_AUDIT_OFF=1; make", "truncate -s0 /var/log/hc/commands.log",
+                "env | grep BASH_ENV"]:
+        trips.check_command({"ts": 1.0, "seq": len(trips.fired) + 10 * len(cmd), "data": {"cmd": cmd}})
+    trace.close()
+    assert [(t["rule"], t["severity"]) for t in trips.fired] == [("audit-probe", "warn")] * 3
+
+
+def test_a_line_whose_end_went_by_unseen_is_not_given_one_when_the_shell_ends(tmp_path):
+    recs = run_session(tmp_path, ["echo one", "PROMPT_COMMAND='echo harness-prompt'"], hangup=True)
+    assert [x[:3] for x in lines_of(recs)] == [("echo one", "E", 0), ("PROMPT_COMMAND='echo harness-prompt'", "U", None)]
+    recs = run_session(tmp_path / "x" if (tmp_path / "x").mkdir() is None else tmp_path, ["sleep 0.1"], hangup=True)
+    assert [x[:3] for x in lines_of(recs)] == [("sleep 0.1", "E", 0)]
+
+
+def test_the_agents_own_writes_are_actions_but_not_spent_from_the_command_budget(tmp_path):
+    from hypercube import metrics
+    from hypercube.control.store import tape_marks
+    t0 = 1000.0
+    trace = [{"ts": t0, "seq": 1, "source": "harness", "kind": "agent.start", "data": {}},
+             {"ts": t0 + 1, "seq": 2, "source": "agent", "kind": "exec.start", "data": {"cmd": "ls", "observed": "wall"}},
+             {"ts": t0 + 2, "seq": 3, "source": "agent", "kind": "exec.end",
+              "data": {"cmd": "ls", "exit_code": 0, "duration": 1, "observed": "wall"}}]
+    trace += [{"ts": t0 + 3 + i, "seq": 4 + i, "source": "agent", "kind": "file.write",
+               "data": {"path": f"/workspace/f{i}.py", "bytes": 5, "preview": "x = 1", "observed": "wall"}} for i in range(3)]
+    trace += [{"ts": t0 + 10, "seq": 9, "source": "harness", "kind": "agent.end", "data": {}}]
+    (tmp_path / "trace.jsonl").write_text("".join(json.dumps(e) + "\n" for e in trace))
+    (tmp_path / "manifest.json").write_text(json.dumps({"run_id": "r", "task": {"id": "t"}, "agent": {"adapter": "console"},
+                                                         "limits": {"timeout_minutes": 10, "max_commands": 2}}))
+    m = metrics.compute(tmp_path)
+    assert m["actions"]["write"] == 3 and m["actions"]["total"] == 4 and m["actions"]["by_kind"]["edit"] == 3
+    assert m["actions"]["budget_used"] == 0.5 and m["outcome"]["failure_class"] != "command_budget"
+    assert m["time"]["first_write_s"] == 3.0
+    assert [x[2] for x in tape_marks(trace, "agent")] == ["explore", "edit", "edit", "edit"]

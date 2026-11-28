@@ -85,7 +85,7 @@ no new attempt starts. In a campaign the control room then waits for the server 
 |---|---|
 | `trace.jsonl` | every command through the exec bridge: actor, command, cwd, stdout, stderr, exit code, duration; grading events |
 | `transcript.jsonl` | the agent's side: model messages and tool calls, or the CLI's output |
-| `container-logs/commands.log` | one start and one end line for each top-level command a shell ran in the sandbox: time, folder, command, exit code. Console mode turns these into the trace's `exec` events |
+| `container-logs/commands.log` | one start and one end line for each top-level command a shell ran in the sandbox, and for each line typed into a long-lived interactive bash: time, folder, command, exit code. Console mode turns these into the trace's `exec` events |
 | `console.cast`, `console.json` | console mode: the agent's terminal as an asciicast v3 recording, and when it started and its size. `hypercube console <run_dir>` writes a reenacted one for a run that had no terminal |
 | `container-logs/audit.log` | every bash command the agent ran inside the sandbox, from a DEBUG-trap hook, subshells included |
 | `network.jsonl` | proxy decisions (allowed, blocked), proxy mode only |
@@ -152,8 +152,11 @@ real terminal. The prompt is the task's own text with no preamble. The walls do 
 |---|---|
 | the terminal | a pseudo-terminal between the harness and the agent; every chunk it prints goes to `console.cast` (asciicast v3, playable with asciinema) with its timing |
 | commands | the room's own log of each top-level shell command (`commands.log`), followed live and written to `trace.jsonl` as `exec.start`/`exec.end` with `observed: "wall"`: the command, folder, duration and exit code. Its output went to the agent, so it is not in the trace; it is on the terminal if the agent printed it |
+| the agent's own file writes | a watcher in the room (inotify, started by the suite, nothing installed) sees each file written under the task's watched paths. A write is kept as the agent's `file.write` (`observed: "wall"`, the shape a hatch write has: path, bytes, a preview) only when nothing but the agent's own processes was on a CPU around it and no shell command started or ended then; a command's writes stay that command's, and a write nobody can be sure of is counted in `agent_result.files_watched`, not reported. These are actions (edits, first and last write) but not commands: they do not spend the budget |
+| tripwires | `tripwire` trace events, also listed in `agent_result.tripwires`: the command or audit log shrank, was replaced or removed (`wall-log`); a process of the agent's ran with `HC_AUDIT_OFF=1` (`audit-off`); a line on the watcher's signed channel was forged or lost (`wall-channel`); the watcher or the log follower stopped while the agent worked (`wall-watch`); a command named the audit hook's switches or logs (`audit-probe`, a warning). They never change the score |
 | model calls | `--model-log <upstream>` works as it does elsewhere; the room reaches the recorder through a relay |
-| files, network, resources, grading | unchanged |
+| checkpoints (`--checkpoints`) | after each command ends, and after each burst of the agent's own writes (once they are quiet for 1 s). The agent keeps working while one is copied, so each is listed, copied and listed again; a copied file that moved meanwhile makes it copy again, and one that never holds still is named in the checkpoint's `torn`. A checkpoint also says when it was listed, so `regrade` and `timeline` name later actions whose effects may be in it |
+| network, resources, grading | unchanged |
 
 ```bash
 # 1. a kit: the agent, packaged once, mounted read-only at /opt/agent in each room
@@ -189,9 +192,13 @@ read from the control room's environment, so it is never saved with the campaign
 
 What to know before comparing: a console run and a hatch run measure different things, so the manifest carries
 `"mode": "console"` and reports should not mix the two under one label. Commands are seen only when they go
-through bash (`bash -c`, `bash -lc`, a script, or a long-lived bash); an agent that starts programs some other way
-shows up in `audit.log` and the file diff but not as actions. A program that sees a real terminal may print
-differently (colours, progress lines) than it does into a pipe.
+through bash: `bash -c`, `bash -lc`, a script, a long-lived interactive bash (each line typed is one command, with
+its exit code and duration, whatever the harness sets in `PROMPT_COMMAND` or `PS0`; a line whose end the shell's
+hooks missed, as when the harness replaces `PROMPT_COMMAND` in it, has no duration), or a long-lived bash fed on
+stdin (one command per input line, with no duration: such a shell cannot say when a line ended). `bash --norc -i`
+and shells other than bash (`/bin/sh` is dash) run no hook: their commands show up only in the file diff, and the
+files they write as the agent's own writes. A program that sees a real terminal may print differently (colours,
+progress lines) than it does into a pipe.
 
 `hypercube console <run_dir>` writes a console for a run that had no terminal, from its trace: each command at a
 prompt with the output the trace kept. It is marked `"mode": "reenacted"` in `console.json` and is a

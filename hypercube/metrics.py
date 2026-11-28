@@ -307,7 +307,9 @@ def compute(run_dir: Path) -> dict:
                          "dropped": (d.get("stdout_dropped") or 0) + (d.get("stderr_dropped") or 0)})
         elif e["kind"] == "file.write":
             acts.append({"t": e["ts"], "seq": e.get("seq"), "phase": e.get("phase"), "kind": "write",
-                         "path": d.get("path"), "bytes": d.get("bytes", 0), "dur": 0})
+                         "path": d.get("path"), "bytes": d.get("bytes", 0), "dur": 0,
+                         # a console agent's own write, seen by the walls: an action, never one of its commands
+                         "unbudgeted": d.get("observed") == "wall"})
         elif e["kind"] == "file.read":
             acts.append({"t": e["ts"], "seq": e.get("seq"), "phase": e.get("phase"), "kind": "read",
                          "path": d.get("path"), "bytes": d.get("bytes"), "dur": 0})
@@ -480,7 +482,7 @@ def compute(run_dir: Path) -> dict:
                             if c.get("weight") and not c.get("skipped") and c.get("score", 0) < 1), reverse=True)
     ar = m.get("agent_result") or {}
     used_time = agent_s / budget_s if budget_s else None
-    counted = len(acts) - (m.get("commands_exempt") or 0)
+    counted = sum(1 for a in acts if not a.get("unbudgeted")) - (m.get("commands_exempt") or 0)
     used_cmds = counted / limits["max_commands"] if limits.get("max_commands") else None
     if g.get("infra_errors") or m.get("harness_error"):
         fclass = "infra"
