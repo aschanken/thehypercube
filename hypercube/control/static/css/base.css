@@ -61,7 +61,7 @@ code, pre, time { font-family: var(--f-mono); font-size: .92em; }
 .topbar-right > .livechip--run { flex: 0 1 auto; min-width: 96px; max-width: 420px; } .livechip--run:hover { background: var(--lamp-wash); }
 .livechip-more { font: 600 var(--t-11)/1 var(--f-mono); font-style: normal; color: var(--lamp); }
 a.livechip.is-idle:hover { border-color: var(--seam-2); }
-.livechip.is-lost { border-color: var(--fail); }
+.livechip.is-lost { border-color: var(--fail); } .lost-short { display: none; }
 .notices { position: fixed; left: var(--gutter); bottom: var(--s-4); z-index: 45; display: grid; gap: 6px; max-width: min(440px, calc(100vw - 2 * var(--gutter))); }
 .notice { display: flex; align-items: center; gap: 10px; padding: 10px 8px 10px 14px; background: #12161a; color: #e9ece8; border: 1px solid #3e484e; border-left: 3px solid #ffb224; font-size: var(--t-13); animation: dock var(--d-slide) var(--e-slide) both; }
 .notice--fail { border-left-color: #ff6450; } .notice a { flex: 1; min-width: 0; } .notice a:hover { text-decoration: underline; } .notice .iconbtn { color: #aab3b1; }
@@ -88,9 +88,13 @@ a.livechip.is-idle:hover { border-color: var(--seam-2); }
   .livechip { padding: 0 8px; } .topbar .topbar-right > .livechip--run { min-width: 0; max-width: none; flex: 0 1 auto; overflow: hidden; }
   .livechip--claude span { display: inline; } .livechip--claude b { display: none; }
   .topbar .iconbtn { width: 30px; height: 30px; border-color: var(--seam); }
+  /* a dropped connection is said in one short word, and the parts that can wait step aside for it */
+  .lost-long { display: none; } .lost-short { display: inline; } .livechip.is-lost { flex: none; }
+  .topbar-right:has(.is-lost) > .livechip--claude, .topbar-right:has(.is-lost) > .iconbtn[aria-label^="Browser notifications"], .topbar-right:has(.is-lost) > .livechip--run b { display: none; }
+  .topbar-right { overflow: hidden; } .topbar-right > .livechip--run { min-width: 44px; }
   .stencil { font-size: var(--t-28); }
 }
-@media (max-width: 350px) { .topbar nav a { letter-spacing: .02em; font-size: var(--t-10); } }
+@media (max-width: 350px) { .topbar nav a { letter-spacing: .02em; font-size: var(--t-10); } .topbar-right:has(.livechip--run) > .livechip--claude span { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; scroll-behavior: auto !important; }
 }
