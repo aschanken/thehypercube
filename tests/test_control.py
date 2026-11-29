@@ -1201,3 +1201,11 @@ def test_the_interface_has_an_icon_and_survives_a_view_that_fails_to_draw(tmp_pa
     assert (static / "icons" / "apple-touch-icon.png").is_file()
     app = (static / "js" / "app.js").read_text()
     assert "useErrorBoundary" in app and "<${Guard} key=${route.path}>" in app
+
+
+def test_the_depth_tokens_do_not_take_a_name_the_cube_uses():
+    """The cube lifts a hovered room with its own --lift (a length). A global token of the same name, holding a
+    shadow, made every room's transform invalid: all fourteen collapsed onto one spot and only the last showed."""
+    css = Path(__file__).resolve().parents[1] / "hypercube" / "control" / "static" / "css"
+    assert "--lift:" not in (css / "tokens.css").read_text()
+    assert "var(--lift, 0px)" in (css / "views.css").read_text()
