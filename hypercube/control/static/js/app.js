@@ -1,6 +1,6 @@
 // The control room shell: top bar, hash routes, and the two worlds. Dark is the mechanism between rooms
 // (cube, archive, launch bay, campaign); light is the inside of a room (a run, a dossier, the report).
-import { html, render, cx, useState, useEffect } from './lib/h.js';
+import { html, render, cx, useState, useEffect, useErrorBoundary } from './lib/h.js';
 import { FIXTURES } from './lib/api.js';
 import { session, liveRuns, hold, boot, bootError, des, link, notices, dismiss, notifyOn, notifyState, toggleNotify } from './lib/store.js';
 import { soundOn, toggleSound } from './lib/sound.js';
@@ -48,6 +48,16 @@ function TopBar({ tab }) {
     </span></header>`;
 }
 
+// One view failing to draw must not take the control room with it: without this, an error thrown while a view
+// renders leaves the page half-drawn and deaf to every link until it is reloaded. The guard is keyed by the
+// address, so going anywhere else starts clean.
+function Guard({ children }) {
+  const [error, reset] = useErrorBoundary((e) => console.error(e));
+  if (!error) return children;
+  return html`<div class="chamber"><${Fault} error=${`This page could not be drawn: ${error?.message || error}`} retry=${reset} />
+    <p class="quiet" style="padding: 0 var(--s-4)">The rest of the control room still works. <a class="link" href="#/">Back to the structure</a></p></div>`;
+}
+
 function App() {
   const [route, setRoute] = useState(parse());
   useEffect(() => { const on = () => { setRoute(parse()); scrollTo(0, 0); }; addEventListener('hashchange', on); if (parse().path !== route.path || location.hash.includes('?')) setRoute(parse()); /* the hash may have moved between first render and this listener */ return () => removeEventListener('hashchange', on); }, []);
@@ -64,7 +74,7 @@ function App() {
     ${hit?.tab !== 'airlock' && s?.signed_in && html`<${HoldBar} />`}
     ${FIXTURES && html`<div class="fixture-flag" title="This page is fed by design fixtures, not a server">fixtures</div>`}
     <main id="main" class=${`view view--${world}`} key=${route.path}>
-      ${bootError.value ? html`<${Fault} error=${bootError.value} retry=${() => { bootError.value = null; boot(); }} />` : !s ? html`<${Loading} what="Waking the mechanism" />` : hit ? hit.el() : html`<${Fault} error=${`There is no room at ${route.path}`} />`}
+      ${bootError.value ? html`<${Fault} error=${bootError.value} retry=${() => { bootError.value = null; boot(); }} />` : !s ? html`<${Loading} what="Waking the mechanism" />` : hit ? html`<${Guard} key=${route.path}>${hit.el()}<//>` : html`<${Fault} error=${`There is no room at ${route.path}`} />`}
     </main>
     ${s?.signed_in && hit?.tab !== 'airlock' && html`<${Dispatch} />`}
     <div class="notices" role="status" aria-live="polite">${notices.value.map((n) => html`<div key=${n.id} class=${cx('notice', n.tone && `notice--${n.tone}`)}><a href=${n.href} onClick=${() => dismiss(n.id)}>${n.text}</a><button type="button" class="iconbtn" aria-label="Dismiss" onClick=${() => dismiss(n.id)}><${Icon} name="x" size=${12} /></button></div>`)}</div></div>`;

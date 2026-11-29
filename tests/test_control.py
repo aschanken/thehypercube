@@ -1185,3 +1185,19 @@ def test_long_names_and_untimed_actions_do_not_break_the_pages():
     base = (static / "css" / "base.css").read_text()
     assert ".topbar, .topbar a, .topbar button { white-space: nowrap; }" in base
     assert "?tab=output" in (static / "js" / "views" / "room.js").read_text()
+
+
+def test_the_interface_has_an_icon_and_survives_a_view_that_fails_to_draw(tmp_path):
+    """Added to a home screen it needs a manifest with icons that exist; and one view throwing must leave the top
+    bar and every link working, which is what the guard around the views is for."""
+    static = Path(__file__).resolve().parents[1] / "hypercube" / "control" / "static"
+    manifest = json.loads((static / "manifest.json").read_text())
+    assert manifest["start_url"] == "./" and any(i.get("purpose") == "maskable" for i in manifest["icons"])
+    for icon in manifest["icons"]:
+        assert (static / icon["src"]).is_file(), icon["src"]
+    page = (static / "index.html").read_text()
+    for needle in ('rel="manifest" href="manifest.json"', 'rel="apple-touch-icon" href="icons/apple-touch-icon.png"', 'rel="icon" href="icons/icon.svg"'):
+        assert needle in page, needle
+    assert (static / "icons" / "apple-touch-icon.png").is_file()
+    app = (static / "js" / "app.js").read_text()
+    assert "useErrorBoundary" in app and "<${Guard} key=${route.path}>" in app
