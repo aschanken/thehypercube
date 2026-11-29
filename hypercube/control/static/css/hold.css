@@ -12,12 +12,14 @@
 .holdbtn:hover, .holdbtn.is-open { border-color: var(--ink); color: var(--ink); }
 .livechip.is-held { border-color: var(--ink-2); color: var(--ink); font: 600 var(--t-11)/1 var(--f-ui); letter-spacing: .1em; text-transform: uppercase; }
 .livechip.is-held.is-busy { border-color: var(--lamp); color: var(--lamp); }
-.holdpop { position: absolute; right: 0; top: calc(100% + 12px); z-index: 40; width: 400px; display: grid; gap: var(--s-3); padding: var(--s-4); background: #12161a; color: var(--ink-2); border: 1px solid var(--seam-2); border-top: 3px solid var(--ink); font-size: var(--t-13); line-height: 1.45; box-shadow: 0 18px 40px -12px #000; animation: holdpop var(--d-latch) var(--e-latch); }
+.holdpop { position: absolute; right: 0; top: calc(100% + 12px); z-index: 40; width: 400px; max-width: calc(100vw - 2 * var(--gutter)); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); padding: var(--s-4); background: #12161a; color: var(--ink-2); border: 1px solid var(--seam-2); border-top: 3px solid var(--ink); font-size: var(--t-13); line-height: 1.45; box-shadow: 0 18px 40px -12px #000; animation: holdpop var(--d-latch) var(--e-latch); }
 @keyframes holdpop { from { transform: translateY(-6px); opacity: 0; } }
 .holdpop-title { font: 900 var(--t-28)/.9 var(--f-stencil); text-transform: uppercase; letter-spacing: .02em; color: var(--ink); }
-.holdpop-opt { display: grid; gap: 6px; padding-top: var(--s-3); border-top: 1px solid var(--seam); } .holdpop-opt .btn { justify-self: start; }
+.holdpop-opt { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding-top: var(--s-3); border-top: 1px solid var(--seam); } .holdpop-opt .btn { justify-self: start; }
 .holdpop-note { padding-top: var(--s-3); border-top: 1px solid var(--seam); } .holdpop-note b { color: var(--ink); } .holdpop-note.is-danger b { color: var(--fail); }
-.holdpop-acts { display: flex; gap: 8px; flex-wrap: wrap; } .hold-who { color: var(--ink-3); }
+.holdpop-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+/* a run or campaign name inside a sentence: it wraps wherever it must, so the whole name stays readable and inside the card */
+.hold-who { color: var(--ink-3); overflow-wrap: anywhere; } .holdpop-opt, .holdpop p { min-width: 0; overflow-wrap: anywhere; }
 
 /* --- the lock bar --------------------------------------------------------------------------------------- */
 .holdbar { position: relative; background: #0b0e10; color: var(--ink-2); border-bottom: 1px solid var(--seam-2); padding: 14px var(--gutter) 12px; scroll-margin-top: var(--bar);
@@ -31,7 +33,7 @@
 .holdbar-word { display: grid; gap: 4px; padding-right: var(--s-4); border-right: 1px solid var(--seam-2); align-self: stretch; align-content: center; }
 .holdbar-word b { font: 900 var(--t-40)/.82 var(--f-stencil); text-transform: uppercase; letter-spacing: .02em; color: var(--ink); white-space: nowrap; } .holdbar.is-busy .holdbar-word b { color: var(--lamp); }
 .holdbar-word span { font: 500 var(--t-11)/1.2 var(--f-mono); color: var(--ink-3); white-space: nowrap; }
-.holdbar-text { display: grid; gap: 3px; font-size: var(--t-13); line-height: 1.45; max-width: 96ch; }
+.holdbar-text { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 3px; font-size: var(--t-13); line-height: 1.45; max-width: 96ch; }
 .holdbar-lead { display: flex; align-items: center; gap: 8px; font-size: var(--t-14); font-weight: 600; color: var(--ink); }
 .holdbar code { font: 500 var(--t-12) var(--f-mono); color: var(--ink); background: #080a0c; border: 1px solid var(--seam); padding: 1px 6px; user-select: all; white-space: nowrap; }
 .holdbar-acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; } .holdbar-acts .confirm { justify-content: flex-end; max-width: 420px; }

@@ -9,6 +9,13 @@
    "title": "Launch bay: a built-in pi preset that follows the model Talent is serving"
   },
   {
+   "version": "0.34.1",
+   "date": "2026-11-29",
+   "pr": 50,
+   "kind": "fix",
+   "title": "Hold popup: a long run name stays inside the card"
+  },
+  {
    "version": "0.34.0",
    "date": "2026-11-29",
    "pr": 49,

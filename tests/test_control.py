@@ -1245,3 +1245,14 @@ def test_the_changelog_and_the_version_agree():
     for e in log:
         assert e["kind"] in ("feature", "fix") and e["title"].strip() and re.fullmatch(r"\d{4}-\d\d-\d\d", e["date"]), e
     assert "${Version}" in (root / "hypercube" / "control" / "static" / "js" / "app.js").read_text()
+
+
+def test_hold_popup_keeps_long_names_inside():
+    """A run name with no break points must wrap inside the hold card and the lock bar instead of widening them."""
+    css = (Path(__file__).resolve().parents[1] / "hypercube" / "control" / "static" / "css" / "hold.css").read_text()
+    pop = next(line for line in css.splitlines() if line.startswith(".holdpop {"))
+    assert "grid-template-columns: minmax(0, 1fr)" in pop
+    who = next(line for line in css.splitlines() if line.startswith(".hold-who"))
+    assert "overflow-wrap: anywhere" in who
+    bar = next(line for line in css.splitlines() if line.startswith(".holdbar-text {"))
+    assert "minmax(0, 1fr)" in bar and "overflow-wrap: anywhere" in bar
