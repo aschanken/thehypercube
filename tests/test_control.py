@@ -1145,3 +1145,27 @@ def test_the_console_viewport_fits_the_window_however_long_the_attempt():
     rule = lambda sel: re.search(r"^" + re.escape(sel) + r" \{([^}]*)\}", css, re.M).group(1)
     assert "grid-template: minmax(0, 1fr) / minmax(0, 1fr)" in rule(".viewport")
     assert "grid-template: minmax(0, 1fr) / minmax(0, 1fr)" in rule(".viewport-glass")
+    assert "/ minmax(0, 1fr)" in rule(".viewport-frame")   # a wide live screen must not widen the panel past a phone
+    js = (Path(__file__).resolve().parent.parent / "hypercube/control/static/js/lib/cast.js").read_text()
+    assert js.count("keepInside(el, fit === 'both')") == 2      # recorded and live screens both stay inside their glass
+
+
+def test_the_interface_is_revalidated_and_pinned_files_are_kept(client):
+    c, _ = client
+    assert c.get("/css/console.css").headers["cache-control"] == "no-cache"
+    assert "max-age" in c.get("/vendor/asciinema-player-3.19.0.min.js").headers["cache-control"]
+
+
+def test_the_served_console_tidies_status_lines_but_the_recording_keeps_them(client, tmp_path):
+    from hypercube import console
+    c, auth = client
+    c.post("/api/login", json={"key": auth.key})
+    d = make_run(tmp_path / "runs", "fix-failing-tests-console-9", adapter="console")
+    w = console.CastWriter(d / "console.cast", cols=100, rows=30, started=T0 + 1)
+    w.output(b'{"type":"busy","text":"planning"}\r\nworking\r\n', at=T0 + 2)
+    w.close(exit_code=0, at=T0 + 3)
+    served = c.get("/api/runs/fix-failing-tests-console-9/console.cast").text
+    assert '\\"busy\\"' not in served and "planning" in served and "working" in served
+    assert '\\"busy\\"' in (d / "console.cast").read_text()
+    tail = c.get("/api/runs/fix-failing-tests-console-9/console/stream").text
+    assert '\\"busy\\"' not in tail and "planning" in tail

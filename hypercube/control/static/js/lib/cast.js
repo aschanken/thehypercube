@@ -22,13 +22,41 @@ const metas = new Map(), casts = new Map();
 export const consoleMeta = (id, fresh) => { if (fresh || !metas.has(id)) metas.set(id, api.runConsole(id).catch((e) => { metas.delete(id); throw e; })); return metas.get(id); };
 export const consoleCast = (id, fresh) => { if (fresh || !casts.has(id)) casts.set(id, api.runCast(id).catch((e) => { casts.delete(id); throw e; })); return casts.get(id); };
 
+// The player sizes its font from a measured character width. Where the browser rounds glyphs differently at the
+// size it lands on (font hinting, a font that arrives late), the screen can come out a little wider or taller
+// than its glass and lose the ends of its lines. This keeps it inside: it shrinks the screen by exactly the
+// overshoot, and only ever shrinks. `both` checks height too (the viewport); the wall monitor only checks width.
+function keepInside(el, both) {
+  let frame = 0;
+  const check = () => {
+    frame = 0;
+    const t = el.querySelector('.ap-term');
+    if (!t || !t.offsetWidth) return;
+    const k = Math.min(1, el.clientWidth / t.offsetWidth, both ? el.clientHeight / t.offsetHeight : 1);
+    t.style.transform = k < 0.999 ? `scale(${k})` : '';
+    t.style.transformOrigin = 'left top';
+  };
+  const later = () => { if (!frame) frame = requestAnimationFrame(check); };
+  const ro = new ResizeObserver(later);
+  ro.observe(el);
+  const watch = () => { const t = el.querySelector('.ap-term'); if (t) ro.observe(t); later(); };
+  const mo = new MutationObserver(watch);
+  mo.observe(el, { childList: true, subtree: true });
+  document.fonts?.ready.then(later);
+  watch();
+  return () => { ro.disconnect(); mo.disconnect(); cancelAnimationFrame(frame); };
+}
+const fontReady = () => (document.fonts?.load ? document.fonts.load('16px "JetBrains Mono"').catch(() => null) : null);
+
 const OPTS = { controls: false, theme: 'hypercube', terminalFontFamily: '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace', terminalLineHeight: 1.3, preload: true, autoPlay: false, poster: 'npt:0' };
 
 // A screen showing one recording. `seek(c)` takes seconds on the recording's own clock; calls made while the
 // terminal is still drawing collapse into the latest one, so a fast scrub never queues up behind itself.
 export async function mountRecording(el, text, { cols, rows, fit = 'width' }) {
   const AP = await loadPlayer();
+  await fontReady();                       // measure the real font, not the one standing in for it
   const player = AP.create({ data: text }, el, { ...OPTS, cols, rows, fit });
+  const unguard = keepInside(el, fit === 'both');
   let busy = false, want = null, at = -1, dead = false;
   const pump = async () => {
     busy = true;
@@ -37,14 +65,16 @@ export async function mountRecording(el, text, { cols, rows, fit = 'width' }) {
   };
   return {
     seek(c) { c = Math.max(0, c); if (Math.abs(c - at) < 0.02 && want == null) return; want = c; if (!busy) pump(); },
-    dispose() { dead = true; try { player.dispose(); } catch { /* already gone */ } },
+    dispose() { dead = true; unguard(); try { player.dispose(); } catch { /* already gone */ } },
   };
 }
 
 // A screen following a recording that is still being made (a console run in progress).
 export async function mountLive(el, id, { cols, rows, fit = 'width' }, onEnd) {
   const AP = await loadPlayer();
+  await fontReady();
   const player = AP.create({ driver: 'eventsource', url: api.resolve(`/api/runs/${encodeURIComponent(id)}/console/stream`), bufferTime: 0.2 }, el, { ...OPTS, cols, rows, fit, autoPlay: true });
   player.addEventListener('ended', () => onEnd && onEnd());
-  return { seek() {}, dispose() { try { player.dispose(); } catch { /* already gone */ } } };
+  const unguard = keepInside(el, fit === 'both');
+  return { seek() {}, dispose() { unguard(); try { player.dispose(); } catch { /* already gone */ } } };
 }

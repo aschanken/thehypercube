@@ -423,3 +423,9 @@ def test_the_agents_own_writes_are_actions_but_not_spent_from_the_command_budget
     assert m["actions"]["budget_used"] == 0.5 and m["outcome"]["failure_class"] != "command_budget"
     assert m["time"]["first_write_s"] == 3.0
     assert [x[2] for x in tape_marks(trace, "agent")] == ["explore", "edit", "edit", "edit"]
+
+
+def test_status_lines_show_as_a_quiet_line_not_raw_json():
+    t = console.tidy_status('{"type":"busy","text":"chunk 2/3: fix"}\r\nreal output\r\n{"type":"status"}\r\n{"type":"note","x":1}\n')
+    assert t == '\x1b[2m▸ chunk 2/3: fix\x1b[0m\r\nreal output\r\n{"type":"note","x":1}\n'
+    assert console.tidy_status("plain {not json}\r\n") == "plain {not json}\r\n"
