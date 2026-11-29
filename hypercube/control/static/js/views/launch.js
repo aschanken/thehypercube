@@ -117,7 +117,7 @@ function SavePreset({ origin, changed, names, onSave }) {
   const [open, setOpen] = useState(false), [name, setName] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(null), [done, setDone] = useState(null);
   const n = name.trim(), bad = n && !PRESET_NAME.test(n), over = names.includes(n);
   const save = (as) => { setBusy(true); setErr(null); onSave(as).then(() => { setOpen(false); setName(''); setDone(as); setTimeout(() => setDone(null), 4000); }, (e) => setErr(String(e.message || e))).finally(() => setBusy(false)); };
-  const mine = origin?.kind === 'preset' ? origin.name : null;
+  const mine = origin?.kind === 'preset' && !origin.builtin ? origin.name : null;
   return html`<div class="savepreset">
     ${!open ? html`<div class="savepreset-row">
         ${mine && html`<${Btn} icon="save" disabled=${busy || !changed} onClick=${() => save(mine)} title=${changed ? `Save the form over the preset ${mine}` : 'The form is the preset as saved'}>Update preset<//>`}
@@ -136,15 +136,17 @@ function SavePreset({ origin, changed, names, onSave }) {
 export function LaunchView({ query }) {
   const list = rooms.value;
   const [form, setForm] = useState(() => { const f = BLANK(); if (query.room) f.tasks = [query.room]; return f; });
-  const [latches, setLatches] = useState({}), [problems, setProblems] = useState({}), [forecast, setForecast] = useState(null), [state, setState] = useState('open'), [queued, setQueued] = useState(null), [presets, setPresets] = useState([]);
+  const [latches, setLatches] = useState({}), [problems, setProblems] = useState({}), [forecast, setForecast] = useState(null), [state, setState] = useState('open'), [queued, setQueued] = useState(null), [presets, setPresets] = useState([]), [builtin, setBuiltin] = useState([]);
   const [dirty, setDirty] = useState(false), [sealError, setSealError] = useState(null), [read, setRead] = useState({}), [origin, setOrigin] = useState(null), [naming, setNaming] = useState(null);
   const set = (p, v) => { setDirty(true); setForm((f) => setPath(f, p, v)); };
   const unlatch = (p) => { setLatches((l) => { const c = { ...l }; delete c[p]; return c; }); play('latch'); };
-  const loadPresets = () => api.presets().then((p) => { const s = (Array.isArray(p) ? p : p.saved || []).slice().sort((x, y) => (y.saved || 0) - (x.saved || 0) || x.name.localeCompare(y.name)); setPresets(s); return s; });   // last saved first
+  const loadPresets = () => api.presets().then((p) => { const s = (Array.isArray(p) ? p : p.saved || []).slice().sort((x, y) => (y.saved || 0) - (x.saved || 0) || x.name.localeCompare(y.name)); setPresets(s); setBuiltin(p.builtin || []); return [...(p.builtin || []), ...s]; });   // last saved first
   const lay = (f, from) => { setForm(f); setOrigin(from); setLatches({}); setDirty(true); setQueued(null); setSealError(null); setNaming(null); play('latch'); };
   // a preset that holds a whole launch replaces the form; one that is only a subject (saved by the Operator, or
   // before presets held more) changes the subject and leaves the rooms and terms as they are
-  const loadPreset = (p) => { const f = p.config ? presetForm(p) : { ...form, label: p.label || form.label, agent: { ...BLANK().agent, ...presetForm(p).agent } }; lay(f, { kind: 'preset', name: p.name, base: sig(f) }); };
+  const loadPreset = (p) => { const f = p.config ? presetForm(p) : { ...form, label: p.label || form.label, agent: { ...BLANK().agent, ...presetForm(p).agent } }; lay(f, { kind: 'preset', name: p.name, builtin: !!p.builtin, base: sig(f) }); };
+  // a built-in preset follows a live model server: ask again at the moment it is loaded, so the name is the model served now
+  const pickPreset = (p) => (p.builtin ? api.presets().then((r) => { setBuiltin(r.builtin || []); return (r.builtin || []).find((x) => x.name === p.name) || p; }, () => p).then(loadPreset) : loadPreset(p));
   const loadHistory = (h) => lay(structuredClone(h.form), { kind: 'history', sig: h.sig, id: h.campaign.id, label: h.campaign.label, created: h.campaign.created, notes: h.campaign.config?.notes || '' });
   // #/launch?preset=<name> opens with that preset in the form; #/launch?clone=<campaign> with that campaign's terms
   useEffect(() => { loadPresets().then((s) => { const p = query.preset && s.find((x) => x.name === query.preset); if (p) loadPreset(p); }).catch(() => {}); }, []);
@@ -184,6 +186,7 @@ export function LaunchView({ query }) {
   // what earlier launches and presets used, offered as suggestions under the inputs; nothing here is made up
   const seen = useMemo(() => { const fs = [...history.map((h) => h.form), ...presets.map(presetForm)]; return { kits: uniq(fs.map((f) => f.agent.kit)), logs: uniq(fs.flatMap((f) => [f.diagnostics.model_log, f.model_server])), relays: uniq(fs.map((f) => f.agent.relay)), restarts: uniq(fs.map((f) => f.model_restart)) }; }, [history, presets]);
   const changed = origin?.kind === 'preset' && sig(form) !== origin.base;
+  const live = origin?.builtin && builtin.find((x) => x.name === origin.name)?.served;
   // the dock: on a narrow screen the seal rides the bottom edge until the manifest itself scrolls into view
   const bay = useRef(), [bayInView, setBayInView] = useState(false);
   useEffect(() => { if (!bay.current || typeof IntersectionObserver === 'undefined') return undefined; const io = new IntersectionObserver(([e]) => setBayInView(e.isIntersecting), { threshold: 0.35 }); io.observe(bay.current); return () => io.disconnect(); }, []);
@@ -192,7 +195,8 @@ export function LaunchView({ query }) {
   return html`<div class="launch">
     <header class="page-head"><div><h1 class="stencil">Launch bay</h1><p class="page-sub">One campaign: a subject, the rooms it enters, and the terms. Nothing starts until you seal it. <a class="link" href="#/guide">How to run series that can be compared</a></p></div>
       ${(dirty || origin) && html`<${Btn} icon="x" onClick=${() => { setForm(BLANK()); setOrigin(null); setLatches({}); setDirty(false); setQueued(null); setSealError(null); setNaming(null); }}>Clear the form<//>`}</header>
-    <${Loadouts} presets=${presets} history=${history} origin=${origin} total=${list.length} toForm=${presetForm} onLoadPreset=${loadPreset} onLoadHistory=${loadHistory} onRename=${renamePreset} onDelete=${deletePreset} />
+    <${Loadouts} presets=${[...builtin, ...presets]} history=${history} origin=${origin} total=${list.length} toForm=${presetForm} onLoadPreset=${pickPreset} onLoadHistory=${loadHistory} onRename=${renamePreset} onDelete=${deletePreset} />
+    ${live && !live.model && html`<p class="clone-note is-bad" role="alert"><${Icon} name="warn" size=${14} /> The model server at ${live.url} did not say what it serves (${live.detail}), so the subject has no model name yet. Load the preset again once it answers, or name the model by hand.</p>`}
     ${origin?.kind === 'error' && html`<p class="clone-note is-bad" role="alert"><${Icon} name="warn" size=${14} /> That campaign could not be read (${origin.error}). The form is as it was.</p>`}
     <div class="launch-grid">
     <form class="launch-form" onSubmit=${(e) => e.preventDefault()}>
