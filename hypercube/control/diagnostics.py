@@ -285,6 +285,80 @@ def model_call(store: Store, run_id: str, n: int, withhold: bool = False) -> dic
     return _masked(got)
 
 
+# ---------------- the subject's thinking ----------------
+THOUGHT_LIMIT = 16_000    # characters of one call's reasoning kept for the console (the whole call is in diagnostics)
+SAID_LIMIT = 1_200        # characters of what the model said alongside it
+
+
+class _Thoughts:
+    """The reasoning in a run's model log, read once and then only from where the last read stopped: a run in
+    progress keeps appending, and the console asks again every few seconds."""
+
+    def __init__(self):
+        self.pos, self.n, self.items, self.sig = 0, 0, [], None
+
+
+_THOUGHTS: dict[str, _Thoughts] = {}
+
+
+def _thought(n: int, rec: dict, start: float | None) -> dict:
+    from .. import context as contextmod
+    resp = rec.get("response") if isinstance(rec.get("response"), dict) else None
+    view = contextmod.response_view(resp) if resp and "error" not in resp else {"content": "", "reasoning": "", "calls": []}
+    ru = ((resp or {}).get("usage") or {}) if isinstance((resp or {}).get("usage"), dict) else {}
+    reasoning = view.get("reasoning") or ""
+    t0 = _rel(rec.get("start"), start)
+    return {"n": n, "t": t0, "end": round(t0 + rec["latency_s"], 3) if t0 is not None and isinstance(rec.get("latency_s"), (int, float)) else None,
+            "tag": rec.get("tag"), "phase": rec.get("phase"), "error": bool(rec.get("error")),
+            "reasoning": _clip(reasoning, THOUGHT_LIMIT) if reasoning else "",
+            "reasoning_chars": len(reasoning),
+            "reasoning_tokens": (ru.get("completion_tokens_details") or {}).get("reasoning_tokens"),
+            "said": _clip((view.get("content") or "").strip(), SAID_LIMIT),
+            "calls": [c.get("name") for c in view.get("calls") or [] if c.get("name")]}
+
+
+def thoughts(store: Store, run_id: str, withhold: bool = False) -> dict:
+    """What the subject's model thought, call by call, on the console's clock: for each recorded call its start and
+    end (seconds from the agent's start), its reasoning, what it said and which tools it called. Only what the model
+    log recorded: an attempt without one, or a model that returns no reasoning, says so instead."""
+    d = store.run_dir(run_id)
+    p = d / "model.jsonl"
+    if not p.is_file():
+        return {"available": False, "reason": "no-log", "calls": []}
+    if withhold and store.private(run_id):
+        return {"available": False, "reason": "withheld", "calls": []}
+    st = p.stat()
+    sig = (st.st_mtime_ns, st.st_size)
+    key = str(p)
+    with _INDEX_LOCK:
+        th = _THOUGHTS.get(key)
+        if th is None or st.st_size < th.pos:
+            th = _THOUGHTS[key] = _Thoughts()
+            while len(_THOUGHTS) > INDEXES:
+                _THOUGHTS.pop(next(iter(_THOUGHTS)))
+        if th.sig != sig:
+            start = _agent_start_in(d / "trace.jsonl")
+            with open(p, "rb") as fh:
+                fh.seek(th.pos)
+                for raw in fh:
+                    if not raw.endswith(b"\n"):
+                        break                      # a line still being written: read it next time
+                    th.pos += len(raw)
+                    try:
+                        rec = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if not isinstance(rec, dict):
+                        continue
+                    th.n += 1
+                    th.items.append(_masked(_thought(th.n, rec, start)))
+            th.sig = sig
+        items = list(th.items)
+    have = sum(1 for x in items if x["reasoning"])
+    return {"available": have > 0, "reason": None if have else ("no-calls" if not items else "no-reasoning"),
+            "with_reasoning": have, "calls": items}
+
+
 # ---------------- the run's own sections ----------------
 def _phase_spans(d: Path, man: dict, trace: list[dict], start: float | None) -> list[dict] | None:
     """The agent's status lines as spans on the tape: each line starts a span, the next one (or the end of the agent)

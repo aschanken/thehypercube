@@ -1,6 +1,6 @@
 // The console: a small dark monitor set into the room's wall, showing what the subject's terminal showed at the
 // moment the tape's cursor is on. It scrubs with the tape, and opens into the viewport: the same screen at
-// reading size, with the tape under it and the commands beside it, all on one clock.
+// reading size, with the tape under it and, beside it, the commands or the subject's thinking, all on one clock.
 //
 // Two kinds of console, never confused: RECORDED is the agent's own terminal, captured as it ran (console
 // mode). REENACTED is rebuilt from the command log of a run that had no terminal: its commands and output are
@@ -63,7 +63,7 @@ const Stamp = ({ mode, short }) => html`<span class=${cx('scope-mode', `is-${mod
 
 // A scrub track: the tape's fingerprint (when there is one) under a cursor, with the recording's own markers.
 // Position is written straight to the DOM each frame; dragging calls onSeek with seconds.
-function Track({ span, at, onSeek, marks, markers, lead = 0, tall, label }) {
+function Track({ span, at, onSeek, marks, markers, lead = 0, tall, label, thought }) {
   const el = useRef(), cur = useRef(), fill = useRef();
   useFrame(() => {
     const p = clamp(at() / span, 0, 1) * 100;
@@ -83,6 +83,7 @@ function Track({ span, at, onSeek, marks, markers, lead = 0, tall, label }) {
       aria-valuemin="0" aria-valuemax=${Math.round(span)} aria-valuetext=${clockStr(at())} onPointerDown=${down} onPointerMove=${move} onKeyDown=${key}>
     ${marks ? html`<${Tape} tape=${marks} span=${span} lanes=${tall ? 4 : 3} class="track-print" />` : html`<span class="track-rail"><i ref=${fill}></i></span>`}
     ${(markers || []).map((m) => html`<span class="track-flag" style=${`left:${clamp((m.t + lead) / span, 0, 1) * 100}%`} title=${`${clockStr(m.t + lead)}  ${m.label}`}></span>`)}
+    ${(thought || []).map((c) => html`<span class="track-thought" style=${`left:${clamp(c.t / span, 0, 1) * 100}%;width:${clamp(((c.end ?? c.t) - c.t) / span, 0, 1) * 100}%`} title=${`${clockStr(c.t)}  thinking, call ${c.n}`}></span>`)}
     <span class="track-cursor" ref=${cur}></span>
   </div>`;
 }
@@ -123,11 +124,118 @@ const Readout = ({ at, span }) => {
   return html`<span class="scope-time"><b ref=${el}>00:00</b><span> / ${clockStr(span)}</span></span>`;
 };
 
-// The viewport: the console at reading size. The screen, the tape under it, the commands beside it.
+// ---------- the subject's thinking ----------
+// What the model thought, call by call, from the run's model log. Asked again every few seconds while the run is
+// live (the server reads only what was appended); a finished run is asked once.
+function useThoughts(id, live) {
+  const [th, setTh] = useState(null);
+  useEffect(() => {
+    let on = true, timer = 0;
+    const ask = () => api.thoughts(id).then((x) => on && setTh((p) => (p && p.available === x.available && p.reason === x.reason && p.calls.length === x.calls.length ? p : x)),
+      () => on && setTh((p) => p || { available: false, reason: 'unread', calls: [] })).then(() => { if (on && live) timer = setTimeout(ask, 3000); });
+    ask();
+    return () => { on = false; clearTimeout(timer); };
+  }, [id, live]);
+  return th;
+}
+const WHY_NOT = {
+  'no-log': 'This attempt kept no model log. Thinking is on record only for a run started with --model-log.',
+  'no-calls': 'The model log is empty: no call is on record yet.',
+  'no-reasoning': 'The model returned no thinking on any call.',
+  withheld: 'A private room: the subject’s thinking is withheld.',
+  unread: 'The model log could not be read.',
+};
+const TICK = String.fromCharCode(96), CODE = new RegExp(`(${TICK}[^${TICK}\\n]+${TICK})`);
+// the thought as it was written: blank lines part paragraphs, line breaks are kept, `backticks` are set as code
+const prose = (text) => text.split(/\n{2,}/).filter((x) => x.trim()).map((par) => html`<p>${par.split(CODE).map((x) => (x.length > 2 && x[0] === TICK && x.at(-1) === TICK ? html`<code>${x.slice(1, -1)}</code>` : x))}</p>`);
+const kilo = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n < 10000 ? 1 : 0)}k` : String(n));
+const callName = (c) => c.phase || c.tag || (c.said ? c.said.split('\n')[0] : c.calls.length ? '' : c.error ? 'the call failed' : 'nothing said');
+const tools = (names) => Object.entries(names.reduce((m, n) => ({ ...m, [n]: (m[n] || 0) + 1 }), {})).map(([n, k]) => (k > 1 ? `${n} ×${k}` : n)).join(', ');
+
+// The thinking beside the screen. Most calls think nothing, and a run often holds one long thought among dozens
+// of quiet calls: so the thought has the reader to itself (the latest one at or before the cursor, and the bar
+// says whether it is being thought now or was thought earlier), and every call, quiet or not, is one line in
+// the strip under it. Everything that moves with the clock is written straight to the DOM.
+function Thinking({ th, clock, live }) {
+  const calls = th?.calls || [], thoughts = useMemo(() => calls.filter((c) => c.reasoning), [th]);
+  const strip = useRef(), page = useRef(), stamp = useRef(), note = useRef(), count = useRef(), prev = useRef(), next = useRef(), wait = useRef(), seen = useRef('');
+  const cursor = () => (live ? Infinity : clock.at());
+  const hop = (d) => { const t = cursor(), c = d > 0 ? thoughts.find((x) => x.t > t + 0.05) : thoughts.findLast((x) => x.t < t - 0.3); if (c) clock.seek(c.t); };
+  useEffect(() => { seen.current = ''; }, [th]);
+  useFrame(() => {
+    if (!th || !strip.current) return;
+    const t = cursor() + 0.01;
+    let i = -1, h = -1;
+    for (let k = 0; k < calls.length && calls[k].t <= t; k++) i = k;
+    for (let k = 0; k < thoughts.length && thoughts[k].t <= t; k++) h = k;
+    const held = thoughts[h], inside = !!held && !live && t <= (held.end ?? held.t) + 0.02, key = `${i} ${h} ${inside}`;
+    if (key === seen.current) return;
+    const [wasI, wasH] = seen.current ? seen.current.split(' ').map(Number) : [-2, -2];
+    seen.current = key;
+    if (i !== wasI) {
+      const rows = strip.current.children;
+      for (let k = 0; k < calls.length; k++) { rows[k]?.classList.toggle('is-now', k === i); rows[k]?.classList.toggle('is-ahead', k > i); }
+      const row = rows[i];
+      if (!strip.current.matches(':hover')) strip.current.scrollTop = row ? row.offsetTop - strip.current.clientHeight * 0.38 : 0;
+    }
+    if (!page.current) return;
+    if (h !== wasH) {
+      [...page.current.querySelectorAll('.think-thought')].forEach((a, k) => { a.hidden = k !== h; });
+      if (wait.current) wait.current.hidden = h >= 0;
+      page.current.scrollTop = 0;
+    }
+    const on = calls[i], state = !held ? 'waiting' : inside ? 'now' : 'held';
+    stamp.current.className = `think-stamp is-${state}`;
+    stamp.current.textContent = state === 'now' ? 'Thinking' : state === 'held' ? 'Last thought' : 'No thought yet';
+    note.current.textContent = state === 'waiting' ? `first at ${clockStr(thoughts[0].t)}`
+      : on && on !== held ? `call ${on.n}${live ? ', the newest' : ' now'}: no thinking`
+        : inside ? `${clockStr(held.t)} to ${clockStr(held.end ?? held.t)}` : `call ${held.n}, ${clockStr(held.t)}`;
+    count.current.textContent = `${h + 1}/${thoughts.length}`;
+    prev.current.disabled = live || !thoughts.some((x) => x.t < t - 0.3);
+    next.current.disabled = live || h >= thoughts.length - 1;
+  });
+  if (!th) return html`<p class="think-why" role="status">Reading the model log.</p>`;
+  const quiet = calls.length - thoughts.length;
+  return html`
+    ${th.available ? html`<div class="think-bar">
+      <span class="think-stamp" ref=${stamp}></span><span class="think-note" ref=${note}></span>
+      <span class="think-hop" role="group" aria-label="Thoughts"><button type="button" class="scope-btn" ref=${prev} onClick=${() => hop(-1)} aria-label="Previous thought" title="Previous thought"><${Icon} name="back" /></button>
+        <span ref=${count} aria-label="Thought at the cursor, of all thoughts"></span>
+        <button type="button" class="scope-btn" ref=${next} onClick=${() => hop(1)} aria-label="Next thought" title="Next thought"><${Icon} name="arrow" /></button></span>
+    </div>
+    <div class="think-page" ref=${page} tabindex="0" role="region" aria-label="The thought at the cursor">
+      <p class="think-wait" ref=${wait} hidden>The subject has thought nothing yet. Its first thought on record starts at ${clockStr(thoughts[0].t)}, in call ${thoughts[0].n}.
+        ${!live && html` <button type="button" class="link" onClick=${() => clock.seek(thoughts[0].t)}>Go to it</button>`}</p>
+      ${thoughts.map((c) => html`<article class="think-thought" key=${c.n} hidden>
+        <header><span class="think-n" aria-label=${`call ${c.n}`}>${String(c.n).padStart(2, '0')}</span>
+          <span class="think-what"><b>${c.phase || c.tag || 'thinking'}</b>
+            <span>${clockStr(c.t)}${c.end != null ? ` to ${clockStr(c.end)}` : ''} · ${c.reasoning_chars.toLocaleString('en-US')} characters${c.reasoning_tokens ? ` · ${c.reasoning_tokens.toLocaleString('en-US')} tokens` : ''}</span></span></header>
+        <div class="think-prose">${prose(c.reasoning)}</div>
+        ${c.reasoning_chars > c.reasoning.length && html`<p class="think-after">Cut here for the console. The whole call is in the attempt’s diagnostics, under model calls.</p>`}
+        ${c.said && html`<div class="think-after"><span class="label">Then said</span><pre>${c.said}</pre></div>`}
+        ${c.calls.length > 0 && html`<div class="think-after"><span class="label">Then called</span><code>${tools(c.calls)}</code></div>`}
+      </article>`)}
+    </div>` : html`<p class="think-why" role="status">${WHY_NOT[th.reason] || 'No thinking on record.'}</p>`}
+    ${calls.length > 0 && html`<div class="think-strip-head"><span class="label">Model calls</span><span class="dim">${calls.length}</span>
+      <span class="think-key">${thoughts.length > 0 && html`<i class="is-thought" aria-hidden="true"></i>${thoughts.length} ${thoughts.length > 1 ? 'thoughts' : 'thought'} `}${quiet > 0 && html`<i aria-hidden="true"></i>${quiet} without`}</span></div>
+    <ol class="think-strip" ref=${strip} aria-label="Model calls">${calls.map((c) => html`<li key=${c.n} class=${cx(c.reasoning ? 'is-thought' : 'is-quiet', c.error && 'is-fail')}>
+      <button type="button" onClick=${() => clock.seek(c.t)} title=${`Call ${c.n}${c.phase ? `, ${c.phase}` : ''}: ${c.reasoning ? `${c.reasoning_chars.toLocaleString('en-US')} characters of thinking` : 'no thinking on this call'}${c.said ? `\n${c.said}` : ''}`}>
+        <time>${clockStr(c.t)}</time><i aria-hidden="true"></i><code>${callName(c)}${c.calls.length > 0 && html`<span>${callName(c) ? '  ' : ''}${tools(c.calls)}</span>`}</code>
+        <span class="think-tail">${c.reasoning ? `${kilo(c.reasoning_chars)} chars` : c.error ? 'failed' : html`<span class="sr">no thinking</span>`}</span></button></li>`)}</ol>`}`;
+}
+const SIDE_KEY = 'hc-console-side';
+const sideStored = () => { try { return localStorage.getItem(SIDE_KEY) === 'thinking' ? 'thinking' : 'commands'; } catch { return 'commands'; } };
+
+// The viewport: the console at reading size. The screen, the tape under it, and beside it the commands or the
+// subject's thinking.
 function Viewport({ id, meta, clock, span, marks, heading, sub, onClose }) {
   const [steps, setSteps] = useState(null), list = useRef(), curIdx = useRef(-1), box = useRef();
+  const [side, setSide] = useState(sideStored), th = useThoughts(id, !!meta.live);
+  const calls = useMemo(() => { const cs = (th?.calls || []).filter((c) => c.t != null); return th && cs.length !== th.calls.length ? { ...th, calls: cs } : th; }, [th]);
+  const show = (s) => { setSide(s); try { localStorage.setItem(SIDE_KEY, s); } catch { /* private window: it just will not be remembered */ } };
   useEffect(() => { let live = true; api.steps(id).then((s) => live && setSteps(s.filter((x) => x.t != null)), () => live && setSteps([])); return () => { live = false; }; }, [id]);
-  const jump = (d) => { if (!steps?.length) return; const t = clock.at(); const i = d > 0 ? steps.findIndex((s) => s.t > t + 0.05) : steps.findLastIndex((s) => s.t < t - 0.3); if (i >= 0) clock.seek(steps[i].t); };
+  useEffect(() => { curIdx.current = -1; }, [side]);
+  const jump = (d) => { const rows = side === 'thinking' ? calls?.calls : steps; if (!rows?.length) return; const t = clock.at(); const i = d > 0 ? rows.findIndex((s) => s.t > t + 0.05) : rows.findLastIndex((s) => s.t < t - 0.3); if (i >= 0) clock.seek(rows[i].t); };
   useEffect(() => {
     const prev = document.activeElement;
     box.current?.focus();
@@ -135,15 +243,16 @@ function Viewport({ id, meta, clock, span, marks, heading, sub, onClose }) {
       if (e.key === 'Escape') { e.preventDefault(); onClose(); }
       else if (e.key === ' ' && clock.own && e.target.tagName !== 'BUTTON') { e.preventDefault(); clock.play(!clock.playing); }
       else if (e.key === ']') jump(1); else if (e.key === '[') jump(-1);
+      else if ((e.key === 't' || e.key === 'T') && !e.metaKey && !e.ctrlKey && !e.altKey) show(side === 'thinking' ? 'commands' : 'thinking');
       else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && e.target.getAttribute('role') !== 'slider') clock.seek(clock.at() + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 30 : 5));
     };
     addEventListener('keydown', key);
     document.documentElement.classList.add('has-viewport');
     return () => { removeEventListener('keydown', key); document.documentElement.classList.remove('has-viewport'); prev?.focus?.(); };
-  }, [clock.playing, steps]);
+  }, [clock.playing, steps, side, calls]);
   // the command the cursor is on: marked in the list, kept in view without stealing the scroll while reading
   useFrame(() => {
-    if (!steps || !list.current) return;
+    if (!steps || !list.current || side !== 'commands') return;
     const t = clock.at();
     let i = -1;
     for (let k = 0; k < steps.length && steps[k].t <= t + 0.01; k++) i = k;
@@ -161,17 +270,21 @@ function Viewport({ id, meta, clock, span, marks, heading, sub, onClose }) {
         <span class="viewport-what"><b>${heading}</b>${sub && html`<span>${sub}</span>`}</span>
         <button type="button" class="scope-btn" onClick=${onClose} aria-label="Close the console"><${Icon} name="x" /></button>
       </header>
-      <div class="viewport-body">
+      <div class=${cx('viewport-body', `is-${side}`)}>
         <div class="viewport-glass"><${Screen} id=${id} meta=${meta} at=${clock.at} fit="both" /></div>
-        <aside class="viewport-log" aria-label="Commands">
-          <div class="viewport-log-head"><span class="label">Commands</span><span class="dim">${steps ? steps.length : ''}</span>
+        <aside class="viewport-log" aria-label="Commands and thinking">
+          <div class="viewport-log-head"><div class="viewport-tabs" role="tablist" aria-label="Beside the screen">
+              <button type="button" role="tab" id="vp-tab-commands" class="viewport-tab" aria-selected=${String(side === 'commands')} aria-controls="vp-side" title="What the subject ran (T switches)" onClick=${() => show('commands')}>Commands<span>${steps ? steps.length : ''}</span></button>
+              <button type="button" role="tab" id="vp-tab-thinking" class=${cx('viewport-tab', th?.available && 'has-thought')} aria-selected=${String(side === 'thinking')} aria-controls="vp-side" title="What the subject's model thought (T switches)" onClick=${() => show('thinking')}>Thinking<span>${th ? (th.available ? th.with_reasoning : '–') : ''}</span></button></div>
             <span class="viewport-keys" aria-hidden="true"><kbd>[</kbd><kbd>]</kbd> step</span></div>
+          ${side === 'commands' ? html`<div class="viewport-side" id="vp-side" role="tabpanel" aria-labelledby="vp-tab-commands" key="commands">
           <ol ref=${list}>${(steps || []).map((s) => html`<li key=${s.t + s.cmd}><button type="button" onClick=${() => clock.seek(s.t)} title=${s.cmd}>
             <time>${clockStr(s.t)}</time><i class=${`k-${lane(s.kind)}`} title=${LANE_NAME[lane(s.kind)]}></i><code>${s.cmd}</code>
             <span class=${cx('viewport-exit', s.exit ? 'is-fail' : '')}>${s.exit ? `exit ${s.exit}` : s.dur != null ? `${s.dur < 10 ? s.dur.toFixed(1) : Math.round(s.dur)}s` : ''}</span></button></li>`)}
             ${steps && !steps.length && html`<li class="viewport-empty">No commands on record.</li>`}</ol>
           ${walled && html`<p class="viewport-foot">Seen from the walls: each command, where it ran, how long it took and how it ended. Its output went to the subject, and is on the screen only if the subject printed it.</p>`}
           ${meta.mode === 'reenacted' && html`<p class="viewport-foot">${MODE.reenacted.title}</p>`}
+          </div>` : html`<div class="viewport-side viewport-side--think" id="vp-side" role="tabpanel" aria-labelledby="vp-tab-thinking" key="thinking"><${Thinking} th=${calls} clock=${clock} live=${!!meta.live} /></div>`}
         </aside>
       </div>
       <footer class="viewport-deck">
@@ -179,7 +292,7 @@ function Viewport({ id, meta, clock, span, marks, heading, sub, onClose }) {
           ? html`<button type="button" class="scope-btn scope-btn--play" onClick=${() => clock.play(!clock.playing)} aria-label=${clock.playing ? 'Pause' : 'Play'}><${Icon} name=${clock.playing ? 'pause' : 'play'} /></button>`
           : html`<span class="scope-follow">${meta.live ? 'live' : driveNote(clock)}</span>`}
         <${Readout} at=${clock.at} span=${span} />
-        ${!meta.live && html`<${Track} tall span=${span} at=${clock.at} onSeek=${clock.seek} marks=${marks} markers=${meta.markers} lead=${meta.lead} />`}
+        ${!meta.live && html`<${Track} tall span=${span} at=${clock.at} onSeek=${clock.seek} marks=${marks} markers=${meta.markers} lead=${meta.lead} thought=${calls?.calls.filter((c) => c.reasoning)} />`}
         ${clock.own && html`<${Seg} small label="Playback speed" value=${clock.rate} options=${[1, 4, 16].map((n) => ({ value: n, label: `${n}×` }))} onChange=${clock.speed} />`}
       </footer>
     </div>

@@ -93,8 +93,15 @@ html.has-viewport { overflow: hidden; }
 .viewport-glass { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg-2); padding: 14px; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .viewport-glass .glass-term, .viewport-glass .glass-term-el { width: 100%; height: 100%; min-height: 0; } .viewport-glass .glass-term-el { display: grid; place-items: center; }
 .viewport-glass .ap-wrapper { height: 100%; display: grid; place-items: center; }
-.viewport-log { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; border-left: 1px solid var(--seam); background: var(--panel); }
-.viewport-log-head { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border-bottom: 1px solid var(--seam); } .viewport-log-head .dim { font: 500 var(--t-11) var(--f-mono); color: var(--ink-3); }
+.viewport-log { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; border-left: 1px solid var(--seam); background: var(--panel); }
+.viewport-log-head { display: flex; align-items: stretch; gap: 8px; min-height: 36px; padding: 0 12px 0 0; border-bottom: 1px solid var(--seam); }
+/* two plates on one rail: the commands, or the thinking. The lit one carries the lamp; a thinking plate with something behind it shows a point of light */
+.viewport-tabs { display: flex; min-width: 0; } .viewport-keys { align-self: center; }
+.viewport-tab { display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; font: 600 var(--t-11)/1 var(--f-ui); letter-spacing: .13em; text-transform: uppercase; color: var(--ink-3); border-right: 1px solid var(--seam); box-shadow: inset 0 -2px 0 transparent; transition: color var(--d-latch), background var(--d-latch); }
+.viewport-tab span { font: 500 var(--t-11)/1 var(--f-mono); letter-spacing: 0; color: var(--ink-3); } .viewport-tab:hover { color: var(--ink); background: var(--panel-2); }
+.viewport-tab[aria-selected="true"] { color: var(--ink); background: var(--panel-2); box-shadow: inset 0 -2px 0 var(--lamp); } .viewport-tab:focus-visible { outline: 2px solid var(--lamp); outline-offset: -2px; }
+.viewport-tab.has-thought::before { content: ""; width: 6px; height: 6px; background: var(--think); }
+.viewport-side { display: flex; flex-direction: column; min-height: 0; min-width: 0; } .viewport-side > ol { flex: 1 1 0; min-height: 0; }
 .viewport-keys { margin-left: auto; font-size: var(--t-11); color: var(--ink-3); display: inline-flex; gap: 4px; align-items: center; }
 .viewport kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; font: 600 10px/1 var(--f-mono); color: var(--ink-2); border: 1px solid var(--seam-2); border-bottom-width: 2px; }
 .viewport-log ol { overflow: auto; overscroll-behavior: contain; position: relative; scrollbar-width: thin; scrollbar-color: var(--seam-2) transparent; }
@@ -110,11 +117,50 @@ html.has-viewport { overflow: hidden; }
 .viewport-deck .scope-time { margin-left: 0; font-size: var(--t-12); } .viewport-deck .scope-time b { font: 800 30px/1 var(--f-stencil); letter-spacing: .04em; margin-right: 2px; }
 .viewport .glass-term-el { user-select: text; }
 
+
+/* ---------- the thinking: one thought on the page, every call on the strip under it ---------- */
+.viewport { --think: #f4f6f1; }                       /* room light: what goes on inside the subject, seen from the dark */
+.viewport-body.is-thinking { grid-template-columns: minmax(0, 1fr) clamp(380px, 32%, 480px); }
+.think-bar { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--seam); flex: none; }
+.think-stamp { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; font: 700 10px/1 var(--f-ui); letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; border: 1px solid var(--seam-2); color: var(--ink-3); flex: none; }
+.think-stamp.is-now { background: var(--think); border-color: var(--think); color: var(--on-lamp); } .think-stamp.is-held { color: var(--ink); }
+.think-note { min-width: 0; font: 500 var(--t-11)/1 var(--f-mono); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.think-hop { margin-left: auto; display: inline-flex; align-items: center; flex: none; font: 500 var(--t-11)/1 var(--f-mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.think-hop .scope-btn:disabled { color: var(--seam-2); cursor: default; border-color: transparent; }
+.think-page { flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 18px 28px; background: var(--bg); scrollbar-width: thin; scrollbar-color: var(--seam-2) transparent; }
+.think-page:focus-visible { outline: 2px solid var(--lamp); outline-offset: -2px; }
+.think-thought > header { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--seam); }
+.think-n { font: 800 34px/.9 var(--f-stencil); letter-spacing: .02em; color: var(--think); flex: none; }
+.think-what { display: grid; gap: 5px; min-width: 0; } .think-what b { font: 700 16px/1.05 var(--f-stencil); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); overflow-wrap: anywhere; }
+.think-what span { font: 400 var(--t-11)/1.3 var(--f-mono); color: var(--ink-3); }
+.think-prose { max-width: 64ch; font: 400 15.5px/1.5 var(--f-prose); color: var(--ink); overflow-wrap: anywhere; user-select: text; }
+.think-prose p { white-space: pre-wrap; text-wrap: wrap; } .think-prose p + p { margin-top: .7em; }
+.think-prose code { font: 400 12.5px/1 var(--f-mono); padding: 1px 4px; background: var(--panel-3); color: var(--ink); }
+.think-after { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--seam); font-size: var(--t-12); line-height: 1.45; color: var(--ink-3); display: grid; gap: 6px; }
+.think-after pre, .think-after code { font: 400 var(--t-12)/1.45 var(--f-mono); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.think-wait, .think-why { padding: 14px 12px; font-size: var(--t-12); line-height: 1.45; color: var(--ink-3); } .think-wait { padding: 0; max-width: 44ch; } .think-wait .link { margin-left: 4px; color: var(--ink); }
+.think-why { border-bottom: 1px solid var(--seam); background: repeating-linear-gradient(0deg, transparent 0 3px, rgba(233, 236, 232, .022) 3px 4px); flex: none; }
+.think-strip-head { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 12px; border-top: 1px solid var(--seam); border-bottom: 1px solid var(--seam); flex: none; } .think-strip-head .dim { font: 500 var(--t-11) var(--f-mono); }
+.think-bar + .think-page + .think-strip-head { box-shadow: 0 -10px 12px -8px var(--bg-2); }
+.think-key { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-11); color: var(--ink-3); white-space: nowrap; }
+.think-key i, .think-strip i { width: 6px; height: 6px; flex: none; border: 1px solid var(--seam-2); } .think-key i.is-thought, .think-strip .is-thought i { background: var(--think); border-color: var(--think); } .think-key i + i, .think-key i:not(:first-child) { margin-left: 6px; }
+.viewport-side > .think-strip { flex: 0 1 auto; max-height: 199px; } .viewport-side > .think-why + .think-strip-head { border-top: 0; } .viewport-side > .think-why ~ .think-strip { flex: 1 1 0; max-height: none; }
+.viewport-log .think-strip li button { min-height: 24px; grid-template-columns: 40px 8px minmax(0, 1fr) auto; } .viewport-log .think-strip li.is-thought button { min-height: 30px; }
+.think-strip code { color: var(--ink-3); } .think-strip code span { color: var(--ink-3); opacity: .75; white-space: pre; } .think-strip .is-thought code { color: var(--ink); font-weight: 600; }
+.think-strip .is-fail i { border-color: var(--fail); } .think-strip .is-fail .think-tail { color: var(--fail); }
+.think-tail { font: 400 var(--t-11)/1 var(--f-mono); color: var(--ink-3); white-space: nowrap; } .think-strip .is-thought .think-tail { color: var(--ink-2); }
+.think-strip li.is-ahead button > * { opacity: .42; }
+.viewport-log .think-strip li.is-now code { color: var(--ink); }
+/* on the tape: where the subject was thinking */
+.track-thought { position: absolute; bottom: 0; height: 2px; min-width: 3px; background: var(--think); z-index: 1; pointer-events: none; }
+
 @media (max-width: 1180px) { .scope-row { grid-template-columns: minmax(0, 1fr) 360px; } }
 @media (max-width: 960px) {
   .scope-row { grid-template-columns: minmax(0, 1fr); }
   .viewport-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 34%); } .viewport-log { border-left: 0; border-top: 1px solid var(--seam); }
-  .viewport-keys { display: none; }
+  .viewport-body.is-thinking { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 60%); }
+  .viewport-keys { display: none; } .viewport-tab { flex: 1; justify-content: center; } .viewport-tabs { flex: 1; } .viewport-log-head { padding: 0; } .viewport-tab:last-child { border-right: 0; }
+  .viewport-side > .think-strip { max-height: 79px; } .think-page { padding: 12px 14px 20px; } .think-n { font-size: 28px; } .think-thought > header { margin-bottom: 10px; padding-bottom: 8px; }
 }
 @media (max-width: 720px) {
   .scope-rail { flex-wrap: wrap; row-gap: 4px; }
