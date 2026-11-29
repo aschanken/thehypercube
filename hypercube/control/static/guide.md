@@ -17,7 +17,7 @@ bare `hypercube run` only to try a single room by hand.
 
 ## Three ways to start one
 
-**From this page.** Open the [Launch bay](#/launch), describe the series to the Operator or fill the form, and
+**From this page.** Open the [Launch bay](#/launch), load a preset or an earlier launch, describe the series to the Operator, or fill the form, and
 press launch.
 
 **From a terminal on the machine** (this is the one for scripts and for other Claude sessions):

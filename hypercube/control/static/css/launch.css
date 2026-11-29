@@ -1,0 +1,93 @@
+/* The launch bay's own parts: the rack of presets and past launches, the numbered steps, folds, the manifest
+   beside the seal, and the dock that carries the seal along the bottom edge of a narrow screen.
+   The form's fields, the intercom and the seal itself are in views.css. */
+
+/* ===== the rack: presets and history ===================================================================== */
+.rack { border: 1px solid var(--seam-2); background: var(--panel); box-shadow: var(--shadow); min-width: 0; }
+.rack-head { display: flex; align-items: stretch; gap: var(--s-4); border-bottom: 1px solid var(--seam); min-width: 0; }
+.rack-tabs { display: flex; flex: none; }
+.rack-tab { display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 18px 0 16px; font: 800 18px/1 var(--f-stencil); letter-spacing: .05em; text-transform: uppercase; color: var(--ink-3); border-right: 1px solid var(--seam); position: relative; transition: color var(--d-latch), background var(--d-latch); }
+.rack-tab:hover { color: var(--ink); } .rack-tab.is-on { color: var(--ink); background: var(--panel-2); }
+.rack-tab::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; background: var(--lamp); transform: scaleX(0); transform-origin: left; transition: transform var(--d-latch) var(--e-latch); } .rack-tab.is-on::after { transform: none; }
+.rack-n { font: 500 var(--t-11)/1 var(--f-mono); letter-spacing: 0; color: var(--ink-3); padding: 3px 5px; border: 1px solid var(--seam-2); }
+.rack-say { margin: 0; align-self: center; font-size: var(--t-12); color: var(--ink-3); min-width: 0; padding-right: var(--s-4); }
+.rack-empty { margin: 0; padding: var(--s-4); font-size: var(--t-13); color: var(--ink-2); } .rack-empty b { color: var(--ink); font-weight: 600; } .rack-empty i { font-style: normal; color: var(--ink); border-bottom: 1px solid var(--seam-2); }
+.rack-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 0 var(--s-2); padding: var(--s-3); grid-template-rows: auto; grid-auto-rows: 0; overflow: hidden; }
+.rack-row.is-all { grid-auto-rows: auto; gap: var(--s-2); overflow: visible; }
+.rack-more { display: block; width: 100%; height: 32px; border-top: 1px solid var(--seam); font: 600 var(--t-11)/1 var(--f-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); } .rack-more:hover { color: var(--ink); background: var(--panel-2); }
+
+/* a slug: one launch, cut like a punched card. The clipped corner is the one the loader takes it by. */
+.slug { position: relative; min-width: 0; display: grid; background: var(--seam-2); padding: 1px; transition: background var(--d-latch); clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%); }
+.slug > .slug-main, .slug > .slug-form { background: var(--bg-2); clip-path: polygon(0 0, calc(100% - 11.6px) 0, 100% 11.6px, 100% 100%, 0 100%); transition: background var(--d-latch); }
+.slug:hover { background: var(--ink-2); } .slug.is-loaded { background: var(--lamp); } .slug.is-loaded > .slug-main { background: var(--lamp-wash); }
+.slug-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; align-content: start; text-align: left; padding: 10px 40px 10px 12px; min-width: 0; color: var(--ink-2); }
+.slug-name { font: 800 20px/1.05 var(--f-stencil); letter-spacing: .03em; text-transform: uppercase; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slug-name--mono { font: 600 var(--t-13)/1.3 var(--f-mono); letter-spacing: 0; text-transform: none; }
+.slug-sub { font: 400 var(--t-12)/1.3 var(--f-mono); color: var(--ink-2); }
+.slug-specs { font-size: var(--t-12); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slug-rooms { display: flex; align-items: center; gap: 3px; min-height: 20px; min-width: 0; overflow: hidden; }
+.slug-rooms i { font: 800 13px/1 var(--f-stencil); font-style: normal; color: var(--ink); padding: 3px 4px 2px; border: 1px solid var(--seam-2); background: var(--panel); }
+.slug-rooms .slug-only { font: 400 var(--t-11)/1.3 var(--f-ui); color: var(--ink-3); }
+.slug-rooms b { font: 600 var(--t-11)/1 var(--f-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); } .slug-rooms em { font: 500 var(--t-11)/1 var(--f-mono); font-style: normal; color: var(--ink-3); }
+.slug-x { margin-left: auto; font: 600 var(--t-13)/1 var(--f-mono); color: var(--ink); flex: none; }
+.slug-when { display: flex; align-items: baseline; gap: 8px; font: 500 var(--t-11)/1 var(--f-mono); color: var(--ink-3); text-transform: uppercase; letter-spacing: .06em; } .slug-when em { font-style: normal; color: var(--lamp-ink); }
+.slug-result { display: flex; align-items: center; gap: 8px; font-size: var(--t-12); color: var(--ink-3); min-height: 16px; } .slug-result .prog { flex: 0 1 84px; } .slug-result b { font: 600 var(--t-12) var(--f-mono); color: var(--ink); }
+.slug-status { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font: 500 var(--t-11)/1 var(--f-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); }
+.slug-note { font: 400 14px/1.35 var(--f-prose); color: var(--ink-2); quotes: "\201C" "\201D"; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.slug-go { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; font: 600 var(--t-11)/1 var(--f-ui); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); transition: color var(--d-latch), transform var(--d-latch) var(--e-latch); }
+.slug:hover .slug-go { color: var(--lamp-ink); transform: translateX(3px); } .slug.is-loaded .slug-go { color: var(--lamp-ink); transform: none; }
+.slug-tool { position: absolute; right: 4px; bottom: 4px; width: 30px; height: 30px; }
+.slug--edit { background: var(--ink-2); }
+.slug-form { display: grid; gap: 8px; padding: 10px 12px 12px; min-width: 0; } .slug-acts { display: flex; flex-wrap: wrap; gap: 6px; } .slug-acts .btn { height: 30px; padding: 0 10px; } .slug-acts .btn--danger { margin-left: auto; }
+.slug-hint { margin: 0; font-size: var(--t-11); color: var(--ink-3); }
+
+/* ===== the form: numbered steps, the way to run, the name, folds ========================================= */
+.step { display: inline-flex; align-items: center; gap: 10px; } .step i { font: 800 15px/1 var(--f-stencil); font-style: normal; letter-spacing: 0; color: var(--bg); background: var(--ink); min-width: 20px; height: 20px; display: inline-grid; place-items: center; padding-top: 1px; }
+.modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.mode { display: grid; gap: 4px; align-content: start; text-align: left; padding: 9px 11px 10px; border: 1px solid var(--seam-2); background: var(--bg-2); color: var(--ink-2); min-width: 0; transition: border-color var(--d-latch), background var(--d-latch); }
+.mode:hover { border-color: var(--ink-2); } .mode.is-on { background: var(--light); border-color: var(--light); color: #414b4e; }
+.mode-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 800 18px/1 var(--f-stencil); letter-spacing: .04em; text-transform: uppercase; color: var(--ink); } .mode.is-on .mode-name { color: #14181a; }
+.mode-name em { font: 600 9px/1 var(--f-ui); font-style: normal; letter-spacing: .1em; padding: 3px 5px; border: 1px solid var(--lamp); color: var(--lamp-ink); } .mode.is-on .mode-name em { border-color: #a86400; color: #8a5200; }
+.mode-say { font-size: var(--t-11); line-height: 1.4; }
+.filed { display: grid; gap: 6px; padding: 10px 12px; border: 1px dashed var(--seam-2); background: var(--bg-2); min-width: 0; } .filed.is-unnamed .filed-name { color: var(--ink-3); font-family: var(--f-ui); }
+.filed-head { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; min-width: 0; } .filed-name { font: 600 var(--t-13)/1.4 var(--f-mono); color: var(--ink); overflow-wrap: anywhere; min-width: 0; }
+.filed-edit { margin-left: auto; font-size: var(--t-12); white-space: nowrap; } .filed-say { margin: 0; font-size: var(--t-12); color: var(--ink-3); }
+.filed-parts { display: grid; grid-template-columns: 1fr 1.3fr 1fr 1fr; gap: var(--s-3); padding-top: 4px; }
+.fold { border-top: 1px solid var(--seam); min-width: 0; } .fold-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; text-align: left; color: var(--ink-2); min-width: 0; }
+.fold-head .icon { transform: rotate(-90deg); transition: transform var(--d-latch) var(--e-latch); flex: none; } .fold.is-open .fold-head .icon { transform: none; } .fold-head:hover .label { color: var(--ink); }
+.fold-head .label { flex: none; } .fold-say { font-size: var(--t-12); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fold-body { padding: 4px 0 var(--s-3); } .fields--terms > .fold { margin-top: 2px; }
+.lastnote { margin: 10px 0 0; font-size: var(--t-12); color: var(--ink-3); } .lastnote q { font: 400 15px/1.4 var(--f-prose); color: var(--ink-2); quotes: "\201C" "\201D"; }
+
+/* ===== the manifest, the seal and the Operator: beside the form ========================================== */
+.launch .launch-side { grid-template-rows: auto minmax(200px, 1fr); }
+.manifest { display: grid; gap: 4px; min-width: 0; padding-bottom: var(--s-3); border-bottom: 1px solid var(--seam); }
+.manifest-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; } .manifest-from { font-size: var(--t-11); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .manifest-from b { color: var(--lamp-ink); font-weight: 600; }
+.manifest-name { font: 600 var(--t-14)/1.3 var(--f-mono); color: var(--ink); } .manifest-name.is-unnamed, .dock-name.is-unnamed { color: var(--ink-3); font-family: var(--f-ui); font-weight: 400; }
+.manifest-specs { margin: 0; font-size: var(--t-12); color: var(--ink-2); }
+.savepreset { display: grid; gap: 6px; padding-top: var(--s-3); border-top: 1px solid var(--seam); } .savepreset-row { display: flex; flex-wrap: wrap; gap: 6px; } .savepreset-row .btn { flex: 1 1 auto; justify-content: center; }
+.savepreset-form { display: grid; gap: 6px; } .savepreset-in { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
+.savepreset-say { margin: 0; display: flex; gap: 6px; align-items: center; font-size: var(--t-11); color: var(--ink-3); } .savepreset-say b { color: var(--ink); font-weight: 600; }
+
+/* ===== the dock: the seal rides the bottom edge of a narrow screen ======================================= */
+/* The docking animation leaves a transform on what it moves, and a transformed parent would carry the dock off
+   with the page instead of leaving it on the screen's edge. So here the parts dock, not the whole view. */
+.view--machine > .launch { animation: none; } .launch > :not(.dock) { animation: dock var(--d-slide) var(--e-slide) both; }
+.dock { display: none; }
+.seal--compact { height: 54px; min-width: 150px; padding: 0 14px; } .seal--compact .seal-word { font-size: 19px; } .seal--compact .seal-sub { font-size: var(--t-10); }
+@media (max-width: 1180px) {
+  .launch { padding-bottom: 76px; } .launch .launch-side { grid-template-rows: auto; } .launch .intercom { height: 380px; }
+  .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-3); align-items: center; padding: 8px var(--gutter) calc(8px + env(safe-area-inset-bottom, 0px)); background: var(--panel); border-top: 1px solid var(--seam-2); box-shadow: 0 -14px 26px -18px rgba(0, 0, 0, .9); transition: transform var(--d-slide) var(--e-slide); }
+  .dock.is-away { transform: translateY(110%); }
+  .dock-say { display: grid; gap: 3px; text-align: left; min-width: 0; } .dock-name { font: 600 var(--t-13)/1.2 var(--f-mono); color: var(--ink); } .dock-sub { font-size: var(--t-12); color: var(--ink-3); } .dock-sub em { font-style: normal; color: var(--fail); display: inline-flex; gap: 5px; align-items: center; }
+  .filed-parts { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 720px) {
+  .rack-head { flex-direction: column; gap: 0; } .rack-tabs { border-bottom: 1px solid var(--seam); } .rack-tab { flex: 1; justify-content: center; } .rack-tab:last-child { border-right: 0; } .rack-say { padding: 8px 12px; align-self: stretch; }
+  /* on a phone the rack is one row that slides sideways: it must not push the form off the first screen */
+  .rack-row { grid-template-columns: none; grid-template-rows: none; grid-auto-rows: auto; gap: var(--s-2); grid-auto-flow: column; grid-auto-columns: min(78vw, 300px); overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding: var(--s-3) var(--gutter) var(--s-3) var(--s-3); } .rack-row::-webkit-scrollbar { display: none; } .rack-row > * { scroll-snap-align: start; }
+  .rack-row.is-all { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: minmax(0, 1fr); overflow: visible; }
+  .modes { grid-template-columns: 1fr 1fr; } .filed-parts { grid-template-columns: minmax(0, 1fr); } .filed-edit { margin-left: 0; }
+  .seal--compact { min-width: 132px; }
+}
+@media (prefers-reduced-motion: reduce) { .dock, .slug-go { transition: none; } .launch > :not(.dock) { animation: none; } }

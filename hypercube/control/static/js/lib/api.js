@@ -128,6 +128,7 @@ const realApi = {
   resolve: rel,      // addresses the server hands out (screenshots) start with /api/
   logout: () => send('POST', '/api/logout'),
   savePreset: (name, body) => send('PUT', `/api/presets/${encodeURIComponent(name)}`, body),
+  deletePreset: (name) => send('DELETE', `/api/presets/${encodeURIComponent(name)}`),
   operatorEnd: (sid) => fetch(`api/operator/${sid}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {}),
   output: (id) => get(`/api/runs/${id}/output`),
   runContext: (id) => get(`/api/runs/${encodeURIComponent(id)}/context`),   // model log: context by category, prefix breaks, tool-call failures

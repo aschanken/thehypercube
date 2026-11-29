@@ -275,8 +275,8 @@ A web interface over the same `runs/` folder the command line writes, so every r
 Setup is under [Setup](#setup); the API, event streams and every page are in [docs/control-room.md](docs/control-room.md).
 
 - **The cube** (home): every room, what is running, and the hold.
-- **Launch bay**: start a campaign from a form, or describe it to the Operator in words. It checks the config before
-  anything starts.
+- **Launch bay**: start a campaign from a saved preset, from any earlier launch in the history, from a form, or by
+  describing it to the Operator in words. It checks the config before anything starts.
 - **Campaign page**: progress room by room, a stop button, the console of the attempt under way, and the report.
 - **Run page**: any attempt live or replayed (up to 64x), with its console, commands, file changes, model calls,
   grader checks, resources and the files and pictures it left (Output). Room dossiers collect every attempt at one room.

@@ -75,6 +75,9 @@ curl -s -X POST $BASE/api/campaigns -H 'content-type: application/json' -d '{
 ```
 
 `POST $BASE/api/campaigns/validate` checks a config without starting anything (a bad one is a 422 with `fields`).
+`GET $BASE/api/presets` lists the launches Aaron saved by name in the Launch bay: a `saved[]` entry's `config` is a
+whole launch without its note, so adding `notes` and posting it to `/api/campaigns` runs that preset.
+`$BASE/#/launch?preset=<name>` opens the Launch bay with it loaded.
 `GET $BASE/api/campaigns/<id>` follows one; `POST $BASE/api/campaigns/<id>/stop` stops it. If you stop one, tell
 Aaron you did.
 
