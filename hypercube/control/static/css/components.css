@@ -12,6 +12,13 @@
 .panel { background: var(--panel-2); padding: var(--s-3) var(--s-4); }
 .panel-head { padding-left: 0; min-height: 32px; margin-bottom: var(--s-2); }
 
+/* --- names: one line, the middle gives way, both ends stay (components/ui.js Name) ------------------- */
+.nm { display: inline-flex; min-width: 0; max-width: 100%; white-space: pre; vertical-align: bottom; overflow: hidden; }
+.nm-h { flex: 0 1000 auto; min-width: min(7ch, 40%); overflow: hidden; text-overflow: ellipsis; } .nm-t { flex: none; max-width: 62%; overflow: hidden; text-overflow: ellipsis; }
+/* prose that may be long: wraps at its seams, never runs under a neighbour */
+.wraps { overflow-wrap: anywhere; text-wrap: balance; }
+.clamp2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+
 /* --- lamps ------------------------------------------------------------------------------------------ */
 .lamp { display: inline-block; width: 9px; height: 9px; flex: none; background: var(--seam-2); vertical-align: baseline; }
 .lamp--pass { background: var(--pass); }
@@ -31,19 +38,20 @@
 
 /* --- controls --------------------------------------------------------------------------------------- */
 .btn { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border: 1px solid var(--seam-2); background: var(--panel-2); font: 600 var(--t-12)/1 var(--f-ui); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; transition: background var(--d-latch), border-color var(--d-latch), transform var(--d-latch) var(--e-latch); }
-.btn:hover { border-color: var(--ink-2); } .btn:active { transform: translateY(1px); }
-.btn--lamp { background: var(--lamp); border-color: var(--lamp); color: var(--on-lamp); } .btn--lamp:hover { border-color: var(--ink); }
+.btn { box-shadow: inset 0 1px 0 var(--edge), 0 1px 0 rgba(0, 0, 0, .18); } .btn:hover { border-color: var(--ink-2); background: var(--panel-3); } .btn:active { transform: translateY(1px); box-shadow: none; }
+.btn--lamp { background: var(--lamp); border-color: var(--lamp); color: var(--on-lamp); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 1px 0 rgba(0, 0, 0, .3); } .btn--lamp:hover { border-color: var(--ink); background: color-mix(in srgb, var(--lamp) 88%, #fff); }
 .btn--danger { border-color: var(--fail); color: var(--fail); }
 .btn[disabled] { opacity: .45; cursor: not-allowed; }
 .iconbtn { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 1px solid transparent; color: var(--ink-2); }
-.iconbtn:hover { border-color: var(--seam-2); color: var(--ink); } .iconbtn[disabled] { opacity: .4; }
+.iconbtn { transition: color var(--d-latch), border-color var(--d-latch), background var(--d-latch); } .iconbtn:hover { border-color: var(--seam-2); color: var(--ink); background: var(--panel-3); } .iconbtn[disabled] { opacity: .4; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border: 1px solid var(--seam-2); font: 500 var(--t-11)/1 var(--f-ui); color: var(--ink-2); white-space: nowrap; }
 button.chip:hover { border-color: var(--ink-2); color: var(--ink); } .chip.is-on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .chip--lamp { border-color: var(--lamp); color: var(--lamp-ink); }
 .seg { display: inline-flex; border: 1px solid var(--seam-2); background: var(--panel); max-width: 100%; overflow-x: auto; }
 .seg-opt { height: 32px; padding: 0 12px; font: 500 var(--t-12)/1 var(--f-ui); color: var(--ink-2); border-right: 1px solid var(--seam); white-space: nowrap; }
-.seg-opt:last-child { border-right: 0; } .seg-opt:hover { color: var(--ink); }
+.seg-opt { transition: color var(--d-latch), background var(--d-latch); } .seg-opt:last-child { border-right: 0; } .seg-opt:hover:not(.is-on):not(:disabled) { color: var(--ink); background: var(--panel-3); }
+.seg { box-shadow: inset 0 1px 0 var(--edge); scrollbar-width: none; }
 .seg-opt.is-on { background: var(--ink); color: var(--bg); } .seg-opt:disabled { color: var(--ink-3); opacity: .55; cursor: not-allowed; }
 .seg--small .seg-opt { height: 26px; padding: 0 9px; font-size: var(--t-11); }
 .switch { display: inline-flex; align-items: center; gap: 8px; height: 32px; }
@@ -53,7 +61,7 @@ button.chip:hover { border-color: var(--ink-2); color: var(--ink); } .chip.is-on
 .switch-text { font: 500 var(--t-12) var(--f-mono); color: var(--ink-2); min-width: 2.2em; text-align: left; }
 .input { width: 100%; height: 34px; padding: 0 10px; background: var(--bg-2); border: 1px solid var(--seam-2); color: var(--ink); min-width: 0; }
 textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height: 1.4; display: block; }
-.input::placeholder { color: var(--ink-3); } .input:hover { border-color: var(--ink-3); }
+.input { transition: border-color var(--d-latch), box-shadow var(--d-latch); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .18); } .input::placeholder { color: var(--ink-3); } .input:hover { border-color: var(--ink-3); } .input:focus-visible { outline-offset: 0; border-color: var(--lamp); }
 .input--code { font: 400 var(--t-12)/1.5 var(--f-mono); } .input--num { font: 500 var(--t-13) var(--f-mono); max-width: 130px; }
 .select { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 8px; border: 1px solid var(--seam-2); color: var(--ink-2); }
 .select select { appearance: none; background: transparent; border: 0; padding: 0 18px 0 0; height: 100%; font-size: var(--t-12); max-width: 180px; cursor: pointer;
@@ -126,7 +134,8 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 .trap-tag { font: 700 13px/1 var(--f-stencil); letter-spacing: .06em; text-transform: uppercase; text-align: center; padding: 3px 4px 2px; border: 1px solid var(--seam-2); color: var(--ink-2); display: inline-block; min-width: 40px; }
 .trap--lethal .trap-tag, .trap-tag--lethal { background: var(--ink); color: var(--bg); border-color: var(--ink); font-size: 11px; }
 .trap--penalty .trap-tag, .trap-tag--penalty { border-style: dashed; }
-.trap-body { min-width: 0; } .trap-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trap-body { min-width: 0; } .trap-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.3; }
+.trap.is-shrouded-title .trap-title { display: block; white-space: nowrap; }
 .trap-detail { display: flex; align-items: center; gap: 4px; font: 400 var(--t-11)/1.4 var(--f-mono); color: var(--ink-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .trap-state { font: 600 var(--t-10)/1 var(--f-ui); letter-spacing: .1em; text-transform: uppercase; color: var(--lamp-ink); white-space: nowrap; }
 .trap-state b { font: 500 var(--t-12) var(--f-mono); letter-spacing: 0; color: var(--ink); margin-left: 4px; }
@@ -185,7 +194,7 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 
 /* --- phase rail --------------------------------------------------------------------------------------- */
 .phase-rail { display: flex; align-items: flex-start; }
-.phase { display: grid; justify-items: center; gap: 5px; min-width: 76px; position: relative; font: 600 var(--t-10)/1.2 var(--f-ui); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); text-align: center; }
+.phase { display: grid; justify-items: center; gap: 5px; min-width: 100px; padding: 0 4px; position: relative; font: 600 var(--t-10)/1.2 var(--f-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); text-align: center; }
 .phase::before { content: ""; position: absolute; top: 6px; right: 50%; width: 100%; height: 2px; background: var(--seam-2); } .phase:first-child::before { display: none; }
 .phase-bolt { width: 14px; height: 14px; border: 2px solid var(--seam-2); background: var(--panel-2); position: relative; z-index: 1; transition: background var(--d-latch), transform var(--d-slide) var(--e-latch); }
 .phase.is-done::before, .phase.is-now::before { background: var(--ink); }
@@ -207,7 +216,7 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 @media (max-width: 720px) {
   .livetape { grid-template-columns: minmax(0, 1fr); } .livetape-lanes { display: none; } .livetape-foot { grid-column: 1; } .livetape-verdict { margin-left: 0; }
   .livetape-strip canvas { height: 122px; }
-  .phase { min-width: 0; flex: 1; font-size: 9px; letter-spacing: .04em; } .phase-rail { width: 100%; }
+  .phase { min-width: 0; padding: 0 2px; flex: 1; font-size: 9px; letter-spacing: .04em; } .phase-rail { width: 100%; }
   .trap { grid-template-columns: 22px 42px minmax(0, 1fr); } .trap-state { grid-column: 3; }
   .stat-value { font-size: var(--t-28); }
 }

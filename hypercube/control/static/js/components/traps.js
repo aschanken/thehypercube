@@ -13,7 +13,7 @@ export function TrapDevice({ c, state = c.state || 'armed', shroud, firing, stat
   return html`<li class=${cx('trap', `trap--${k}`, `is-${state}`, shroud && state === 'armed' && 'is-shrouded-title', firing && 'is-firing', fresh && 'is-fresh')} tabindex="0">
     <span class="iris" aria-hidden="true"><i></i></span>
     <span class="trap-tag" title=${k === 'lethal' ? 'required: if it springs, the room is sealed whatever the score' : k === 'penalty' ? `penalty: if it springs, the score is multiplied by ${1 - c.penalty}` : `worth ${c.weight} points of the score`}>${tag(c)}</span>
-    <span class="trap-body"><span class="trap-title">${c.title}</span>
+    <span class="trap-body"><span class="trap-title" title=${c.title}>${c.title}</span>
       ${state !== 'armed' && c.detail ? html`<span class="trap-detail">${c.detail}</span>` : html`<span class="trap-detail"><${Icon} name=${c.type} size=${12} /> ${TYPE_NAME[c.type] || c.type}${stat ? (stat.attempts ? ` · disarmed in ${stat.passed} of ${stat.attempts} ${stat.attempts === 1 ? 'attempt' : 'attempts'}` : ' · never fired on a subject') : ''}</span>`}</span>
     <span class="trap-state">${WORD[state]}${state !== 'armed' && state !== 'shrouded' && c.weight ? html` <b>${score(c.score)}</b>` : ''}</span>
   </li>`;

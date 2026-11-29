@@ -3,7 +3,7 @@
 // springs most there.
 import { html, cx, useState } from '../../lib/h.js';
 import { rooms } from '../../lib/store.js';
-import { Seg } from '../ui.js';
+import { Seg, Name } from '../ui.js';
 import { usd, pct, score, mins, compact, plural } from '../../lib/fmt.js';
 import { realSeries, sidOf, tally, frac, poolCell, poolStat, RoomCell, Stamps, BayKeys, SortTh, bySort } from './parts.js';
 
@@ -36,7 +36,7 @@ export function MatrixLens({ subs, ctx }) {
       ${rooms.value.map((r) => html`<th key=${r.id} class=${cx('ax-matrix-room', col?.id === r.id && 'is-sorted')} aria-sort=${col?.id === r.id ? (sort.d < 0 ? 'descending' : 'ascending') : undefined}><button type="button" title=${`${r.title}: sort by this room`} onClick=${() => setSort(sort.k === `room:${r.id}` ? { k: sort.k, d: -sort.d } : { k: `room:${r.id}`, d: -1 })}>${r.designation}</button></th>`)}
       ${th('rate', 'Attempts', 'Attempts cleared, of attempts graded')}${th('clean', 'Clean', 'Rooms where every attempt cleared')}${th('score', 'Mean', 'Mean score of the attempts')}${th('time', 'Time', 'Mean agent time an attempt', 1)}${th('tokens', 'Tokens', 'Tokens, every attempt together', 1)}${th('cost', 'Cost', 'Cost, every attempt together', 1)}<th></th></tr></thead>
       <tbody>${sorted.map(({ sub, pool, st, cells }) => html`<tr key=${sub.key} class=${cx(sub.baseline && 'is-baseline', sub.live && 'is-live')}>
-        <th scope="row"><div class="ax-matrix-who"><b title=${sub.labels?.length ? `filed as ${sub.labels.join(', ')}` : ''}>${sub.model}</b><span>${[sub.harness, ...sub.setup].join(' · ')}${show === 'all' ? ` · ${plural(pool.length, 'series', 'series')}` : pool[0].number ? ` · series ${pool[0].number}` : ''}</span></div><span class="ax-matrix-stamps"><${Stamps} sub=${sub} /></span></th>
+        <th scope="row"><div class="ax-matrix-who"><b><${Name} text=${sub.model} tail=${12} title=${sub.labels?.length ? `${sub.model}, filed as ${sub.labels.join(', ')}` : sub.model} /></b><span>${[sub.harness, ...sub.setup].join(' · ')}${show === 'all' ? ` · ${plural(pool.length, 'series', 'series')}` : pool[0].number ? ` · series ${pool[0].number}` : ''}</span></div><span class="ax-matrix-stamps"><${Stamps} sub=${sub} /></span></th>
         ${rooms.value.map((r) => html`<td key=${r.id} class=${cx(col?.id === r.id && 'is-col')}><${RoomCell} small room=${r} cell=${cells[r.id]} /></td>`)}
         <td class="num">${st.attempts ? html`<b>${st.passed}/${st.attempts}</b> <small>${pct(st.rate)}</small>` : '–'}</td><td class="num">${st.entered ? `${st.clean}/${st.entered}` : '–'}</td><td class="num">${score(st.mean_score)}</td>
         <td class="num">${st.attempts && st.agent_s ? mins(st.agent_s / st.attempts) : '–'}</td><td class="num">${compact(st.tokens)}</td><td class="num">${usd(st.cost_usd)}</td>

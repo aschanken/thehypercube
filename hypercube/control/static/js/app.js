@@ -4,7 +4,7 @@ import { html, render, cx, useState, useEffect } from './lib/h.js';
 import { FIXTURES } from './lib/api.js';
 import { session, liveRuns, hold, boot, bootError, des, link, notices, dismiss, notifyOn, notifyState, toggleNotify } from './lib/store.js';
 import { soundOn, toggleSound } from './lib/sound.js';
-import { Mark, Icon, Lamp, Fault, Loading } from './components/ui.js';
+import { Mark, Icon, Lamp, Fault, Loading, Name } from './components/ui.js';
 import { HoldControl, HoldBar } from './components/hold.js';
 import { Dispatch } from './components/dispatch.js';
 import { CubeView } from './views/cube.js';
@@ -37,13 +37,13 @@ function TopBar({ tab }) {
     <a class="brand" href="#/" aria-label="TheHypercube, home"><${Mark} /><span>TheHypercube</span></a>
     <nav aria-label="Main">${nav.map(([id, href, name]) => html`<a href=${href} class=${cx(tab === id && 'is-here')} aria-current=${tab === id ? 'page' : undefined}>${name}</a>`)}</nav>
     <span class="topbar-right">
-      ${live.length ? html`<a class="livechip" href=${`#/run/${live[0].run_id}`}><${Lamp} state="live" pulse /><span>room ${des(live[0].task)}</span><b>${live[0].label}</b></a>` : html`<span class="livechip is-idle"><${Lamp} state="off" /><span>idle</span></span>`}
+      ${live.length ? html`<a class="livechip livechip--run" href=${`#/run/${live[0].run_id}`} title=${`Room ${des(live[0].task)} is occupied by ${live[0].label}${live.length > 1 ? `, and ${live.length - 1} more ${live.length > 2 ? 'rooms are' : 'room is'} occupied` : ''}`}><${Lamp} state="live" pulse /><span>room ${des(live[0].task)}</span><b><${Name} text=${live[0].label} tail=${12} title=${false} /></b>${live.length > 1 && html`<i class="livechip-more">+${live.length - 1}</i>`}</a>` : html`<span class="livechip is-idle"><${Lamp} state="off" /><span>idle</span></span>`}
       ${s?.signed_in && html`<${HoldControl} />`}
       ${link.value === 'lost' && html`<span class="livechip is-lost" role="status" title="The connection to the server dropped. The page keeps trying; what you see may be stale."><${Lamp} state="fail" pulse /><span>reconnecting</span></span>`}
-      ${s?.signed_in && html`<button type="button" class="qd-open" title="Go to a room, a subject, a campaign or a report" aria-label="Quick dispatch" onClick=${() => dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))}>go to<kbd>/</kbd></button>`}
+      ${s?.signed_in && html`<button type="button" class="qd-open" title="Go to a room, a subject, a campaign or a report" aria-label="Quick dispatch" onClick=${() => dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))}><span>go to</span><kbd>/</kbd></button>`}
       ${notifyState() !== 'unsupported' && html`<button type="button" class="iconbtn" aria-pressed=${String(notifyOn.value)} disabled=${notifyState() === 'denied'} aria-label=${notifyOn.value ? 'Browser notifications on' : 'Browser notifications off'} title=${notifyState() === 'denied' ? 'Notifications are blocked for this site in the browser' : notifyOn.value ? 'Notifying when a campaign ends or a report is filed' : 'Notify me when a campaign ends or a report is filed'} onClick=${toggleNotify}><${Icon} name=${notifyOn.value ? 'bell' : 'belloff'} /></button>`}
       <button type="button" class="iconbtn" aria-pressed=${String(soundOn.value)} aria-label=${soundOn.value ? 'Sound on' : 'Sound off'} title="Sound" onClick=${toggleSound}><${Icon} name=${soundOn.value ? 'sound' : 'mute'} /></button>
-      ${s?.signed_in && s.claude?.access && html`<a class="livechip is-idle" href="#/airlock" title="How the Operator and the Warden reach Claude. Press to change it."><${Lamp} state=${s.claude.ready ? (s.claude.access.using === 'key' ? 'live' : 'pass') : 'fail'} /><span>Claude</span><b>${s.claude.access.using === 'key' ? 'API key' : 'sign-in'}</b></a>`}
+      ${s?.signed_in && s.claude?.access && html`<a class="livechip is-idle livechip--claude" href="#/airlock" title=${`The Operator and the Warden reach Claude by ${s.claude.access.using === 'key' ? 'API key' : 'sign-in'}${s.claude.ready ? '' : ', which is not answering'}. Press to change it.`}><${Lamp} state=${s.claude.ready ? (s.claude.access.using === 'key' ? 'live' : 'pass') : 'fail'} /><span>Claude</span><b>${s.claude.access.using === 'key' ? 'API key' : 'sign-in'}</b></a>`}
       ${s?.signed_in && html`<a class="who" href="#/airlock" title=${`Signed in by ${s.method === 'key' ? 'access key' : s.method}`}>${s.method === 'key' ? 'signed in' : String(s.name || s.user || '').split('@')[0]}</a>`}
     </span></header>`;
 }

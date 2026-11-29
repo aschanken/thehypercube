@@ -1169,3 +1169,19 @@ def test_the_served_console_tidies_status_lines_but_the_recording_keeps_them(cli
     assert '\\"busy\\"' in (d / "console.cast").read_text()
     tail = c.get("/api/runs/fix-failing-tests-console-9/console/stream").text
     assert '\\"busy\\"' not in tail and "planning" in tail
+
+
+def test_long_names_and_untimed_actions_do_not_break_the_pages():
+    """Three things the interface must keep whatever a run is called: an action with no duration (a command still
+    running when the room seals) draws as a dash instead of stopping the run page; long names give up their middle,
+    not their end, so two subjects that differ only in their last words stay apart; and the top bar never wraps."""
+    static = Path(__file__).resolve().parents[1] / "hypercube" / "control" / "static"
+    run = (static / "js" / "views" / "run.js").read_text()
+    assert "a.dur == null" in run and "link === 'missing'" in run
+    ui = (static / "js" / "components" / "ui.js").read_text()
+    assert "export const Name" in ui and "export const split" in ui
+    for page in ("app.js", "views/cube.js", "views/room.js", "components/archive/ledger.js", "components/archive/matrix.js"):
+        assert "${Name}" in (static / "js" / page).read_text(), page
+    base = (static / "css" / "base.css").read_text()
+    assert ".topbar, .topbar a, .topbar button { white-space: nowrap; }" in base
+    assert "?tab=output" in (static / "js" / "views" / "room.js").read_text()

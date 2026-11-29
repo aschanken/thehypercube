@@ -4,7 +4,7 @@ import { html, cx, useState, useEffect, useMemo, useRef } from '../lib/h.js';
 import { api } from '../lib/api.js';
 import { rooms, campaigns, liveRuns, onPulse, des, hold } from '../lib/store.js';
 import { Structure } from '../components/structure.js';
-import { Plate, Lamp, Numeral, Outcome, Btn, Icon, Empty, Fault, Loading, useAsync, Vernier, Progress } from '../components/ui.js';
+import { Plate, Lamp, Numeral, Outcome, Btn, Icon, Empty, Fault, Loading, useAsync, Vernier, Progress, Name } from '../components/ui.js';
 import { ago, clockStr, mins, pct, score, lane, usd, isBase, voided, outcome, plural, campWord, lostModel } from '../lib/fmt.js';
 import { modelLine, bare } from '../components/modelwatch.js';
 
@@ -32,7 +32,7 @@ function Occupied({ run }) {
   return html`<a class="occupied" href=${`#/run/${run.run_id}`}>
     <${Numeral} n=${room?.designation} />
     <div class="occupied-body"><div class="occupied-title">${run.title}</div>
-      <div class="occupied-sub"><${Lamp} state="live" pulse /> <b>${run.label}</b> · ${run.phase === 'agent' ? 'subject inside' : run.phase}</div>
+      <div class="occupied-sub"><${Lamp} state="live" pulse /><b>${run.label}</b></div><div class="occupied-phase">${run.phase === 'agent' ? 'subject inside' : run.phase}</div>
       <${Vernier} value=${run.agent_s} max=${run.budget_s} ticks=${Math.round(run.budget_s / 60)} marks=${[{ at: run.budget_s * 0.8, tone: 'warn' }]} label="time used" />
       <div class="occupied-nums"><span><b>${clockStr(left)}</b> left</span><span><b>${run.commands}</b> commands</span></div>
       <${Ticker} runId=${run.run_id} /></div>
@@ -41,7 +41,7 @@ function Occupied({ run }) {
 
 const CampaignRow = ({ c }) => html`<a class="crow" href=${`#/campaign/${c.id}`}>
   <${Lamp} state=${c.status === 'running' ? 'live' : c.status === 'queued' ? 'off' : c.status === 'paused' ? 'paused' : c.status === 'stopped' && !c.progress.done ? 'stopped' : c.status === 'failed' && !c.progress.done ? 'lost' : c.progress.failed ? (c.progress.passed ? 'mixed' : 'fail') : 'pass'} pulse=${c.status === 'running'} />
-  <span class="crow-label">${c.label}</span>
+  <span class="crow-label"><${Name} text=${c.label} /></span>
   <${Progress} class="crow-prog" p=${c.progress} live=${c.status === 'running' ? (c.current || []).length : 0} />
   <span class="crow-num">${c.status === 'queued' ? `${c.progress.total} attempts` : c.status === 'paused' ? `${c.progress.done}/${c.progress.total} graded` : c.status === 'stopped' || c.status === 'failed' ? `${c.status} · ${c.progress.passed}/${c.progress.total}` : `${c.progress.passed}/${c.progress.total}`}</span>
   <span class="crow-when">${c.status === 'queued' ? (hold.value?.held ? 'held' : 'queued') : c.status === 'running' ? campWord(c) : c.status === 'paused' ? campWord(c) : ago(c.ended || c.started)}</span></a>`;
@@ -74,7 +74,7 @@ export function CubeView() {
           <optgroup label="by one subject's results">${subjects.map((s) => html`<option value=${`subject:${s.label}`}>${s.label}</option>`)}</optgroup></select></label>`}>
       <ol class="roomlist">${sorted.map((r) => { const s = subject && bySubject.get(subject)?.get(r.id); return html`<li key=${r.id}>
         <a class=${cx('roomrow', hot === r.id && 'is-hot', occupied.includes(r.id) && 'is-live')} href=${`#/room/${r.id}`} onMouseEnter=${() => setHot(r.id)} onMouseLeave=${() => setHot(null)} onFocus=${() => setHot(r.id)} onBlur=${() => setHot(null)}>
-          <${Numeral} n=${r.designation} /><span class="roomrow-main"><span class="roomrow-title">${r.title}</span><span class="roomrow-sub">${r.category} · ${r.difficulty}${occupied.includes(r.id) ? html` · <em>occupied</em>` : ''}</span></span>
+          <${Numeral} n=${r.designation} /><span class="roomrow-main"><span class="roomrow-title" title=${r.title}>${r.title}</span><span class="roomrow-sub">${r.category} · ${r.difficulty}${occupied.includes(r.id) ? html` · <em>occupied</em>` : ''}</span></span>
           <span class="roomrow-rec">${s ? html`<${Lamp} state=${s.passed ? 'pass' : 'fail'} /><b>${score(s.score)}</b>` : subject ? html`<span class="dim">–</span>` : html`<span class="pips">${pips(r).map((p) => html`<i class=${`is-${p}`}></i>`)}</span><b class=${r.record.attempts ? '' : 'dim'}>${r.record.attempts ? `${r.record.passes}/${r.record.attempts}` : 'unvisited'}</b>`}</span>
         </a></li>`; })}</ol>
     <//>
@@ -86,12 +86,12 @@ export function CubeView() {
       <${Structure} rooms=${list} order=${order} docked=${occupied} lamp=${lampOf} hot=${hot} onHot=${setHot} href=${(r) => `#/room/${r.id}`} pips=${pips} roomOfRun=${(id) => live.find((r) => r.run_id === id)?.task} />
       ${focus && html`<div class="readout" aria-live="polite">
         <${Numeral} n=${focus.designation} class="numeral--xl" />
-        <div class="readout-body"><div class="readout-title">${focus.title}</div><div class="readout-sub">${focus.summary}</div></div>
+        <div class="readout-body"><div class="readout-title" title=${focus.title}>${focus.title}</div><div class="readout-sub">${focus.summary}</div></div>
         <dl class="readout-facts">
           <div><dt>Cleared</dt><dd>${focus.record.attempts ? html`${focus.record.passes}<small>/${focus.record.attempts}</small>` : '–'}</dd></div>
           <div><dt>Traps</dt><dd>${focus.checks.length}<small> · ${focus.checks.filter((c) => c.required).length} lethal</small></dd></div>
           <div><dt>Clock</dt><dd>${focus.limits.timeout_minutes}<small> min</small></dd></div>
-          <div><dt>Best</dt><dd class="readout-best">${focus.record.best ? html`${focus.record.best.label}<small> ${score(focus.record.best.score)} in ${mins(focus.record.best.agent_s)}</small>` : '–'}</dd></div>
+          <div><dt>Best</dt><dd class="readout-best">${focus.record.best ? html`<${Name} text=${focus.record.best.label} /><small>${score(focus.record.best.score)} in ${mins(focus.record.best.agent_s)}</small>` : '–'}</dd></div>
         </dl></div>`}
     </section>
 

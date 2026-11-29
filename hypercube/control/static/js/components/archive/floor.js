@@ -53,7 +53,7 @@ function Card({ sub, at, setAt, all, hot, setHot, ctx, open, setOpen }) {
   return html`<article class=${cx('ax-card', sub.live ? 'is-live' : fresh && 'is-fresh', sub.baseline && 'is-baseline', mine && 'has-tray')}>
     <div class="ax-card-top"><span class="ax-harness">${sub.harness}</span><${Stamps} sub=${sub} />
       <span class="ax-when">${liveRoom ? html`<a href=${`#/run/${sub.live.run_id}`}>inside room ${liveRoom.designation} now</a>` : ago(iso(sub.last_ts))}</span></div>
-    <h4 class="ax-model" title=${sub.labels?.length ? `filed as ${sub.labels.join(', ')}` : ''}>${sub.model}</h4>
+    <h4 class=${cx('ax-model', String(sub.model).length > 26 ? 'is-longer' : String(sub.model).length > 16 && 'is-long')} title=${sub.labels?.length ? `filed as ${sub.labels.join(', ')}` : ''}>${sub.model}</h4>
     <div class="ax-setup">${sub.setup.length ? sub.setup.map((t) => html`<span class="ax-tag">${t}</span>`) : html`<span class="ax-none">default setup</span>`}</div>
     <div class="ax-floorwrap"><div class="ax-floor" style=${`--cols:${cols}`} onMouseLeave=${() => setHot(null)}>${floor.map((f) => html`<${RoomCell} key=${f.room.id} room=${f.room} cell=${f.cell} old=${f.old} ch=${f.ch} hot=${hot === f.room.id} onHot=${setHot} onOpen=${(id) => setOpen(mine && open.room === id ? null : { key: sub.key, room: id })} />`)}</div>
       ${mine?.cell && html`<${Tray} room=${mine.room} cell=${mine.cell} ctx=${ctx} close=${() => setOpen(null)} />`}</div>

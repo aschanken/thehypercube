@@ -45,14 +45,14 @@ const RUN_EVENTS = ['hello', 'phase', 'action.start', 'action.end', 'file', 'say
 // reopened with a growing delay; a replay resumes from where the page had got to.
 function runStream(id, { replay = false, speed = 1, start = 0, at = () => 0 }, onBatch) {
   const pump = framePump(onBatch);
-  let es = null, caught = false, ended = false, closed = false, paused = false, tries = 0, timer = 0;
+  let es = null, caught = false, ended = false, closed = false, paused = false, tries = 0, timer = 0, met = false;
   const url = (from) => `/api/runs/${encodeURIComponent(id)}/live${qs({ replay: replay ? 1 : 0, speed: replay ? speed : null, start: replay && from > 0 ? Math.floor(from) : null })}`;
   const open = (from) => {
     clearTimeout(timer); es?.close(); caught = false;
     es = new EventSource(rel(url(from)), { withCredentials: true });
     RUN_EVENTS.forEach((t) => es.addEventListener(t, (e) => {
       const d = JSON.parse(e.data);
-      if (t === 'hello') { tries = 0; caught = false; }
+      if (t === 'hello') { tries = 0; caught = false; met = true; }
       if (t === 'caught_up') { caught = true; pump.push('_caught', d); return; }
       if (t === 'end') { ended = true; es.close(); }
       pump.push(t, d, !caught);
@@ -61,6 +61,8 @@ function runStream(id, { replay = false, speed = 1, start = 0, at = () => 0 }, o
       es.close();
       if (ended || closed || paused) return;
       pump.push('_lost', { tries: ++tries });
+      // a stream that never opened may be a run that does not exist: ask once, and stop knocking if so
+      if (!met && tries === 1) fetch(rel(`/api/runs/${encodeURIComponent(id)}`), { credentials: 'same-origin' }).then((r) => { if (r.status === 404 && !closed) { closed = true; clearTimeout(timer); pump.push('_missing', {}); } }, () => {});
       timer = setTimeout(() => open(replay ? at() : 0), Math.min(8000, 800 * 2 ** Math.min(tries, 4)));
     };
   };

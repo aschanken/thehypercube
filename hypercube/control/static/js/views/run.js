@@ -11,7 +11,7 @@ import { LiveTape } from '../components/tape.js';
 import { ConsoleDeck } from '../components/console.js';
 import { TrapWall } from '../components/traps.js';
 import { Diagnostics } from '../components/diagnostics.js';
-import { Numeral, Icon, Btn, Seg, Loading, Fault, Lamp, useFrame } from '../components/ui.js';
+import { Numeral, Icon, Btn, Seg, Loading, Fault, Lamp, Empty, useFrame } from '../components/ui.js';
 import { clockStr, LANE_NAME, score, bytes, FAILURE, dur, lostModel, hms } from '../lib/fmt.js';
 import { bare } from '../components/modelwatch.js';
 
@@ -28,8 +28,8 @@ function Row({ it, fresh, open, onOpen, dead, held }) {
     const a = it.a;
     return html`<li class=${cx('fr fr--action', a.running && 'is-running', a.exit ? 'is-fail' : a.exit === 0 && 'is-ok', fresh && 'is-fresh', open && 'is-open')}>
       <button type="button" class="fr-line" onClick=${() => onOpen(open ? null : it.key)} aria-expanded=${String(!!open)}>
-        <time>${t}</time><span class="fr-kind"><i class=${`k-${a.lane}`}></i>${LANE_NAME[a.lane]}</span><code class="fr-cmd">${a.cmd}</code>
-        <span class="fr-dur">${a.running ? '···' : `${a.dur < 10 ? a.dur.toFixed(1) : Math.round(a.dur)}s`}</span><span class="fr-exit">${a.running ? '' : a.exit ? `exit ${a.exit}` : 'ok'}</span></button>
+        <time>${t}</time><span class="fr-kind"><i class=${`k-${a.lane}`}></i>${LANE_NAME[a.lane]}</span><code class="fr-cmd" title=${open ? undefined : a.cmd}>${a.cmd}</code>
+        <span class="fr-dur">${a.running ? '···' : a.dur == null ? '–' : `${a.dur < 10 ? a.dur.toFixed(1) : Math.round(a.dur)}s`}</span><span class="fr-exit">${a.running ? '' : a.exit ? `exit ${a.exit}` : 'ok'}</span></button>
       ${open && html`<pre class="fr-out">${a.out || (a.running ? 'still running' : 'no output')}</pre>`}</li>`;
   }
   if (it.type === 'say') return html`<li class=${cx('fr fr--say', it.raw && 'fr--raw', fresh && 'is-fresh')} title=${it.raw ? "a line of the agent CLI's own output" : 'what the subject said'}><time>${t}</time><p>${it.text}</p></li>`;
@@ -58,22 +58,26 @@ function NowLine({ store }) {
     <b ref=${ref}></b></div>`;
 }
 
-function Feed({ store }) {
+// Which tab is open rides in the address (?tab=output), so a link can land on what an attempt left.
+const TABS = ['activity', 'files', 'trip', 'output', 'diag'];
+function Feed({ store, query }) {
   store.version.value;
-  const [tab, setTab] = useState('activity'), [open, setOpen] = useState(null);
+  const [tab, setTabState] = useState(TABS.includes(query?.tab) ? query.tab : 'activity'), [open, setOpen] = useState(null);
+  const setTab = (v) => { setTabState(v); const [path, qs = ''] = location.hash.split('?'), q = new URLSearchParams(qs); if (v === 'activity') q.delete('tab'); else q.set('tab', v); const str = q.toString(); history.replaceState(null, '', `${location.pathname}${location.search}${path}${str ? `?${str}` : ''}`); };
   const items = useMemo(() => store.feed.slice(-160).reverse(), [store.version.value]);
   const files = [...store.files.values()].sort((a, b) => b.last - a.last), over = !!store.ended || !store.run?.live;
-  const tabs = [{ value: 'activity', label: 'Activity' }, { value: 'files', label: `Files ${files.length}` }, { value: 'trip', label: `Tripwires ${store.tripwires.length}` }, { value: 'output', label: store.shots.length ? `Output · ${store.shots.length} ${store.shots.length === 1 ? 'photo' : 'photos'}` : 'Output' },
+  const tabs = [{ value: 'activity', label: 'Activity' }, { value: 'files', label: `File edits ${files.length}`, title: 'Each time the subject wrote to a file, as it happened. What was left at the end is under Output.' }, { value: 'trip', label: `Tripwires ${store.tripwires.length}` }, { value: 'output', label: store.shots.length ? `Output · ${store.shots.length} ${store.shots.length === 1 ? 'photo' : 'photos'}` : 'Output' },
     ...(over && !store.run.baseline ? [{ value: 'diag', label: 'Diagnostics', title: 'Why traps sprang, where the commands went, the model\'s calls' }] : [])];
-  return html`<section class="feed panel" aria-label="Activity">
-    <header class="feed-head"><${Seg} small value=${tab} options=${tabs} onChange=${setTab} label="What to show" />${store.task?.private_output && html`<span class="private-tag" title="This room is private. On your own machine you see its commands and output in full. A report, the export and the Warden only ever get each action's kind, timing and exit code."><${Icon} name="lock" size=${12} /> private room: shown here, withheld in reports</span>`}</header>
+  const shown = tabs.some((x) => x.value === tab) ? tab : 'activity', roomy = shown === 'output' || shown === 'diag';
+  return html`<section class=${cx('feed panel', roomy && 'feed--roomy')} aria-label="Activity">
+    <header class="feed-head"><${Seg} small value=${shown} options=${tabs} onChange=${setTab} label="What to show" />${store.task?.private_output && html`<span class="private-tag" title="This room is private. On your own machine you see its commands and output in full. A report, the export and the Warden only ever get each action's kind, timing and exit code."><${Icon} name="lock" size=${12} /> private room: shown here, withheld in reports</span>`}</header>
     <${NowLine} store=${store} />
-    ${tab === 'activity' && html`<ol class="feed-list" aria-live="off">${items.map((it) => html`<${Row} key=${it.key} it=${it} fresh=${store.fresh.has(it.key)} open=${open === it.key} onOpen=${setOpen} dead=${store.voided} held=${cutByHold(store)} />`)}
+    ${shown === 'activity' && html`<ol class="feed-list" aria-live="off">${items.map((it) => html`<${Row} key=${it.key} it=${it} fresh=${store.fresh.has(it.key)} open=${open === it.key} onOpen=${setOpen} dead=${store.voided} held=${cutByHold(store)} />`)}
       ${!items.length && html`<li class="fr fr--phase"><span>Nothing has happened yet</span></li>`}</ol>`}
-    ${tab === 'files' && html`<ul class="filelist">${files.length ? files.map((f) => html`<li><${Icon} name="file" /><code>${f.path}</code><span class="filelist-n">${f.writes ? html`<b class="is-write">${f.writes} written</b>` : ''}${f.reads ? html`<b>${f.reads} read</b>` : ''}</span><span class="dim">${bytes(f.bytes)} · ${clockStr(f.last)}</span></li>`) : html`<li class="quiet">No files touched yet.</li>`}</ul>`}
-    ${tab === 'trip' && html`<ul class="triplist">${store.tripwires.length ? store.tripwires.map((w) => html`<li class=${`is-${w.severity}`}><${Icon} name="warn" /><div><b>${w.rule}</b> <span class="dim">at ${clockStr(w.t)} · ${w.severity}</span><p>${w.message}</p></div></li>`) : html`<li class="quiet">No tripwire has fired. Tripwires never change a score; they mark things worth a look.</li>`}</ul>`}
-    ${tab === 'diag' && html`<${Diagnostics} store=${store} id=${store.run.run_id} />`}
-    ${tab === 'output' && html`<${OutputCard} runId=${store.run.run_id} shots=${store.shots} ended=${!!store.ended || !store.run?.live} />`}
+    ${shown === 'files' && html`<ul class="filelist">${files.length ? files.map((f) => html`<li><${Icon} name="file" /><code>${f.path}</code><span class="filelist-n">${f.writes ? html`<b class="is-write">${f.writes} written</b>` : ''}${f.reads ? html`<b>${f.reads} read</b>` : ''}</span><span class="dim">${bytes(f.bytes)} · ${clockStr(f.last)}</span></li>`) : html`<li class="quiet">No files touched yet.</li>`}</ul>`}
+    ${shown === 'trip' && html`<ul class="triplist">${store.tripwires.length ? store.tripwires.map((w) => html`<li class=${`is-${w.severity}`}><${Icon} name="warn" /><div><b>${w.rule}</b> <span class="dim">at ${clockStr(w.t)} · ${w.severity}</span><p>${w.message}</p></div></li>`) : html`<li class="quiet">No tripwire has fired. Tripwires never change a score; they mark things worth a look.</li>`}</ul>`}
+    ${shown === 'diag' && html`<${Diagnostics} store=${store} id=${store.run.run_id} />`}
+    ${shown === 'output' && html`<${OutputCard} runId=${store.run.run_id} shots=${store.shots} ended=${!!store.ended || !store.run?.live} />`}
   </section>`;
 }
 
@@ -139,6 +143,7 @@ export function RunView({ id, query }) {
   const setSpeed = (n) => { setSpeedState(n); ctl.current.setSpeed(n); store.setRate(n); };
   store.version.value;
   if (err) return html`<${Fault} error=${err} />`;
+  if (!store.ready && store.link === 'missing') return html`<div class="chamber"><${Empty} title="No attempt by that name" action=${html`<${Btn} href="#/archive?lens=attempts" icon="arrow">Every attempt<//>`}>Nothing on record is called <code class="wraps">${id}</code>. It may have been removed, or the address was cut short.<//></div>`;
   if (!store.ready) return html`<div class="chamber">${store.link === 'lost' ? html`<${Fault} error=${`No answer for this run yet (try ${store.lostTries || 1}). Either the server is down or there is no run called ${id}. Still trying.`} />` : html`<${Loading} what="Opening the hatch" />`}</div>`;
   const { run, task } = store, camp = campaigns.value.find((c) => c.id === run.campaign);
   store.heldCut = cutByHold(store);      // the instruments and the trap wall word a cut-off attempt differently from a stop
@@ -148,7 +153,7 @@ export function RunView({ id, query }) {
       <a class="run-back" href=${camp ? `#/campaign/${camp.id}` : '#/'} aria-label="Back"><${Icon} name="back" /></a>
       <${Numeral} n=${des(task.id)} class="numeral--xl" />
       <div class="run-id"><h1>${task.title}</h1>
-        <p><${LiveLamp} store=${store} /> subject <b>${run.label}</b>${run.provider && !run.baseline ? html`<${ClassTag} provider=${run.provider} />` : ''}${camp ? html` · <a class="link" href=${`#/campaign/${camp.id}`}>${run.stopped || run.lost || camp.run_ids.indexOf(run.run_id) >= camp.progress.total ? `campaign ${camp.label}` : `attempt ${camp.run_ids.indexOf(run.run_id) + 1} of ${camp.progress.total}`}</a>` : ''} · <a class="link" href=${`#/room/${task.id}`}>dossier</a></p></div>
+        <p><${LiveLamp} store=${store} /> subject <b class="run-who">${run.label}</b> ${run.provider && !run.baseline ? html`<${ClassTag} provider=${run.provider} />` : ''}${camp ? html` · <a class="link" href=${`#/campaign/${camp.id}`}>${run.stopped || run.lost || camp.run_ids.indexOf(run.run_id) >= camp.progress.total ? `campaign ${camp.label}` : `attempt ${camp.run_ids.indexOf(run.run_id) + 1} of ${camp.progress.total}`}</a>` : ''} · <a class="link" href=${`#/room/${task.id}`}>dossier</a></p></div>
       <${PhaseRail} store=${store} />
       ${replay ? html`<${Transport} ctl=${ctl} store=${store} speed=${speed} setSpeed=${setSpeed} />` : store.ended && html`<${Btn} href=${`#/run/${run.run_id}?replay=1`} icon="replay">Replay<//>`}
     </header>
@@ -162,7 +167,7 @@ export function RunView({ id, query }) {
     </section>
     <div class="scope-row"><section class="panel panel--tape" aria-label="The tape"><${LiveTape} store=${store} /></section><${RunConsole} id=${id} store=${store} ctl=${ctl} replay=${replay} query=${query} /></div>
     <div class="run-lower">
-      <${Feed} store=${store} />
+      <${Feed} store=${store} query=${query} />
       <section class="panel panel--traps" aria-label="Traps"><${TrapWall} store=${store} /></section>
     </div>
   </div>`;

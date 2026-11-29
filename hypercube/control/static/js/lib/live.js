@@ -69,7 +69,8 @@ export function createRunStore() {
       switch (type) {
         case 'hello': reset(d); break;
         case '_sync': if (s.phase === 'agent') s.anchor = { t: Math.max(0, d.at - d.t0), at: performance.now() }; break;
-        case '_lost': s.link = 'lost'; s.lostTries = d.tries || 1; s.anchor = { t: s.now(), at: performance.now() }; s.held = true; break;
+        case '_missing': s.link = 'missing'; break;
+        case '_lost': if (s.link === 'missing') break; s.link = 'lost'; s.lostTries = d.tries || 1; s.anchor = { t: s.now(), at: performance.now() }; s.held = true; break;
         case '_caught':
           // history is in; from here events are news. Put the clock where the server says it is.
           s.held = false;
@@ -96,7 +97,7 @@ export function createRunStore() {
         case 'action.end': {
           mark(d.t);
           let a = s.byId.get(d.id);
-          if (!a) { a = { id: d.id, t: d.t - d.duration, kind: d.kind, lane: lane(d.kind), cmd: d.cmd }; s.actions.push(a); s.byId.set(d.id, a); a.row = push({ type: 'action', a, t: a.t }, backlog); }
+          if (!a) { a = { id: d.id, t: d.t - (d.duration || 0), kind: d.kind, lane: lane(d.kind), cmd: d.cmd }; s.actions.push(a); s.byId.set(d.id, a); a.row = push({ type: 'action', a, t: a.t }, backlog); }
           a.dur = d.duration; a.exit = d.exit_code; a.out = d.out || ''; a.running = false;
           if (s.running === a) s.running = null;
           s.tape.push([a.t, a.dur, a.kind, a.exit]);
