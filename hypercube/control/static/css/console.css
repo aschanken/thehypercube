@@ -129,14 +129,15 @@ html.has-viewport { overflow: hidden; }
 .timelines-main { min-width: 0; }
 .timelines-scope { position: sticky; top: 64px; display: grid; gap: 8px; min-width: 0; }
 .timelines-scope .scope { min-height: 0; }
-.timelines-scope-who { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--t-12); } .timelines-scope-who .link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .timelines-scope-who .outcome { margin-left: auto; }
+.timelines-scope-who { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; min-width: 0; font-size: var(--t-12); } .timelines-scope-who .label { grid-column: 1 / -1; white-space: nowrap; } .timelines-scope-who .link { min-width: 0; display: flex; justify-self: start; max-width: 100%; } .timelines-scope-who .link b { display: flex; min-width: 0; }
+.timelines-scope-left { grid-column: 1 / -1; justify-self: start; font-size: var(--t-11); color: var(--ink-3); border-bottom: 1px dotted var(--seam-2); } .timelines-scope-left:hover { color: var(--ink); }
 .tl { position: relative; }
 .tl::before { content: ""; position: absolute; left: -10px; top: 6px; bottom: 6px; width: 3px; background: transparent; transition: background .12s; }
 .tl.is-on::before { background: var(--lamp-ink); }
 .tl-tape { position: relative; display: block; cursor: crosshair; }
 .tl-cursor { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 2px solid var(--lamp-ink); pointer-events: none; }
 .tl-cursor::before { content: ""; position: absolute; left: -5px; top: -3px; border: 4px solid transparent; border-top: 5px solid var(--lamp-ink); }
-.timelines-hint { display: flex; align-items: center; gap: 8px; margin: 10px 0 0 142px; font-size: var(--t-11); }
+.timelines-hint { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: var(--t-11); }
 .tl-hint-mark { width: 0; height: 12px; border-left: 2px solid var(--lamp-ink); }
 @media (max-width: 1180px) { .timelines-body { grid-template-columns: minmax(0, 1fr) 320px; } }
 @media (max-width: 1040px) { .timelines-body { grid-template-columns: minmax(0, 1fr); } .timelines-scope { position: static; order: -1; max-width: 520px; } .timelines-hint { margin-left: 0; } }

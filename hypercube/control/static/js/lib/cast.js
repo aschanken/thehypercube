@@ -35,6 +35,11 @@ function keepInside(el, both) {
     const k = Math.min(1, el.clientWidth / t.offsetWidth, both ? el.clientHeight / t.offsetHeight : 1);
     t.style.transform = k < 0.999 ? `scale(${k})` : '';
     t.style.transformOrigin = 'left top';
+    if (both && k < 0.999) {               // a shrunk screen would hang from its top left corner: set it in the middle of the glass
+      const a = el.getBoundingClientRect(), c = t.getBoundingClientRect();
+      const dx = a.left + a.width / 2 - (c.left + c.width / 2), dy = a.top + a.height / 2 - (c.top + c.height / 2);
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) t.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${k})`;
+    }
   };
   const later = () => { if (!frame) frame = requestAnimationFrame(check); };
   const ro = new ResizeObserver(later);

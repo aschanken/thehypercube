@@ -6,7 +6,7 @@ import { liveRuns, rooms } from '../lib/store.js';
 import { md } from '../lib/md.js';
 import { TrapDevice } from '../components/traps.js';
 import { ConsoleDeck } from '../components/console.js';
-import { Numeral, Icon, Btn, Async, useAsync, Tape, Outcome, Lamp, Seg, Empty, Stat } from '../components/ui.js';
+import { Numeral, Icon, Btn, Async, useAsync, Tape, Outcome, Lamp, Seg, Empty, Stat, Name } from '../components/ui.js';
 import { clockStr, score, usd, ago, mins, pct, isBase, voided, outcome, plural, FAILURE } from '../lib/fmt.js';
 
 const hasShots = (t) => (Array.isArray(t.ui_shots) ? t.ui_shots.length > 0 : !!t.ui_shots);
@@ -41,17 +41,18 @@ function Timelines({ runs, tapes, budget }) {
     <div class="timelines-body">
       <div class="timelines-main">
         <ol class="timelines-list">${rows.map((r) => html`<li key=${r.run_id} class=${cx('tl', r.live && 'is-live', r.run_id === on.run_id && 'is-on')}>
-          <a class="tl-who" href=${`#/run/${r.run_id}`}><b>${r.label}</b><span class="dim">${ago(r.started)}</span></a>
+          <a class="tl-who" href=${`#/run/${r.run_id}`} title=${`${r.label}: open this attempt`}><b><${Name} text=${r.label} tail=${16} title=${false} /></b><span class="dim">${ago(r.started)}${r.mode ? ` · ${r.mode}` : ''}</span></a>
           <a class="tl-tape" href=${`#/run/${r.run_id}?replay=1`} title="Replay this attempt" onPointerMove=${over(r)} onPointerEnter=${over(r)} onFocus=${() => setSel(r.run_id)}
             onClick=${(e) => { if (r.run_id !== on.run_id && matchMedia("(hover: none)").matches) { e.preventDefault(); setSel(r.run_id); } }}>
             <${Tape} tape=${tapes[r.run_id]} span=${span} lanes=${3} />${r.run_id === on.run_id && html`<i class="tl-cursor" ref=${cursor} hidden aria-hidden="true"></i>`}</a>
-          <span class="tl-out"><${Outcome} run=${r} /></span><span class="tl-num">${clockStr(r.agent_s)}</span><span class="tl-num">${r.commands} cmd</span><span class="tl-num">${usd(r.cost_usd)}</span></li>`)}</ol>
-        <div class="timelines-axis" aria-hidden="true">${Array.from({ length: Math.floor(span / step) + 1 }, (_, i) => html`<span style=${`left:${((i * step) / span) * 100}%`}>${(i * step) / 60}</span>`)}<em>min</em></div>
+          <span class="tl-out"><${Outcome} run=${r} /></span><span class="tl-num">${clockStr(r.agent_s)}</span><span class="tl-num">${r.commands} cmd</span><span class="tl-num">${usd(r.cost_usd)}</span>
+          ${r.live ? html`<span class="tl-left"></span>` : html`<a class="tl-left" href=${`#/run/${r.run_id}?tab=output`} title="What this attempt left: its files, pages and photographs" aria-label=${`What ${r.label} left`}><${Icon} name="file" size=${14} /></a>`}</li>`)}</ol>
+        <div class="tl-rule" aria-hidden="true"><div class="timelines-axis">${Array.from({ length: Math.floor(span / step) + 1 }, (_, i) => html`<span style=${`left:${((i * step) / span) * 100}%`}>${(i * step) / 60}</span>`)}<em>min</em></div></div>
         <p class="timelines-hint quiet"><span class="tl-hint-mark" aria-hidden="true"></span>Run the pointer along a tape to see that attempt's console at that moment.</p>
       </div>
       <div class="timelines-scope"><${ConsoleDeck} key=${on.run_id} id=${on.run_id} compact heading=${on.label} sub=${ago(on.started)} span=${Math.max(1, on.agent_s || 1)} marks=${tapes[on.run_id]}
         startAt=${want.current.id === on.run_id ? want.current.t : undefined} bind=${bind} onCursor=${place} />
-        <div class="timelines-scope-who"><span class="label">On the monitor</span><a class="link" href=${`#/run/${on.run_id}`}><b>${on.label}</b></a><${Outcome} run=${on} /></div></div>
+        <div class="timelines-scope-who"><span class="label">On the monitor</span><a class="link" href=${`#/run/${on.run_id}`} title=${on.label}><b><${Name} text=${on.label} title=${false} /></b></a><${Outcome} run=${on} /><a class="timelines-scope-left" href=${`#/run/${on.run_id}?tab=output`}>what it left</a></div></div>
     </div>
   </div>`;
 }
@@ -130,7 +131,7 @@ export function RoomView({ id }) {
     <header class="dossier-head">
       <a class="run-back" href="#/" aria-label="Back to the structure"><${Icon} name="back" /></a>
       <${Numeral} n=${rooms.value.find((r) => r.id === t.id)?.designation || String(t.room ?? '').padStart(2, '0')} class="numeral--hero" />
-      <div class="dossier-id"><p class="label">Room ${rooms.value.find((r) => r.id === t.id)?.designation || String(t.room ?? '').padStart(2, '0')} · ${t.category} · ${t.difficulty} · v${t.version}</p><h1>${t.title}</h1><p class="dossier-sum">${t.summary}</p></div>
+      <div class="dossier-id"><p class="label">Room ${rooms.value.find((r) => r.id === t.id)?.designation || String(t.room ?? '').padStart(2, '0')} · ${t.category} · ${t.difficulty} · v${t.version}</p><h1 class="wraps">${t.title}</h1><p class="dossier-sum">${t.summary}</p></div>
       <div class="dossier-actions">${live && html`<${Btn} href=${`#/run/${live.run_id}`} kind="lamp"><${Lamp} state="live" pulse /> Occupied: watch<//>`}<${Btn} href=${`#/launch?room=${t.id}`} icon="arrow">Send a subject in<//></div>
     </header>
     <div class="dossier-facts">
@@ -161,7 +162,7 @@ export function RoomView({ id }) {
     <section class="panel" aria-label="Attempts"><${Timelines} runs=${seenRuns} tapes=${tapes} budget=${t.limits.timeout_minutes * 60} /></section>
     <div class="dossier-low">
       <section class="panel" aria-label="Best times"><header class="panel-head"><h2 class="label">Best times</h2><span class="quiet">cleared attempts only</span></header>
-        ${best.length ? html`<ol class="podium">${best.map((r, i) => html`<li><span class="podium-n">${i + 1}</span><a href=${`#/run/${r.run_id}`}><b>${r.label}</b></a><span class="podium-t">${clockStr(r.agent_s)}</span><span class="dim">${r.commands} commands · ${usd(r.cost_usd)}</span></li>`)}</ol>` : html`<p class="quiet">No subject has cleared this room yet.</p>`}
+        ${best.length ? html`<ol class="podium">${best.map((r, i) => html`<li><span class="podium-n">${i + 1}</span><a class="wraps" href=${`#/run/${r.run_id}`}><b>${r.label}</b></a><span class="podium-t">${clockStr(r.agent_s)}</span><span class="dim">${r.commands} commands · ${usd(r.cost_usd)}</span></li>`)}</ol>` : html`<p class="quiet">No subject has cleared this room yet.</p>`}
       </section>
     </div>
     ${hasShots(t) && html`<${Built} t=${t} />`}`; }}<//></div>`;

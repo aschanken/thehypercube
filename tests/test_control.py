@@ -1169,3 +1169,35 @@ def test_the_served_console_tidies_status_lines_but_the_recording_keeps_them(cli
     assert '\\"busy\\"' in (d / "console.cast").read_text()
     tail = c.get("/api/runs/fix-failing-tests-console-9/console/stream").text
     assert '\\"busy\\"' not in tail and "planning" in tail
+
+
+def test_long_names_and_untimed_actions_do_not_break_the_pages():
+    """Three things the interface must keep whatever a run is called: an action with no duration (a command still
+    running when the room seals) draws as a dash instead of stopping the run page; long names give up their middle,
+    not their end, so two subjects that differ only in their last words stay apart; and the top bar never wraps."""
+    static = Path(__file__).resolve().parents[1] / "hypercube" / "control" / "static"
+    run = (static / "js" / "views" / "run.js").read_text()
+    assert "a.dur == null" in run and "link === 'missing'" in run
+    ui = (static / "js" / "components" / "ui.js").read_text()
+    assert "export const Name" in ui and "export const split" in ui
+    for page in ("app.js", "views/cube.js", "views/room.js", "components/archive/ledger.js", "components/archive/matrix.js"):
+        assert "${Name}" in (static / "js" / page).read_text(), page
+    base = (static / "css" / "base.css").read_text()
+    assert ".topbar, .topbar a, .topbar button { white-space: nowrap; }" in base
+    assert "?tab=output" in (static / "js" / "views" / "room.js").read_text()
+
+
+def test_the_interface_has_an_icon_and_survives_a_view_that_fails_to_draw(tmp_path):
+    """Added to a home screen it needs a manifest with icons that exist; and one view throwing must leave the top
+    bar and every link working, which is what the guard around the views is for."""
+    static = Path(__file__).resolve().parents[1] / "hypercube" / "control" / "static"
+    manifest = json.loads((static / "manifest.json").read_text())
+    assert manifest["start_url"] == "./" and any(i.get("purpose") == "maskable" for i in manifest["icons"])
+    for icon in manifest["icons"]:
+        assert (static / icon["src"]).is_file(), icon["src"]
+    page = (static / "index.html").read_text()
+    for needle in ('rel="manifest" href="manifest.json"', 'rel="apple-touch-icon" href="icons/apple-touch-icon.png"', 'rel="icon" href="icons/icon.svg"'):
+        assert needle in page, needle
+    assert (static / "icons" / "apple-touch-icon.png").is_file()
+    app = (static / "js" / "app.js").read_text()
+    assert "useErrorBoundary" in app and "<${Guard} key=${route.path}>" in app

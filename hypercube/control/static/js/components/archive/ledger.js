@@ -3,7 +3,7 @@
 import { html, cx, useState } from '../../lib/h.js';
 import { api } from '../../lib/api.js';
 import { rooms, des, reports as reportStates } from '../../lib/store.js';
-import { Lamp, Numeral, Outcome, Icon, Empty, Tape, Seg, Progress, Btn } from '../ui.js';
+import { Lamp, Numeral, Outcome, Icon, Empty, Tape, Seg, Progress, Btn, Name } from '../ui.js';
 import { ago, clockStr, score, usd, compact, stamp, voided, plural, campWord, FAILURE } from '../../lib/fmt.js';
 import { BayKeys, SortTh, bySort } from './parts.js';
 
@@ -27,7 +27,7 @@ export function LedgerLens({ camps, reps, subs, exps = [], ctx }) {
     ${exps.length > 0 && html`<section><header class="ax-sec-head"><h3>Experiments</h3><span>${plural(exps.length, 'experiment')} · two arms run back to back, room by room, so the machine's state falls on both alike</span></header>
       <div class="ax-camps">${exps.map((x) => html`<div class=${cx('ax-exp', x.status === 'running' && 'is-live')} key=${x.id}>
         <${Lamp} state=${expLamp(x)} pulse=${x.status === 'running'} />
-        <div class="ax-exp-arms">${['a', 'b'].map((k) => { const arm = x.arms?.[k] || {}; return html`<a key=${k} href=${`#/campaign/${arm.campaign}`} title=${arm.notes || ''}><i class=${`ax-sw ax-sw--${k}`}></i><b>${arm.label || arm.name}</b><span class="num">${arm.progress ? `${arm.progress.passed}/${arm.progress.done} cleared` : ''}</span></a>`; })}</div>
+        <div class="ax-exp-arms">${['a', 'b'].map((k) => { const arm = x.arms?.[k] || {}; return html`<a key=${k} href=${`#/campaign/${arm.campaign}`} title=${arm.notes || ''}><i class=${`ax-sw ax-sw--${k}`}></i><b><${Name} text=${arm.label || arm.name} tail=${16} /></b><span class="num">${arm.progress ? `${arm.progress.passed}/${arm.progress.done} cleared` : ''}</span></a>`; })}</div>
         <span class="ax-camp-prog"><${Progress} p=${{ total: x.progress?.total || 0, done: x.progress?.done || 0, passed: (x.arms?.a?.progress?.passed || 0) + (x.arms?.b?.progress?.passed || 0) }} live=${x.status === 'running' ? 1 : 0} /><span class="num">${x.status} · ${x.progress?.done ?? 0} of ${x.progress?.total ?? 0} attempts${x.progress?.next ? ` · next ${x.progress.next.arm.toUpperCase()} in ${x.progress.next.task}` : ''}</span></span>
         <p class="ax-camp-note">${x.notes || html`<span class="dim">no hypothesis written</span>`}</p>
         <span class="ax-camp-act">${x.compare_route && html`<a class="chip" href=${x.compare_route}>set A against B</a>`}</span></div>`)}</div></section>`}
@@ -35,7 +35,7 @@ export function LedgerLens({ camps, reps, subs, exps = [], ctx }) {
       ${camps.length ? html`<div class="ax-camps">${camps.map((c) => { const st = live[c.id]?.state, has = c.report || ctx.reportKeys.has(c.id), over = ['done', 'stopped', 'failed'].includes(c.status);
         return html`<div class=${cx('ax-camp', c.status === 'running' && 'is-live')} key=${c.id}>
           <${Lamp} state=${campLamp(c)} pulse=${c.status === 'running'} />
-          <a class="ax-camp-name" href=${`#/campaign/${c.id}`}><b>${c.label}</b><span class=${c.status === 'paused' || c.pausing ? 'ax-camp-held' : ''}>${campWord(c)} · ${ago(c.ended || c.started || c.created)}</span></a>
+          <a class="ax-camp-name" href=${`#/campaign/${c.id}`} title=${c.label}><b><${Name} text=${c.label} tail=${16} title=${false} /></b><span class=${c.status === 'paused' || c.pausing ? 'ax-camp-held' : ''}>${campWord(c)} · ${ago(c.ended || c.started || c.created)}</span></a>
           <span class="ax-camp-prog"><${Progress} p=${c.progress} live=${c.status === 'running' ? (c.current || []).length : 0} /><span class="num">${c.progress.passed}/${c.progress.total} cleared${c.score != null ? html` · mean ${score(c.score)}` : ''}</span></span>
           <p class="ax-camp-note">${c.config?.notes || html`<span class="dim">no note</span>`}</p>
           <span class="ax-camp-act">${WORKING.includes(st) ? html`<a class="chip chip--lamp" href=${`#/report/${c.id}`}>Warden ${st}</a>` : has ? html`<a class="chip" href=${`#/report/${c.id}`}>read report</a>` : over && c.progress.done ? html`<a class="chip" href=${`#/campaign/${c.id}`} title="The campaign page writes its report">no report yet</a>` : ''}
@@ -80,7 +80,7 @@ export function AttemptsLens({ runs, subs, camps, ctx, init }) {
       <tbody>${rows.map((r) => { const d = Object.entries(r.diag || {}).filter(([, v]) => v).map(([k]) => DIAG[k] || k);
         return html`<tr key=${r.run_id} class=${cx(r.live && 'is-live', r.comparable === false && 'is-out')}>
           <td class="dim" title=${stamp(r.started)}>${ago(r.started)}</td>
-          <td><a class="runtable-room" href=${`#/room/${r.task}`}><${Numeral} n=${des(r.task)} /><span>${r.title}</span></a></td>
+          <td><a class="runtable-room" href=${`#/room/${r.task}`}><${Numeral} n=${des(r.task)} /><span title=${r.title}>${r.title}</span></a></td>
           <td class="runtable-who" title=${r.label ? `filed as ${r.label}` : ''}><b>${r.who?.model || r.label}</b><span>${r.who ? [r.who.harness, ...r.who.setup].join(' · ') : ''}${r.comparable === false ? ' · development run' : ''}</span></td><td><${Outcome} run=${r} long /></td>
           <td class="runtable-tape"><a href=${`#/run/${r.run_id}`} aria-label="Open this attempt"><${Tape} tape=${ctx.tapes[r.run_id]} span=${r.budget_s * 0.6} lanes=${2} /></a></td>
           <td class="num">${voided(r) || r.live ? '–' : score(r.score)}</td><td class="num">${r.agent_s != null ? clockStr(r.agent_s) : '–'}</td><td class="num">${r.commands ?? '–'}</td><td class="num">${r.tokens ? compact(r.tokens) : '–'}</td><td class="num">${usd(r.cost_usd)}</td>

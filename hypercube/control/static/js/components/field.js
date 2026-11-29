@@ -40,12 +40,19 @@ function Chamber({ f, hot, setHot }) {
   const placed = useMemo(() => {
     const out = [];
     [...runs].sort((a, b) => (b.me ? -1 : a.me ? 1 : (a.agent_s || 0) - (b.agent_s || 0))).forEach((r) => {
-      const px = x(r.agent_s || 0), py0 = y(r.score || 0);
-      let py = py0;
-      for (let k = 0; k < 40; k++) {     // marks that would sit on top of each other step aside, downwards first
-        const step = Math.ceil(k / 2) * (S + 3);
-        py = py0 <= m.t + 1 ? py0 - k * (S + 3) : py0 >= H - m.b - 1 ? py0 - k * (S + 3) : py0 + (k % 2 ? -step : step);
-        if (py >= m.t - ROOF && py <= H - m.b && !out.some((o) => Math.abs(o.px - px) < S + 3 && Math.abs(o.py - py) < S + 3)) break;
+      const px0 = x(r.agent_s || 0), py0 = y(r.score || 0), D = S + 3;
+      let px = px0, py = py0;
+      // marks that would sit on top of each other step aside: up and down first, and once that column is full
+      // (the roof above a perfect score holds three), out to the side, so none leaves the chart
+      place: for (let c = 0; c < 24; c++) {
+        px = px0 + (c % 2 ? 1 : -1) * Math.ceil(c / 2) * D * (px0 > W - m.r - D * 4 ? -1 : 1);
+        if (px < m.l || px > W - m.r + S / 2) continue;
+        for (let k = 0; k < 12; k++) {
+          const step = Math.ceil(k / 2) * D;
+          py = py0 <= m.t + 1 || py0 >= H - m.b - 1 ? py0 - k * D : py0 + (k % 2 ? -step : step);
+          if (py >= m.t - ROOF && py <= H - m.b && !out.some((o) => Math.abs(o.px - px) < D && Math.abs(o.py - py) < D)) break place;
+        }
+        px = px0; py = py0;
       }
       out.push({ r, px, py });
     });

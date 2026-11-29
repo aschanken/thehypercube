@@ -11,7 +11,7 @@ const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt
 const short = (p) => p.replace(/^\/workspace\//, '');
 
 // A diff, coloured line by line.
-const Diff = ({ text }) => html`<pre class="out-code out-diff">${text.split('\n').map((l) => html`<span class=${l.startsWith('+') && !l.startsWith('+++') ? 'is-add' : l.startsWith('-') && !l.startsWith('---') ? 'is-del' : l.startsWith('@@') ? 'is-hunk' : ''}>${l}${'\n'}</span>`)}</pre>`;
+const Diff = ({ text }) => html`<pre class="out-code out-diff">${text.split('\n').map((l) => html`<span class=${l.startsWith('+') && !l.startsWith('+++') ? 'is-add' : l.startsWith('-') && !l.startsWith('---') ? 'is-del' : l.startsWith('@@') ? 'is-hunk' : ''}>${l || ' '}</span>`)}</pre>`;
 
 function table(text, sep) {
   const rows = text.trim().split('\n').slice(0, 60).map((l) => l.split(sep));
@@ -27,7 +27,14 @@ function Viewer({ runId, file }) {
     ...(!['image', 'binary', 'font'].includes(file.kind) ? [{ value: 'source', label: 'Source' }] : []),
     ...(file.state === 'changed' && file.plus + file.minus > 0 ? [{ value: 'diff', label: `Changes +${file.plus} −${file.minus}` }] : []),
   ], [file.path]);
-  const [mode, setMode] = useState(modes[0]?.value), [text, setText] = useState(null), [err, setErr] = useState(null);
+  const [mode, setMode] = useState(modes[0]?.value), [text, setText] = useState(null), [err, setErr] = useState(null), [full, setFull] = useState(false);
+  // filling the window: the page behind stops scrolling, Escape brings the viewer back into the panel
+  useEffect(() => {
+    if (!full) return undefined;
+    const key = (e) => { if (e.key === 'Escape') setFull(false); };
+    document.documentElement.classList.add('has-viewport'); addEventListener('keydown', key);
+    return () => { document.documentElement.classList.remove('has-viewport'); removeEventListener('keydown', key); };
+  }, [full]);
   useEffect(() => { setMode(modes[0]?.value); }, [file.path]);
   const url = api.outputFile(runId, file.path);
   const needsText = ['read', 'table', 'source', 'diff'].includes(mode);
@@ -39,10 +46,11 @@ function Viewer({ runId, file }) {
   }, [file.path, mode]);
   if (!modes.length || (!file.kept && mode !== 'diff')) return html`<div class="out-view"><p class="quiet out-none">${file.kind === 'binary' || file.kind === 'font' ? 'A binary file: nothing to read here.' : 'This file was not kept with the run (too large, or inside a dependency folder), so only its name and size are on record.'}</p></div>`;
   const pretty = (t) => { if (/\.json$/i.test(file.path)) { try { return JSON.stringify(JSON.parse(t), null, 2); } catch (e) { /* show it as it is */ } } return t; };
-  return html`<div class="out-view">
+  return html`<div class=${cx('out-view', full && 'is-full')} role=${full ? 'dialog' : undefined} aria-modal=${full ? 'true' : undefined} aria-label=${full ? short(file.path) : undefined}>
     <header class="out-view-head"><code title=${file.path}>${short(file.path)}</code><span class="dim">${file.state} · ${bytes(file.size || 0)}</span>
       ${modes.length > 1 && html`<${Seg} small label="How to show this file" value=${mode} options=${modes} onChange=${setMode} />`}
-      ${file.kept && html`<a class="iconbtn" href=${url} target="_blank" rel="noopener" title="Open in a new tab" aria-label="Open in a new tab"><${Icon} name="open" /></a>`}</header>
+      ${file.kept && html`<a class="iconbtn" href=${url} target="_blank" rel="noopener" title="Open in a new tab" aria-label="Open in a new tab"><${Icon} name="open" /></a>`}
+      <button type="button" class="iconbtn" aria-pressed=${String(full)} title=${full ? 'Back into the panel (Esc)' : 'Fill the window'} aria-label=${full ? 'Back into the panel' : 'Fill the window'} onClick=${() => setFull(!full)}><${Icon} name=${full ? 'x' : 'expand'} /></button></header>
     ${mode === 'live' && html`<div class="out-live"><p class="out-live-note"><${Icon} name="warn" size=${12} /> The page as the subject left it, running from the saved files. Its buttons work; nothing behind it does (no server, no API), and it cannot reach this control room.</p>
       <iframe title=${`${short(file.path)} as the subject left it`} src=${url} sandbox="allow-scripts" loading="lazy" referrerpolicy="no-referrer"></iframe></div>`}
     ${mode === 'look' && html`<div class="out-look"><img src=${url} alt=${short(file.path)} /></div>`}
@@ -73,7 +81,7 @@ export function OutputCard({ runId, shots, ended }) {
     ${out && html`<section class="out-sec"><h3 class="label">Files it left <span>${out.recorded ? `${plural(out.counts.added, 'file')} added · ${out.counts.changed} changed · ${out.counts.deleted} deleted${out.counts.other ? ` · ${out.counts.other} more in dependency folders` : ''}` : 'this attempt ended before its files were recorded'}</span></h3>
       ${out.files.length > 0 && html`<div class="out-files">
         <ul class="out-list" role="listbox" aria-label="Files the subject added or changed">${out.files.map((f) => html`<li key=${f.path}><button type="button" role="option" aria-selected=${String(f.path === sel)} class=${cx('out-file', f.path === sel && 'is-on', !f.kept && 'is-gone')} onClick=${() => setSel(f.path)} title=${f.path}>
-          <i class=${`out-state is-${f.state}`} aria-hidden="true">${f.state === 'added' ? '+' : '~'}</i><span class="out-name">${short(f.path)}</span>${f.named && html`<b class="out-named" title="The room asks for this file">asked for</b>`}<span class="dim">${KIND_WORD[f.kind] || f.kind} · ${bytes(f.size || 0)}</span></button></li>`)}
+          <i class=${`out-state is-${f.state}`} aria-hidden="true">${f.state === 'added' ? '+' : '~'}</i><span class="out-name"><bdi>${short(f.path)}</bdi></span>${f.named && html`<b class="out-named" title="The room asks for this file">asked for</b>`}<span class="dim">${KIND_WORD[f.kind] || f.kind} · ${bytes(f.size || 0)}</span></button></li>`)}
           ${out.more > 0 && html`<li class="quiet out-more">and ${out.more} more</li>`}
           ${out.deleted.map((p) => html`<li key=${`d${p}`} class="out-deleted" title=${p}><i class="out-state is-deleted" aria-hidden="true">−</i><span class="out-name">${short(p)}</span><span class="dim">deleted</span></li>`)}</ul>
         ${file && html`<${Viewer} key=${file.path} runId=${runId} file=${file} />`}</div>`}

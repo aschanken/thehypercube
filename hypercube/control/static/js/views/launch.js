@@ -162,7 +162,7 @@ export function LaunchView({ query }) {
       <${Plate} title="Rooms" meta=${`${chosen.length} of ${list.length} chosen`} actions=${html`<span class="chips"><${Chip} on=${all || chosen.length === list.length} onClick=${() => set('tasks', ['all'])}>all<//><${Chip} onClick=${() => set('tasks', [])}>none<//>${CATS.map((c) => html`<${Chip} onClick=${() => set('tasks', list.filter((r) => r.category === c || chosen.includes(r.id)).map((r) => r.id))}>+ ${c}<//>`)}</span>`}>
         <${Field} path="tasks" label="Rooms the subject enters" ...${F}>
           <div class="roompick" id="f-tasks" role="group" aria-label="Rooms">${list.map((r) => html`<button type="button" key=${r.id} class=${cx('roompick-room', chosen.includes(r.id) && 'is-on')} aria-pressed=${String(chosen.includes(r.id))} onClick=${() => toggle(r.id)} title=${r.summary}>
-            <${Numeral} n=${r.designation} /><span class="roompick-title">${r.title}</span><span class="roompick-sub">${r.category} · ${r.limits.timeout_minutes} min</span></button>`)}</div><//>
+            <${Numeral} n=${r.designation} /><span class="roompick-title" title=${r.title}>${r.title}</span><span class="roompick-sub">${r.category} · ${r.limits.timeout_minutes} min</span></button>`)}</div><//>
       <//>
       <${Plate} title="Terms" meta="blank keeps each room's own limit">
         <div class="fields fields--terms">

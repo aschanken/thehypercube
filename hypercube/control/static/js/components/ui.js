@@ -30,6 +30,22 @@ export const Mark = ({ size = 22 }) => html`<svg class="mark" width=${size} heig
   <rect x="1" y="8" width="6" height="6" opacity=".55"/><rect x="15" y="8" width="6" height="6"/><rect x="1" y="15" width="6" height="6"/><rect x="15" y="15" width="6" height="6" opacity=".55"/></g>
   <rect class="mark-live" x="8" y="11.5" width="6" height="6"/></svg>`;
 
+// A name that may be long: a subject, a model, a campaign. Held to one line it gives up its middle, never its
+// ends: the harness in front and the setting at the back are what tell two subjects apart. The whole name stays
+// the tooltip, what a screen reader says and what a copy takes. Where a name may wrap instead, print it plainly.
+const SEAM = /[-_/.:· ]/;
+export const split = (text, tail = 14) => {
+  const s = String(text ?? '');
+  if (s.length <= tail + 10) return [s, ''];
+  let cut = s.length - tail;
+  for (let i = cut; i > cut - 7 && i > 6; i--) if (SEAM.test(s[i - 1])) { cut = i; break; }      // part at a seam when one is near
+  return [s.slice(0, cut), s.slice(cut)];
+};
+export const Name = ({ text, tail, class: c, title }) => {
+  const [head, end] = split(text, tail);
+  return html`<span class=${cx('nm', c)} title=${title === false ? undefined : title || String(text ?? '')}><span class="nm-h">${head}</span>${end && html`<span class="nm-t">${end}</span>`}</span>`;
+};
+
 // --- lamps, numerals, plates ---------------------------------------------------------------------------
 export const Lamp = ({ state = 'off', pulse, label, size }) => html`<span class=${cx('lamp', `lamp--${state}`, pulse && 'is-pulsing', size && `lamp--${size}`)} role=${label ? 'img' : undefined} aria-label=${label}></span>`;
 export const Numeral = ({ n, class: c }) => html`<span class=${cx('numeral', c)} aria-label=${`room ${n}`}>${n}</span>`;
