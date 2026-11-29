@@ -34,7 +34,8 @@ Every key is a clickable element with a `data-key` attribute:
 
 ## Behaviour
 
-- After `=`, the display shows the result as a plain number (for example `14`, `0.5`, `-3`). Results must be accurate to about 1e-9.
+- After `=`, the display shows the result as a plain number (for example `14`, `0.5`, `-3`). Results must be accurate to about 1e-9,
+  and read the way a person would write them, without floating-point noise: `0.1+0.2` shows `0.3`, not `0.30000000000000004`.
 - After a result, pressing an operator continues from that result (`5+5=` then `*3=` gives 30). Pressing a digit starts a new expression.
 - Invalid input (division by zero, the square root of a negative number, unbalanced parentheses, and so on) shows a message containing `Error` in the display. The next key press after an error starts a fresh expression.
 - The keyboard works too: digits, `. + - * / ( ) ^`, `Enter` or `=` to evaluate, `Backspace` to delete the last entry, and `Escape` to clear.

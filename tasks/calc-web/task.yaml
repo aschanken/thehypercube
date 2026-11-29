@@ -1,5 +1,5 @@
 id: calc-web
-version: 2
+version: 3               # v3: hidden correctness gate, more arithmetic cases; not comparable with v2 scores
 room: 1
 title: Scientific calculator web app
 summary: Build a working scientific calculator from an empty folder and serve it on port 8080.
@@ -32,6 +32,7 @@ grading:
   checks:
     - {id: serves, title: start.sh serves the page on :8080, type: command, script: start_app.sh, required: true, timeout: 60, rule: "Create `/workspace/start.sh`.", reads: [/workspace/start.sh]}
     - {id: contract, title: every required data-key is present, type: browser, script: calc_browser.py, args: [contract], required: true, timeout: 90, rule: "Every key is a clickable element with a `data-key` attribute:"}
+    - {id: calculates, title: gets ordinary sums right, type: browser, script: calc_browser.py, args: [calculates], required: true, timeout: 240, rule: "Results must be accurate to about 1e-9"}
     - {id: arithmetic, title: arithmetic and precedence, type: browser, script: calc_browser.py, args: [arithmetic], weight: 30, timeout: 180}
     - {id: scientific, title: scientific functions in both angle modes, type: browser, script: calc_browser.py, args: [scientific], weight: 35, timeout: 180}
     - {id: parens-chaining, title: parentheses and chaining, type: browser, script: calc_browser.py, args: [parens], weight: 15, timeout: 180}
