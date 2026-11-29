@@ -322,7 +322,7 @@
   .legend { display: none; }
   .run-head { grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3); align-items: start; } .run-head > .run-back { display: none; } .run-head .numeral--xl { font-size: 44px; } .run-id h1 { font-size: var(--t-20); text-wrap: wrap; }
   .instruments { grid-template-columns: minmax(0, 1fr); } .counters { grid-template-columns: 1fr 1fr; } .odo { font-size: 26px; }
-  .runview .panel--gauges { order: 9; } .runview .run-lower { display: contents; } .runview .feed { order: 3; height: 440px; } .runview .panel--traps { order: 4; }
+  .runview .panel--gauges { order: 9; } .runview .run-lower { display: contents; } .runview .feed { order: 3; height: 440px; } .runview .feed--roomy { height: auto; } .runview .panel--traps { order: 4; }
   .fr-line { grid-template-columns: 38px 12px minmax(0, 1fr) 40px; gap: 6px; padding: 6px 8px; } .fr-line .fr-kind { font-size: 0; gap: 0; } .fr-exit { display: none; } .fr--action.is-fail .fr-dur { color: var(--fail); }
   .fr-out { margin-left: 8px; } .fr--say, .fr--trip, .fr--trap { padding: 7px 8px; grid-template-columns: 38px minmax(0, 1fr); } .fr--trip { grid-template-columns: 38px auto minmax(0, 1fr); } .fr--trap { grid-template-columns: 38px 22px minmax(0, 1fr); }
   .nowline { grid-template-columns: auto minmax(0, 1fr) auto; } .nowline .label { display: none; }
