@@ -366,3 +366,33 @@ def test_bisect_state_is_none_until_one_is_started(api):
     c, runs, _ = api
     make(runs, checkpoints=True)
     assert diag(c)["bisect"] is None and diag(c)["can_bisect"] is True
+
+
+# ---------------- the subject's thinking ----------------
+def test_thoughts_on_the_console_clock_and_live_appends(api):
+    c, runs, _ = api
+    d = make(runs, model=True)
+    x = c.get(f"/api/runs/{RID}/thoughts").json()
+    assert x["available"] is True and x["with_reasoning"] == 1 and len(x["calls"]) == 2
+    one, two = x["calls"]
+    assert one["n"] == 1 and one["t"] == 10.0 and one["reasoning"] == "think" and one["said"] == "ok" and one["calls"] == ["bash"]
+    assert one["end"] is not None and one["end"] >= one["t"]
+    assert two["error"] is True and two["reasoning"] == ""
+    # a run in progress: a whole new line is read, a half-written one waits
+    line = {"seq": 30, "start": T0 + 25, "latency_s": 2.0, "status": 200, "phase": "planning",
+            "response": {"stream": True, "content": "", "reasoning_content": "mail me@corp.io " + "y" * 30_000}}
+    with open(d / "model.jsonl", "a") as fh:
+        fh.write(json.dumps(line) + "\n" + '{"seq": 31, "start"')
+    y = c.get(f"/api/runs/{RID}/thoughts").json()
+    assert len(y["calls"]) == 3 and y["with_reasoning"] == 2
+    three = y["calls"][2]
+    assert three["phase"] == "planning" and three["t"] == 25.0 and three["end"] == 27.0
+    assert "[email]" in three["reasoning"] and three["reasoning_chars"] > 30_000 and len(three["reasoning"]) < diagnostics.THOUGHT_LIMIT + 100
+
+
+def test_thoughts_say_why_when_there_are_none(api):
+    c, runs, _ = api
+    make(runs)
+    assert c.get(f"/api/runs/{RID}/thoughts").json() == {"available": False, "reason": "no-log", "calls": []}
+    make(runs, "talent-mode-command-9", "talent-mode", model=True)
+    assert c.get("/api/runs/talent-mode-command-9/thoughts", params={"withhold": 1}).json()["reason"] == "withheld"

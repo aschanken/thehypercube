@@ -338,6 +338,11 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     async def run_model_call(run_id: str, n: int, withhold: bool = False):
         return await bg(diagnostics.model_call, store, run_id, n, withhold)
 
+    @app.get("/api/runs/{run_id}/thoughts")
+    async def run_thoughts(run_id: str, withhold: bool = False):
+        """The subject's reasoning, call by call, on the console's clock (diagnostics.thoughts)."""
+        return await bg(diagnostics.thoughts, store, run_id, withhold)
+
     @app.post("/api/runs/{run_id}/timeline")
     async def run_bisect(run_id: str):
         """Regrade a run at its checkpoints in the background (`hypercube timeline`); its state is in the diagnostics."""
