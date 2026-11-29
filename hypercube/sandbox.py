@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
 import shlex
 import subprocess
 import tarfile
@@ -20,6 +21,12 @@ from .tags import command_tag
 from .trace import EventLog, clip
 
 BUDGET_SPENT = "command budget spent"
+# hc-sync: a driver's read-only snapshot of the room (see Sandbox.snapshot). Free: it can't change anything.
+SYNC_MAX_BYTES = 48 * 1024 * 1024
+SYNC_PRUNE = (".git", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".venv", "venv",
+              ".cache", ".npm")
+SYNC_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+SYNC_MARK = "@@HC-TAR@@"
 
 # What the room's limits were when a run was made; written into every manifest as `sandbox_rev` (a manifest
 # without it is revision 1). Runs of different revisions are not strictly comparable on memory-heavy rooms.
@@ -304,6 +311,52 @@ class Sandbox:
         if actor == "agent":
             self._last_agent_seq = ev["seq"]
         return None if data is None else data[:limit]
+
+    def snapshot(self, root: str = "/workspace", *, since: float = 0.0, max_bytes: int = SYNC_MAX_BYTES,
+                 prune: list[str] | None = None) -> dict:
+        """A driver's read-only sync: every file under `root` (size, mtime, mode, path) and a tar of those changed at
+        or after `since`, up to `max_bytes`. It cannot change the room, so it never counts against the command
+        budget and the run stays comparable. It still needs the room open to the agent and costs wall time."""
+        with self._lock:
+            if not self._open_for_agent:
+                raise SandboxClosed("the sandbox is closed to the agent")
+            if self.deadline and time.time() > self.deadline:
+                raise SandboxClosed("time limit reached")
+        names = list(SYNC_PRUNE if prune is None else prune)
+        bad = [n for n in names if not SYNC_NAME_RE.match(n)]
+        if bad:
+            raise ValueError(f"prune names must be plain file names: {', '.join(bad)}")
+        since, max_bytes = float(since), max(0, min(int(max_bytes), SYNC_MAX_BYTES))
+        pr = " -o ".join(f"-name {shlex.quote(n)}" for n in names)
+        find = (f"find . \\( {pr} \\) -prune -o -type f -printf '%s\\t%T@\\t%m\\t%P\\n'" if names
+                else "find . -type f -printf '%s\\t%T@\\t%m\\t%P\\n'")
+        # The list goes to stdout; the changed files go out as one tar on fd 3, so nothing lands in the room.
+        cmd = (f"cd {shlex.quote(root)} && L=$(mktemp) && {find} > \"$L\" && date +%s.%N && cat \"$L\" && "
+               f"echo {SYNC_MARK} && awk -F'\\t' -v t={since!r} -v room={max_bytes} "
+               "'$2>=t && (n+=$1)<=room {print $4}' \"$L\" | "
+               "(names=$(cat); if [ -n \"$names\" ]; then printf '%s\\n' \"$names\" | tar -cf - --no-recursion -T - "
+               "| base64 -w0; fi); rm -f \"$L\"")
+        start = time.time()
+        p = subprocess.run(["docker", "exec", "-i", "-e", "HC_AUDIT_OFF=1", self.name, "timeout", "-k", "5", "120",
+                            "bash", "-c", cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=150)
+        dur = time.time() - start
+        out = p.stdout.decode("utf-8", "replace")
+        head, _, tar = out.partition(SYNC_MARK + "\n")
+        lines = head.splitlines()
+        now = float(lines[0]) if lines and lines[0].replace(".", "", 1).isdigit() else time.time()
+        files = []
+        for ln in lines[1:]:
+            parts = ln.split("\t", 3)
+            if len(parts) == 4:
+                files.append({"size": int(parts[0]), "mtime": float(parts[1]), "mode": parts[2], "path": parts[3]})
+        tar_b = base64.b64decode(tar.strip() or b"")
+        changed = sum(1 for f in files if f["mtime"] >= since)
+        # Counts only: a private room's file names and contents never reach the trace.
+        self.trace.emit("driver", "sync.pull", root=root, since=since, files=len(files), changed=changed,
+                        tar_bytes=len(tar_b), duration=round(dur, 3), exit_code=p.returncode)
+        if p.returncode != 0:
+            raise RuntimeError(f"sync failed ({p.returncode}): {p.stderr.decode('utf-8', 'replace')[-500:]}")
+        return {"now": now, "files": files, "tar": tar_b}
 
     def copy_in(self, src: Path, dest: str, *, actor: str = "harness") -> None:
         """Copy a host directory's contents into the sandbox at dest."""

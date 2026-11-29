@@ -216,6 +216,11 @@ def _ledger(m: dict, man: dict, steps: list[dict]) -> dict | None:
         stamps.append({"tone": "bad", "label": "Budget spent",
                        "text": f"after trace seq {ex.get('seq')}" + (f", {ex['at_s']:g}s in" if isinstance(ex.get("at_s"), (int, float)) else "")
                                + (f"; {refused} later command{'s' if refused != 1 else ''} refused" if refused is not None else "; later commands were refused") + "."})
+    sy = a.get("driver_syncs")
+    if sy:
+        stamps.append({"tone": "info", "label": "Driver syncs",
+                       "text": f"{sy['count']:,} read-only snapshot{'s' if sy['count'] != 1 else ''} of the room through hc-sync "
+                               f"({sy.get('seconds', 0):.1f}s) did not count against the budget; they cannot change the room."})
     if not o.get("comparable", True):
         stamps.append({"tone": "warn", "label": "Not comparable",
                        "text": ("Commands tagged " + ", ".join(exempt_tags) + " did not count against the budget" if exempt_tags else "Some commands did not count against the budget")

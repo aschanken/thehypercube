@@ -546,6 +546,12 @@ def compute(run_dir: Path) -> dict:
                "unique_commands": len(set(norm)),
                "by_tag": by_tag, "top_repeats": top_repeats, "budget_exhausted": exhausted,
                "exempt": m.get("commands_exempt", 0)}
+    # A driver's read-only snapshots (hc-sync): free, so never among the actions or the budget; shown apart.
+    syncs = [e["data"] for e in trace if e["kind"] == "sync.pull" and e["source"] == "driver"]
+    if syncs:
+        actions["driver_syncs"] = {"count": len(syncs), "failed": sum(1 for d in syncs if d.get("exit_code")),
+                                   "seconds": round(sum(d.get("duration") or 0 for d in syncs), 3),
+                                   "mb": round(sum(d.get("tar_bytes") or 0 for d in syncs) / 1e6, 3)}
     if by_phase:
         actions["by_phase"] = by_phase
     mins = agent_s / 60 if agent_s else 0
