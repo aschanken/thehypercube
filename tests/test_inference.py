@@ -73,7 +73,7 @@ def test_which_server_is_watched():
     assert sf(model_log="http://127.0.0.1:8091") == "http://127.0.0.1:8091"
     assert sf(endpoint="http://localhost:1234/v1") == "http://localhost:1234/v1"
     assert sf(command="pi --base-url http://100.101.102.103:8091/v1 -p {prompt_file}") == "http://100.101.102.103:8091/v1"
-    assert sf(command="mytool --api http://d3sktop.mammoth-armadillo.ts.net:8091/v1") is not None
+    assert sf(command="mytool --api http://workbox.example-tailnet.ts.net:8091/v1") is not None
     assert sf(relays=["8091"]) == "http://127.0.0.1:8091"
     assert sf(relays=["9000=192.168.1.20:8080"]) == "http://192.168.1.20:8080"
     # a paid API is not watched; an explicit address always is, and `off` turns it off

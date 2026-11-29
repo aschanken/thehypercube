@@ -422,6 +422,8 @@ stored beside it on the sign-in page and switched to, by hand or automatically w
 `skills/hypercube/SKILL.md` is a Claude skill for sessions in other projects (a harness under test, say): where
 the suite runs, how to start and name a campaign, hatch against console mode, the diagnostics and how to read the
 results, with every command and flag. `tests/test_skill.py` keeps its command reference in step with the CLI.
+It describes the maintainer's own machine (its host, paths and control-room address), so on another machine treat
+those as examples and change them to yours.
 
 ## Environment variables
 
@@ -432,7 +434,7 @@ results, with every command and flag. `tests/test_skill.py` keeps its command re
 | `HC_TASKS_DIR`, `HC_RUNS_DIR` | where tasks and runs live (default `tasks/` and `runs/` in the repo) |
 | `HC_TRACE_OUTPUT_LIMIT` | bytes of stdout and stderr kept per command in the trace (default 256000) |
 | `HC_CHROMIUM_PATH` | an existing Chromium for the browser checks |
-| `HC_TALENT_SRC`, `HC_TALENT_REF` | a local Talent clone and the pinned commit for `talent-mode` (default: clone from GitHub) |
+| `HC_TALENT_SRC`, `HC_TALENT_REF` | a local Talent clone and the pinned commit for `talent-mode` (default: clone from GitHub, which needs read access to the Talent repository; without it, `talent-mode` cannot be built) |
 | `HC_PRICES` | per-model token prices for cost when the agent doesn't report it (see Metrics) |
 | `HC_JUDGE_URL`, `HC_JUDGE_MODEL`, `HC_JUDGE_KEY` | an OpenAI-compatible model for `llm_judge` checks; without it those checks are skipped |
 
