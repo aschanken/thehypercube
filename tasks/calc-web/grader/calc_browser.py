@@ -1,14 +1,21 @@
 """Browser grader for calc-web. Runs on the host with Playwright; drives the page by its data-key contract.
 
-usage: calc_browser.py <contract|arithmetic|scientific|parens|errors|keyboard>
+usage: calc_browser.py <contract|calculates|arithmetic|scientific|parens|errors|keyboard>
+
+`calculates` is the room's correctness gate: a fixed, seeded set of generated sums (four operators, precedence,
+parentheses, decimals, negative signs) that the agent never sees. Every one must come out right, so a calculator that
+looks finished but gets ordinary arithmetic wrong cannot pass the room. The expected values are computed exactly with
+fractions, so the cases are deterministic and the same for every run of this room version.
 Prints one JSON line: {"score": 0..1, "detail": "...", "cases": [...]}.
 """
 
 import json
 import math
 import os
+import random
 import re
 import sys
+from fractions import Fraction
 
 from playwright.sync_api import sync_playwright
 
@@ -22,7 +29,70 @@ ARITHMETIC = [
     ("decimals", "1 . 5 * 4 =", 6), ("negative result", "7 - 1 0 =", -3), ("float sum", "0 . 1 + 0 . 2 =", 0.3),
     ("leading minus", "- 3 + 5 =", 2), ("mixed", "9 / 3 * 2 =", 6), ("quarter", "1 / 4 =", 0.25),
     ("product", "6 * 7 =", 42), ("half", "1 0 0 - 0 . 5 =", 99.5), ("long", "1 2 3 4 5 + 6 7 8 9 0 =", 80235),
+    ("thirds", "1 / 3 * 3 =", 1), ("one third", "1 / 3 =", 1 / 3), ("subtract to zero", "0 . 3 - 0 . 1 - 0 . 2 =", 0),
+    ("decimal product", "0 . 2 * 0 . 2 =", 0.04), ("negative decimal", "- 0 . 5 * 4 =", -2),
+    ("negative times negative", "( - 2 ) * ( - 3 ) =", 6), ("minus a group", "- ( 2 + 3 ) * 2 =", -10),
+    ("large product", "9 9 9 9 9 * 9 9 9 9 9 =", 9999800001),
+    ("very large product", "1 2 3 4 5 6 7 8 9 * 9 8 7 6 5 4 3 2 1 =", 121932631112635269),
+    ("tiny quotient", "1 / 1 0 0 0 0 0 0 0 =", 1e-7), ("huge", "1 0 0 0 0 0 0 * 1 0 0 0 0 0 0 * 1 0 0 0 0 0 0 =", 1e18),
 ]
+# Results that must read as a person would write them: no floating-point noise such as 0.30000000000000004.
+TIDY = [("0.1 + 0.2 reads 0.3", "0 . 1 + 0 . 2 =", "0.3"), ("1.1 * 3 reads 3.3", "1 . 1 * 3 =", "3.3"),
+        ("0.7 + 0.1 reads 0.8", "0 . 7 + 0 . 1 =", "0.8"), ("2.675 * 100 reads 267.5", "2 . 6 7 5 * 1 0 0 =", "267.5")]
+GATE_SEED = 1  # bump with the room version if the generated set changes
+GATE_CASES = 30
+
+
+def _number(rng):
+    """A literal as typed: an integer or a decimal with one or two places, returned as (keys, exact value)."""
+    whole = rng.choice([rng.randrange(0, 10), rng.randrange(10, 100), rng.randrange(100, 1000)])
+    if rng.random() < 0.4:
+        places = rng.choice([1, 2])
+        frac = rng.randrange(1, 10 ** places)
+        text = f"{whole}.{frac:0{places}d}"
+    else:
+        text = str(whole)
+    return " ".join(text), Fraction(text)
+
+
+def _expr(rng, depth, lead):
+    """A random sum as (key presses, exact value, precedence of its top operator). `lead` is true where the prompt
+    allows a bare negative sign: at the start of the expression or straight after `(`."""
+    if depth == 0 or rng.random() < 0.3:
+        keys, val = _number(rng)
+        if lead and rng.random() < 0.3:
+            return f"- {keys}", -val, 3  # -a*b and (-a)*b are equal, so a leading sign never needs a group
+        if rng.random() < 0.12:
+            return f"( - {keys} )", -val, 3
+        return keys, val, 3
+    op = rng.choice("+-*/")
+    prec = 1 if op in "+-" else 2
+    lk, lv, lp = _expr(rng, depth - 1, lead)
+    rk, rv, rp = _expr(rng, depth - 1, False)
+    if op == "/" and rv == 0:
+        return _expr(rng, depth, lead)
+    # group where the tree needs it (the right side also at equal precedence, since - and / are not
+    # associative), and now and then where it does not
+    if lp < prec or rng.random() < 0.1:
+        lk = f"( {lk} )"
+    if rp <= prec or rng.random() < 0.1:
+        rk = f"( {rk} )"
+    val = {"+": lv + rv, "-": lv - rv, "*": lv * rv, "/": lv / rv if rv else 0}[op]
+    return f"{lk} {op} {rk}", val, prec
+
+
+def gate_cases(seed=GATE_SEED, n=GATE_CASES):
+    """The hidden sums: deterministic for a given seed, with exact expected values."""
+    rng, out, seen = random.Random(seed), [], set()
+    while len(out) < n:
+        keys, val, top = _expr(rng, rng.choice([1, 2, 2, 3]), True)
+        if top == 3 or keys in seen or abs(val) > 10 ** 12 or (val != 0 and abs(val) < Fraction(1, 10 ** 6)):
+            continue
+        seen.add(keys)
+        out.append((f"sum {len(out) + 1}: {keys.replace(' ', '')}", keys + " =", float(val)))
+    return out
+
+
 SCIENTIFIC_DEG = [
     ("sin 30 deg", "sin 3 0 ) =", 0.5), ("cos 60 deg", "cos 6 0 ) =", 0.5), ("tan 45 deg", "tan 4 5 ) =", 1),
 ]
@@ -39,7 +109,8 @@ PARENS = [
     ("neg in parens", "( - 2 ) * 3 =", -6),
 ]
 ERRORS = [("divide by zero", "1 / 0 =", "error"), ("sqrt negative", "sqrt - 1 ) =", "error"),
-          ("unbalanced", ") ( =", "error")]
+          ("unbalanced", ") ( =", "error"), ("zero over zero", "0 / 0 =", "error"),
+          ("divide by a zero sum", "5 / ( 2 - 2 ) =", "error"), ("divide by zero mid-sum", "1 + 6 / 0 * 2 =", "error")]
 
 
 def num(text):
@@ -86,7 +157,12 @@ def run_cases(calc, cases, results):
         except Exception as e:  # missing key or element counts as a failed case
             results.append({"case": name, "ok": False, "got": f"{type(e).__name__}: {str(e)[:120]}"})
             continue
-        ok = ("error" in got.lower()) if want == "error" else close(num(got), want)
+        if want == "error":
+            ok = "error" in got.lower()
+        elif isinstance(want, str):
+            ok = got.strip().lstrip("=").strip() == want
+        else:
+            ok = close(num(got), want)
         results.append({"case": name, "ok": ok, "got": got.strip()[:60], "want": want})
 
 
@@ -109,8 +185,11 @@ def main():
                               "detail": "contract complete" if ok else
                               f"missing keys: {missing}; mode element: {has_mode}; initial mode: {initial!r}"}))
             return
-        if which == "arithmetic":
+        if which == "calculates":
+            run_cases(calc, gate_cases(), results)
+        elif which == "arithmetic":
             run_cases(calc, ARITHMETIC, results)
+            run_cases(calc, TIDY, results)
         elif which == "scientific":
             calc.set_mode("DEG")
             run_cases(calc, SCIENTIFIC_DEG, results)
@@ -124,7 +203,12 @@ def main():
             run_cases(calc, PARENS, results)
             # chaining: an operator after = continues from the result; a digit starts fresh
             for name, first, then, want in [("chain operator", "5 + 5 =", "* 3 =", 30),
-                                             ("digit starts fresh", "2 * 3 =", "4 + 1 =", 5)]:
+                                             ("digit starts fresh", "2 * 3 =", "4 + 1 =", 5),
+                                             ("long chain", "2 + 3 =", "+ 4 = * 2 = - 1 0 =", 8),
+                                             ("chain divide", "1 0 0 / 8 =", "/ 2 =", 6.25),
+                                             ("chain from a negative", "3 - 8 =", "* 2 =", -10),
+                                             ("clear mid-sum", "9 + 9", "clear 2 + 2 =", 4),
+                                             ("back mid-sum", "1 2 3", "back + 1 =", 13)]:
                 calc.clear()
                 calc.press(first)
                 calc.press(then)
