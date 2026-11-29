@@ -107,3 +107,20 @@ def test_metrics_keep_driver_syncs_out_of_the_budget(tmp_path):
     a = metrics.compute(tmp_path)["actions"]
     assert a["total"] == 1 and a["budget_used"] == 0.01
     assert a["driver_syncs"] == {"count": 5, "failed": 0, "seconds": 0.2, "mb": 0.01}
+
+
+def test_wall_writes_are_actions_but_not_counted_commands(tmp_path):
+    from hypercube import peek
+    t0 = 1000.0
+    trace = [{"ts": t0, "source": "harness", "kind": "agent.start", "data": {}},
+             {"ts": t0 + 1, "source": "agent", "kind": "exec.end", "data": {"cmd": "ls", "exit_code": 0, "duration": 1}},
+             *[{"ts": t0 + 2 + i, "source": "agent", "kind": "file.write", "data": {"path": f"f{i}", "bytes": 1, "observed": "wall"}}
+               for i in range(3)],
+             {"ts": t0 + 9, "source": "harness", "kind": "agent.end", "data": {}}]
+    (tmp_path / "trace.jsonl").write_text("".join(json.dumps(e) + "\n" for e in trace))
+    (tmp_path / "manifest.json").write_text(json.dumps({"run_id": "r", "task": {"id": "t"}, "agent": {"adapter": "console"},
+                                                         "limits": {"timeout_minutes": 10, "max_commands": 100}}))
+    (tmp_path / "grades.json").write_text(json.dumps({"passed": True, "score": 1.0, "checks": []}))
+    a = metrics.compute(tmp_path)["actions"]
+    assert a["total"] == 4 and a["counted"] == 1
+    assert "Commands  1 of 100 counted" in peek.render(tmp_path)

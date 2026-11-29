@@ -61,7 +61,8 @@ def render(run_dir: Path, show_output: bool = False) -> str:
         out.append("diagnostics " + ", ".join(f"{k}={v}" for k, v in man["diagnostics"].items()))
 
     # ---- budget
-    counted = a["total"] - (a.get("exempt") or 0)
+    # a console agent's own file writes are actions, never commands: "counted" leaves them out
+    counted = a.get("counted", a["total"] - (a.get("exempt") or 0))
     out.append(f"\n## Commands  {counted}" + (f" of {limit}" if limit else "") + " counted"
                + (f", {a['exempt']} exempt" if a.get("exempt") else ""))
     for tag, row in (a.get("by_tag") or {}).items():

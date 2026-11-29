@@ -530,7 +530,7 @@ def compute(run_dir: Path) -> dict:
               "long_gaps": sum(1 for x in gaps if x > IDLE_GAP_S),
               "gap_p50_s": _pct(gaps, 0.5), "gap_p95_s": _pct(gaps, 0.95),
               "longest_command_s": round(max((a["dur"] for a in execs), default=0), 2)}
-    actions = {"total": len(acts), "exec": len(execs), "read": sum(1 for a in acts if a["kind"] == "read"),
+    actions = {"total": len(acts), "counted": counted, "exec": len(execs), "read": sum(1 for a in acts if a["kind"] == "read"),
                "write": sum(1 for a in acts if a["kind"] == "write"), "budget_used": round(used_cmds, 4) if used_cmds else None,
                "by_kind": dict(kinds.most_common()),
                # Commands whose main kind is something else (a test, a run) but that also change files.

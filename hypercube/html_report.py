@@ -194,6 +194,7 @@ def _ledger(m: dict, man: dict, steps: list[dict]) -> dict | None:
     if not by_tag:
         return None
     total, exempt = a.get("total") or 0, a.get("exempt") or 0
+    used = a.get("counted", total - exempt)
     limit = _g(man, "limits", "max_commands")
     exempt_tags = list(_g(man, "diagnostics", "budget_exempt_tags", default=[]) or [])
     parts = []
@@ -207,7 +208,7 @@ def _ledger(m: dict, man: dict, steps: list[dict]) -> dict | None:
                       "sub": ("harness bookkeeping" + (", exempt from the budget" if tag in exempt_tags else "")) if harness else "untagged: the agent's own work"})
     # One cell per counted command, in the order they ran. Left out when the trace and the count disagree.
     cells = [s.get("tag", UNTAGGED) for s in steps if s.get("tag") not in exempt_tags]
-    if len(cells) != total - exempt or any(c not in by_tag for c in cells):
+    if len(cells) != used or any(c not in by_tag for c in cells):
         cells = None
     stamps = []
     ex = a.get("budget_exhausted")
@@ -226,7 +227,7 @@ def _ledger(m: dict, man: dict, steps: list[dict]) -> dict | None:
                        "text": ("Commands tagged " + ", ".join(exempt_tags) + " did not count against the budget" if exempt_tags else "Some commands did not count against the budget")
                                + ", so this run is left out of comparisons."})
     harness_n = sum(p["value"] for p in parts if p["hatch"])
-    return {"type": "ledger", "title": "Command budget", "used": total - exempt, "limit": limit, "unit": "commands", "exempt": exempt or None,
+    return {"type": "ledger", "title": "Command budget", "used": used, "limit": limit, "unit": "commands", "exempt": exempt or None,
             "refused": (ex or {}).get("refused") or None, "cells": cells, "parts": parts, "stamps": stamps,
             "caption": ("One cell per command the room allows, filled in the order they ran. " if cells and limit else "")
                        + (f"Solid is the agent's own work; hatched is the harness's bookkeeping ({harness_n} of {total})." if harness_n else "Every command was the agent's own work; none was tagged as harness bookkeeping.")}
