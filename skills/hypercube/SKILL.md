@@ -97,7 +97,7 @@ that works on a local copy and syncs through the hatch should tag its own bookke
 `: <words>;` (LocalLad uses `: hc-lad sync; ...`): metrics split commands by tag (`actions.by_tag`), and untagged
 ones count as the agent's own work.
 
-**In-room, or console** (`--agent console`): the agent runs inside the room with its own tools, a lasting working
+**In-room, or console** (`--agent console`; recommended for any agent CLI, proven with LocalLad): the agent runs inside the room with its own tools, a lasting working
 folder and a real recorded terminal. The prompt is the task's own text, no preamble. The walls watch:
 `console.cast` (asciicast), and each top-level **bash** command written to the trace as `exec.start`/`exec.end` with
 `observed: "wall"` (a line typed into a long-lived interactive bash is one command). Those count as actions and
@@ -115,7 +115,7 @@ What in-room needs:
   run headless (it sees a real terminal).
 - **Commands through bash** (`bash -c`, `bash -lc`, a script). Anything else shows in the file diff, not as actions.
 - **No nested sandbox.** Bubblewrap and similar will likely fail in an unprivileged container, and the room is
-  already the sandbox; turn it off in the launcher (LocalLad: `LOCALLAD_SANDBOX=off`). Untested: try one room first.
+  already the sandbox; turn it off in the launcher (LocalLad: `LOCALLAD_SANDBOX=off`). With a new harness, try one room first.
 - **A line to the model** (the room is offline). Recommended: `--model-log http://127.0.0.1:<port>`, a recording
   pass-through; the agent gets `HC_MODEL_URL` (OpenAI base ending `/v1`, reached as `model-host` in the room) and
   `HC_MODEL_BASE`, and every call lands in `model.jsonl`. Or `--agent-relay <port>`: the room reaches
