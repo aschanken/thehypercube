@@ -74,15 +74,21 @@ a.livechip.is-idle:hover { border-color: var(--seam-2); }
 @media (max-width: 1160px) { .livechip--claude b, .qd-open span { display: none; } .qd-open { padding: 0 6px; } .topbar-right { gap: var(--s-2); } .topbar-right > .livechip--run { max-width: 300px; } }
 @media (max-width: 960px) { .brand span { display: none; } .topbar { gap: var(--s-3); } .topbar nav a { padding: 0 8px; letter-spacing: .06em; } .topbar nav a.is-here::after { left: 8px; right: 8px; } .livechip--claude span { display: none; } }
 @media (max-width: 720px) {
-  .topbar { gap: var(--s-2); }
-  .brand span, .who, .livechip b, .livechip-more { display: none; } .livechip { white-space: nowrap; padding: 0 8px; } .topbar-right > .livechip--run { min-width: 0; }
-  .topbar nav a { white-space: nowrap; }
-  .topbar > nav { min-width: 0; flex: 1 1 0; overflow-x: auto; scrollbar-width: none; } .topbar-right { flex: none; gap: 2px; margin-left: 0; }
-  .livechip.is-idle span { display: none; } .livechip.is-idle { padding: 0 4px; }
-  .topbar nav a { padding: 0 7px; font-size: var(--t-11); letter-spacing: .04em; }
-  .topbar nav a.is-here::after { left: 7px; right: 7px; }
+  /* a phone gets two decks: the mark, what is happening and the controls on top; four full-width tabs below.
+     Nothing scrolls sideways, nothing is cut, and a part with nothing to say is not drawn as an empty box. */
+  .topbar { display: grid; grid-template: 46px 40px / auto minmax(0, 1fr); gap: 0 var(--s-3); height: var(--bar); align-items: center; }
+  .brand { grid-area: 1 / 1; } .brand span { display: none; }
+  .topbar-right { grid-area: 1 / 2; gap: 6px; margin-left: 0; }
+  .topbar > nav { grid-area: 2 / 1 / 3 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; height: 100%; margin: 0 calc(var(--gutter) * -1); padding: 0 var(--gutter); border-top: 1px solid var(--seam); }
+  .topbar nav a { justify-content: center; padding: 0 4px; font-size: var(--t-11); letter-spacing: .08em; }
+  .topbar nav a::after, .topbar nav a.is-here::after { left: 0; right: 0; bottom: 0; }
+  .who, .livechip-more, .livechip.is-idle:not(.livechip--claude) { display: none; }
+  .livechip { padding: 0 8px; } .topbar-right > .livechip--run { min-width: 0; max-width: none; flex: 0 1 auto; }
+  .livechip--claude span { display: inline; } .livechip--claude b { display: none; }
+  .topbar .iconbtn { width: 30px; height: 30px; border-color: var(--seam); }
   .stencil { font-size: var(--t-28); }
 }
+@media (max-width: 350px) { .topbar nav a { letter-spacing: .02em; font-size: var(--t-10); } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; scroll-behavior: auto !important; }
 }

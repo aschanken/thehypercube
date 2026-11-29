@@ -56,4 +56,4 @@
 }
 html[data-world="room"] { background: #e7e9e4; }
 
-@media (max-width: 720px) { :root { --gutter: 16px; --bar: 48px; } }
+@media (max-width: 720px) { :root { --gutter: 16px; --bar: 86px; } }   /* the bar is two decks on a phone: status and controls, then the tabs */
