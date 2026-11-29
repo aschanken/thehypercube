@@ -2,6 +2,7 @@
 over a hand-made runs folder."""
 
 import json
+import re
 import time
 from pathlib import Path
 
@@ -1135,3 +1136,12 @@ def test_a_write_seen_from_the_wall_is_shown_and_not_spent_and_the_walls_tripwir
     assert n.commands == 1
     trip = n.trace({"kind": "tripwire", "source": "harness", "ts": 103.0, "data": {"rule": "wall-log", "severity": "alarm", "message": "commands.log was truncated"}})
     assert trip == [{"type": "tripwire", "ts": 103.0, "t": 3.0, "severity": "alarm", "rule": "wall-log", "message": "commands.log was truncated", "action_id": None}]
+
+
+def test_the_console_viewport_fits_the_window_however_long_the_attempt():
+    """The expanded console sits in one window-sized cell. With an auto row, a long command list sized the row to
+    its content and the panel was centred far below the window, so expanding showed only the dimmed page."""
+    css = (Path(__file__).resolve().parent.parent / "hypercube/control/static/css/console.css").read_text()
+    rule = lambda sel: re.search(r"^" + re.escape(sel) + r" \{([^}]*)\}", css, re.M).group(1)
+    assert "grid-template: minmax(0, 1fr) / minmax(0, 1fr)" in rule(".viewport")
+    assert "grid-template: minmax(0, 1fr) / minmax(0, 1fr)" in rule(".viewport-glass")

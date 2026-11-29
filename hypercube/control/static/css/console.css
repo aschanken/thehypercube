@@ -80,7 +80,7 @@ canvas.is-scrub { cursor: ew-resize; touch-action: pan-y; }
 
 /* ---------- the viewport ---------- */
 html.has-viewport { overflow: hidden; }
-.viewport { position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; padding: clamp(0px, 2.2vw, 28px); background: rgba(8, 10, 12, .9); animation: viewport-in var(--d-latch) var(--e-latch); }
+.viewport { position: fixed; inset: 0; z-index: 900; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: clamp(0px, 2.2vw, 28px); background: rgba(8, 10, 12, .9); animation: viewport-in var(--d-latch) var(--e-latch); }
 @keyframes viewport-in { from { opacity: 0; } }
 .viewport-frame { width: min(1560px, 100%); height: min(940px, 100%); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--bg); border: 1px solid var(--seam-2); outline: 0;
   box-shadow: 0 0 0 1px #000, 0 30px 80px -20px #000; animation: viewport-slide var(--d-slide) var(--e-slide); }
@@ -90,7 +90,7 @@ html.has-viewport { overflow: hidden; }
 .viewport-what { margin-left: auto; display: flex; gap: 10px; align-items: baseline; min-width: 0; font-size: var(--t-13); color: var(--ink-2); white-space: nowrap; overflow: hidden; }
 .viewport-what b { font: 700 16px/1 var(--f-stencil); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
 .viewport-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: 0; }
-.viewport-glass { position: relative; min-width: 0; min-height: 0; background: var(--bg-2); padding: 14px; display: grid; }
+.viewport-glass { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg-2); padding: 14px; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .viewport-glass .glass-term, .viewport-glass .glass-term-el { width: 100%; height: 100%; min-height: 0; } .viewport-glass .glass-term-el { display: grid; place-items: center; }
 .viewport-glass .ap-wrapper { height: 100%; display: grid; place-items: center; }
 .viewport-log { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; border-left: 1px solid var(--seam); background: var(--panel); }
