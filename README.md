@@ -1,26 +1,118 @@
 # TheHypercube
 
-An evaluation suite for task-oriented agents and harnesses. Every task is a solved problem with a known
-start state and a checkable end state. Each run gets its own sealed Docker sandbox, and everything the
-agent does is logged for analysis afterwards.
+An evaluation suite for task-oriented agents and the harnesses that drive them. Each task is a **room**: a sealed
+Docker sandbox with a known broken start state, a prompt, and hidden checks (the room's **traps**) that decide
+whether the agent fixed it. Everything the agent does in a room is logged, so a result can always be traced back
+to the commands, file changes, model calls and network requests that produced it.
+
+The suite has three layers:
+
+- **The rooms and the harness** (`hypercube run`): build a room, put an agent in it, grade the end state, and
+  write everything to `runs/<run_id>/`.
+- **Campaigns** (`hypercube campaign start`): a series of attempts for one agent across many rooms, queued and run
+  one at a time, so two series can be compared fairly.
+- **The control room** (`hypercube serve`): a web interface to launch campaigns, watch attempts live, replay
+  them, compare series and read the reports the **Warden** (a Claude agent) writes when a campaign ends.
+
+Contents: [Words used here](#words-used-here) · [Setup](#setup) · [Quick start](#quick-start) ·
+[The rooms](#the-rooms) · [How an agent meets a room](#how-an-agent-meets-a-room) ·
+[Running evaluations](#running-evaluations) · [The control room](#the-control-room) ·
+[Reading results](#reading-results) · [Best practices](#best-practices) · [Reference](#reference) ·
+[Private data](#private-data) · [Adding a task](#adding-a-task) · [Working on the code](#working-on-the-code)
+
+## Words used here
+
+| word | meaning |
+|---|---|
+| **room** (task) | one sealed sandbox with a problem in it: `tasks/<id>/` |
+| **trap** (check) | one grader check. Required checks gate the pass, weighted checks make the score, penalty checks scale it down |
+| **attempt** (run) | one agent in one room, once. Its whole record is `runs/<run_id>/` |
+| **subject** | what is being evaluated, named by three parts: *harness* (the program driving the model, such as `pi`, `claude` or `locallad`), *model* (such as `haiku` or `bonsai-2.5`) and *setup* (anything else that differs, such as `in-room` or `low effort`; usually empty) |
+| **campaign** (series) | one launch: one subject, a list of rooms, a number of attempts per room. The unit you compare |
+| **experiment** | a paired A/B test: two campaigns whose attempts run interleaved, so machine drift falls on both |
+| **in-room** (console) | the agent runs inside the room on a recorded terminal, with its own tools. The recommended way |
+| **hatch** (mirror) | the agent runs on the host and reaches into the room through `hc-exec`, `hc-read` and `hc-write` |
+| **kit** | an agent packaged once as an image, mounted read-only into each room for in-room runs |
+| **Warden** | the Claude agent that reads every attempt of a campaign, judges what the graders could not, and files the report |
+| **Operator** | the Claude agent on the launch page that turns a description into a campaign form |
+| **hold** | a pause of the whole cube: nothing new starts, and the hold survives restarts |
+
+## Setup
+
+**Requirements**
+
+- Linux with Docker running, and your user in the `docker` group. Docker's `buildx` plugin is used when present; the
+  legacy builder works too, more slowly.
+- Python 3.10 or newer.
+- For the browser checks (`calc-web`, `sys-dashboard`, `talent-mode` pictures): Playwright with Chromium, or an
+  existing Chromium in `HC_CHROMIUM_PATH`.
+- For the control room's Operator and Warden: a Claude Code sign-in on the machine, or an Anthropic API key (see
+  [The control room](#the-control-room)). Everything else works without one.
+- The agent you want to test, and its model: a local server (llama.cpp, Ollama, LM Studio, vLLM) or a commercial
+  API. Hypercube never starts a model server for you.
+
+**Install**
+
+```bash
+git clone https://github.com/aschanken/thehypercube && cd thehypercube
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e '.[control,browser,dev]'    # or just `pip install -e .` for the harness alone
+playwright install chromium                # for the browser checks
+hypercube doctor                           # Docker, buildx, base image, playwright, and each room's status
+hypercube validate                         # proves every room: the noop agent fails, the reference scores 1.0
+```
+
+The first `validate` builds every room's image, which takes a while; later runs reuse them. If Docker Hub
+rate-limits you, point the base image at a mirror: `export HC_BASE_IMAGE=mirror.gcr.io/library/ubuntu:24.04`. Behind
+a proxy, set `HC_BUILD_PROXY` and `HC_BUILD_CA`. `hypercube doctor --security` checks the sandbox's guarantees
+(offline, proxy allow list, memory, swap and pid limits) from inside two throwaway rooms in about three seconds.
+
+`talent-mode` builds on a private application (Talent): it clones `https://github.com/aschanken/talent`, or uses
+the clone named by `HC_TALENT_SRC`. Without read access to that repository the room cannot be built; leave it out
+by naming the other rooms instead of `all`.
+
+**Start the control room** (needed for campaigns, which are queued through it):
+
+```bash
+hypercube serve                            # http://127.0.0.1:7480, prints a one-time sign-in link
+hypercube serve --install-service          # or: a systemd user service that keeps it running
+loginctl enable-linger $USER               # keep the service up while you are logged out
+```
+
+Run `--install-service` from the shell where `hypercube run` already works: the service copies that shell's
+`PATH` and `HC_*` settings. Secrets your agents need go in `~/.config/hypercube/control.env` as `NAME=value`
+lines (mode 600). To reach it from your other devices, publish it to your tailnet only:
+`tailscale serve --bg 7480` (or `--set-path /hypercube` with `serve --base-path /hypercube`). Never publish it to
+the internet: whoever can reach it can run commands on the machine through an agent command.
 
 ## Quick start
 
+Try one room by hand with the built-in agent and any OpenAI-compatible model server:
+
 ```bash
-pip install -e .              # Python 3.10+, Docker running, your user in the docker group
-hypercube doctor              # checks docker, images and optional tools
-hypercube list
-hypercube validate            # proves every task: the noop agent fails, the reference solution scores 1.0
-hypercube run calc-web --agent openai-tools --endpoint http://localhost:1234/v1 --model my-model
-hypercube report              # a results table across runs (see Metrics)
-hypercube metrics <run_dir>   # every metric for one run
-hypercube replay <run_dir>    # step through one run's commands
+hypercube list                                                 # the rooms
+hypercube run fix-failing-tests --agent openai-tools \
+  --endpoint http://localhost:1234/v1 --model my-model         # one attempt
+hypercube peek runs/<run_id>                                   # what happened, read the way a developer reads it
+hypercube replay runs/<run_id>                                 # step through its commands
 ```
 
-Browser checks (`calc-web`) need `pip install -e .[browser]` and `playwright install chromium`, or
-`HC_CHROMIUM_PATH` pointing at an existing Chromium.
+Then evaluate for real with a campaign, here with an agent CLI inside the room:
 
-## Tasks
+```bash
+hypercube kit npm @anthropic-ai/claude-code --name claude-code    # package the agent once
+hypercube campaign start all --harness claude --model sonnet --setup in-room \
+  --agent console --agent-kit claude-code \
+  --agent-cmd 'claude -p "$(cat {prompt_file})" --model sonnet --dangerously-skip-permissions' \
+  --agent-allow api.anthropic.com --agent-env ANTHROPIC_API_KEY --agent-env IS_SANDBOX=1 \
+  --repeat 3 --notes "baseline"
+```
+
+It prints the campaign's id and its page in the control room. In a campaign `--agent-env` takes a name only: the value
+(here `ANTHROPIC_API_KEY`) must be in the control room's environment, `~/.config/hypercube/control.env`. When the
+campaign ends, the Warden files its report.
+
+## The rooms
 
 | id | category | what the agent must do |
 |---|---|---|
@@ -44,30 +136,249 @@ Each task folder holds `task.yaml` (the spec, validated against `hypercube/schem
 folders the agent never sees: `grader/` and `solution/`. Graders and the reference solution are copied
 into the sandbox only after the agent has stopped.
 
-## Running an agent
+`talent-mode` needs read access to the Talent repository (see [Setup](#setup)). Every room's start state, prompt and
+checks are fixed and versioned, and `hypercube validate` proves each one before it is used.
 
-- `--agent openai-tools`: a built-in tool-calling loop (bash, read_file, write_file, finish) for any
-  OpenAI-compatible endpoint: LM Studio, llama.cpp, Ollama, vLLM. Use `--endpoint`, `--model`,
-  `--api-key` (or `HC_AGENT_API_KEY`) and `--max-steps`.
-- `--agent command --agent-cmd '<template>'`: runs any agent CLI on the host. The agent reaches the
-  sandbox through three shims on its PATH, `hc-exec`, `hc-read` and `hc-write`, which talk to a
-  token-protected bridge on 127.0.0.1. Template placeholders: `{prompt_file}`, `{prompt}`, `{workdir}`,
-  `{bin}`. A sandbox preamble explaining the shims is prepended unless you pass `--raw-prompt`. Example:
-  `--agent-cmd 'claude -p "$(cat {prompt_file})" --allowedTools Bash'`.
-- `--agent noop` and `--agent reference` are what `validate` uses.
+## How an agent meets a room
 
-`--repeat N` runs each task N times, `--label` tags runs for the report, `--timeout` overrides a task's
-limit in minutes, and `--keep` leaves the containers up for inspection.
+There are three ways to put an agent in a room. They measure different things, so a series uses one of them
+throughout, and its setup says which.
 
-**Losing the model.** When the agent's model runs on your own machine (llama.cpp, Ollama, LM Studio, vLLM),
-`hypercube run` watches that server while the agent works: the `--model-log` upstream, the `--endpoint`, a local URL
-in the agent command or a console relay port, or whatever `--model-server URL` names (`off` to not watch). An
-attempt during which it stops answering is cut off and recorded as stopped with `inference_lost`, never graded, and
-no new attempt starts. In a campaign the control room then waits for the server and carries on by itself;
-`hypercube campaign start --model-restart '<command>'` lets it restart the server too, at most twice. See
-`docs/control-room.md`, "Losing the model".
+| | **in-room** (`--agent console`) | **hatch** (`--agent command`) | **built-in** (`--agent openai-tools`) |
+|---|---|---|---|
+| where the agent runs | inside the room, from a kit mounted at `/opt/agent` | on the host | in the harness, on the host |
+| its tools | its own: shell, file edits, a lasting working folder, a real terminal | `hc-exec`, `hc-read`, `hc-write` on its PATH; each command is a fresh `bash -c` | bash, read_file, write_file, finish |
+| the prompt | the room's own text | the room's text after a preamble explaining the shims (`--raw-prompt` drops it) | the room's own text |
+| what is seen | the terminal (`console.cast`), every bash command and the agent's own file writes, observed from the room's walls | every command through the bridge, with its full output | every model message and tool call |
+| at the limits | the whole terminal session is ended | single commands are refused | the loop stops |
+| the agent's host | untouched: nothing it does reaches your machine | its own tools still touch the host (it once committed with the operator's real git identity) | untouched |
 
-## The sandbox
+**In-room is the recommended way** for any agent CLI: the agent works as it would for a person, nothing leaks onto
+the host, and the walls record what it did. It has been proven with a real harness (LocalLad, against a local
+llama.cpp model). The command line's default is still `--agent command`, so pass `--agent console` yourself. Use
+the hatch for an agent that cannot be packaged into a kit, and the built-in agent to test a bare model with no
+harness around it.
+
+**What in-room needs**
+
+1. **A kit.** The room has no agent and maybe no Node. Package one with `hypercube kit npm <package> --name <name>`
+   or `hypercube kit dir <folder> --name <name>` (a folder with `bin/<launcher>` and everything it needs, its own
+   runtime included). It is mounted read-only, so the agent must keep its state in its working folder or `/tmp`.
+   It must run headless: it sees a real terminal, but nobody is typing.
+2. **Commands through bash** (`bash -c`, `bash -lc`, a script, or a long-lived interactive bash). Commands run by
+   any other shell show up only in the file diff.
+3. **No nested sandbox.** Bubblewrap and similar tools fail in an unprivileged container, and the room already is
+   the sandbox: turn it off in the launcher (LocalLad: `LOCALLAD_SANDBOX=off`).
+4. **A line to the model**, since the room is offline:
+   - a model server on this machine: `--model-log http://127.0.0.1:<port>` (recommended). The room reaches a recording
+     pass-through as `model-host`, the agent gets `HC_MODEL_URL` (an OpenAI base URL ending in `/v1`) and
+     `HC_MODEL_BASE`, and every call lands in `model.jsonl`. The server can stay on 127.0.0.1. Or
+     `--agent-relay <port>`, which needs the server listening on an address Docker can reach;
+   - a commercial API: `--agent-allow api.anthropic.com` opens that host only, through the logged proxy.
+5. **Secrets** with `--agent-env NAME`. On `hypercube run` the value comes from your shell; in a campaign it is a name
+   only, and the value must be in the control room's environment (`~/.config/hypercube/control.env`, then restart the
+   service). Values never appear in the manifest and are masked in the recording and the transcript.
+
+Try one room by hand before a series:
+
+```bash
+hypercube run fix-failing-tests --agent console --agent-kit my-agent \
+  --agent-cmd 'my-agent {prompt_file}' --model-log http://127.0.0.1:8091 --diagnose --label my-agent-trial
+hypercube peek runs/<that run>
+# check: console.cast exists, the trace has exec.start events with observed "wall", commands > 0,
+# and model.jsonl has calls
+```
+
+While a harness is under development, `--agent-dir <checkout>` mounts the folder instead of a kit, so a one-line
+change needs no rebuild. Such runs are marked not comparable and left out of every total; package a kit for a
+series. The full detail is in [Console mode](#console-mode) below.
+
+**Hatch details.** `--agent command --agent-cmd '<template>'` runs any agent CLI on the host. The shims talk to a
+token-protected bridge on 127.0.0.1. Template placeholders, for every agent command: `{prompt_file}`, `{prompt}`,
+`{workdir}`, `{bin}`. Example: `--agent-cmd 'claude -p "$(cat {prompt_file})" --allowedTools Bash'`. A harness that
+works on a local copy and syncs through the hatch should tag its own bookkeeping with a leading shell no-op,
+`: <words>;`, so metrics can tell it from the agent's own work (see [Harness diagnostics](#harness-diagnostics)).
+The CLI's own transcripts on the host are moved into the run folder when the attempt ends.
+
+**Built-in agent.** `--agent openai-tools` is a tool-calling loop for any OpenAI-compatible endpoint: `--endpoint`,
+`--model`, `--api-key` (or `HC_AGENT_API_KEY`) and `--max-steps`. `--agent noop` and `--agent reference` are what
+`validate` uses.
+
+## Running evaluations
+
+**Use a campaign whenever the question is "how does X do", "is X better than Y" or "did the change help".** A bare
+`hypercube run` is for trying one room by hand. Loose runs cannot be told apart as a series, get no report and do
+not compare cleanly.
+
+```bash
+hypercube campaign start all --harness locallad --model bonsai-2.5 --setup in-room \
+  --agent console --agent-kit locallad --agent-cmd 'locallad-room {prompt_file}' \
+  --model-log http://127.0.0.1:8091 --repeat 3 --notes "the one thing this series changes"
+
+hypercube campaign list
+hypercube campaign status <id>
+```
+
+- `all` runs every room; name rooms instead to run a few (`calc-web nginx-proxy`).
+- The subject is `--harness`, `--model` and `--setup` (repeatable). The control room reads harness and model from
+  the agent command when it names them; give them yourself when it does not. `--label` is the older single name.
+- `--repeat N` attempts per room (default 1), `--parallel N` rooms at once (1 to 4, default 1), `--shuffle`,
+  `--timeout` (minutes) and `--max-commands` override the rooms' limits. `--wait` blocks until it ends,
+  `--no-report` skips the Warden.
+- Campaigns **queue**: one uses the machine at a time, so two series never skew each other's timings.
+- A campaign takes the diagnostics flags of `hypercube run` (`--diagnose`, `--model-log` and the rest).
+- `campaign start` talks to the control room at `http://127.0.0.1:7480`, or `--url` / `HC_CONTROL_URL`. It can also be
+  started from the launch page, or over HTTP (`POST /api/campaigns`, see [docs/control-room.md](docs/control-room.md)).
+
+**Is B better than A? Run an experiment, not two campaigns.** `hypercube ab start` runs a paired A/B experiment:
+
+```bash
+hypercube ab start all --harness locallad --model bonsai-2.5 \
+  --a-cmd './run-locallad.sh {prompt_file} --root main' --a-setup main \
+  --b-cmd './run-locallad.sh {prompt_file} --root pr-218' --b-setup pr-218 \
+  --repeat 3 --notes "PR 218's remedies make calc-web pass more often"
+hypercube ab report <id>
+```
+
+The two arms share everything not given per arm (`--a-cmd`/`--b-cmd`, `--a-setup`/`--b-setup`, `--a-notes`/`--b-notes`,
+`--a-harness`/`--b-harness`, `--a-model`/`--b-model`), and the hypothesis goes in `--notes`. Each arm is an ordinary
+campaign with its own report; the experiment (`runs/_experiments/<id>/experiment.json`) owns both and a schedule
+that interleaves them: for each room and attempt the two arms run back to back, A first on odd attempts and B first
+on even ones (`--order shuffled` puts the room-and-attempt pairs in a seeded order). So whatever the machine was
+doing (heat, caches, a drifting model server) falls on both arms alike. One process runs both arms one attempt at a
+time (`--parallel` to overlap); held, paused, interrupted or waiting for a lost model, both arms wait together and
+carry on at the next unfinished entry. Arms that would be filed as the same subject are refused.
+
+`hypercube ab report <id>` prints per arm the attempts, passes and mean score, the archive's Compare verdicts, and
+what pairing adds: attempt i of A is paired with attempt i of B in the same room, paired pass/fail gets an exact
+two-sided McNemar test (a sign test on the pairs that disagree), and the score difference a paired bootstrap interval
+(10,000 resamples of the pairs, seed 1, percentile 95%). Neither gives a verdict under 6 pairs, the fewest with which
+every pair going one way reaches p < 0.05; the output says so instead. `ab list`, `ab status <id>` and `ab stop <id>`
+do what they say.
+
+**Pausing.** Hold the cube (the Hold control, or `hypercube pause`) before shutting the control room or the machine
+down: the attempt under way finishes and is graded, nothing new starts, and the hold survives a restart.
+`hypercube resume` releases it and the campaign carries on from its next unfinished attempt. `hypercube pause --now`
+cuts the attempt under way off instead; it runs again from the start and is never scored. If the machine goes down
+without a pause, the campaign picks itself up once Docker is back.
+
+**Losing the model.** When the agent's model runs on your own machine, the harness watches that server while the
+agent works: the `--model-log` upstream, the `--endpoint`, a local URL in the agent command or a relay port, or
+whatever `--model-server URL` names (`off` to not watch). An attempt during which it stops answering is cut off and
+recorded as stopped with `inference_lost`, never graded, and no new attempt starts. A campaign then waits for the
+server and carries on by itself; `--model-restart '<command>'` lets it restart the server too, at most twice. See
+[docs/control-room.md](docs/control-room.md), "Losing the model".
+
+## The control room
+
+A web interface over the same `runs/` folder the command line writes, so every run shows up wherever it was started.
+Setup is under [Setup](#setup); the API, event streams and every page are in [docs/control-room.md](docs/control-room.md).
+
+- **The cube** (home): every room, what is running, and the hold.
+- **Launch bay**: start a campaign from a form, or describe it to the Operator in words. It checks the config before
+  anything starts.
+- **Campaign page**: progress room by room, a stop button, the console of the attempt under way, and the report.
+- **Run page**: any attempt live or replayed (up to 64x), with its console, commands, file changes, model calls,
+  grader checks, resources and the files and pictures it left (Output). Room dossiers collect every attempt at one room.
+- **Archive**: four lenses (a floor plan per subject, a matrix of subjects by rooms, the campaigns with their
+  reports, and every attempt) and a compare dock: press **A** on one series and **B** on another, then **Compare**.
+- **Guide**: how to run comparable series, for people and for agents (`hypercube/control/static/guide.md`).
+
+**Signing in.** The first start writes a random access key to `~/.config/hypercube/control.json` and prints a login
+link. Behind `tailscale serve`, your Tailscale identity signs you in. `--no-auth` is for a server only you can reach,
+and is refused on any address that is not loopback. The server binds 127.0.0.1 unless `--host` says otherwise.
+
+**The Operator and the Warden** use the Claude Agent SDK, which uses the machine's Claude Code sign-in (or
+`ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN`). An Anthropic API key can be stored beside it on the sign-in page and
+switched to, by hand or automatically when the sign-in runs out. Without either, campaigns still run, and the report is the harness's own figures without the Warden's reading.
+
+## Reading results
+
+- **The Warden's report**, filed when a campaign ends: every attempt read, what the graders could not judge judged,
+  and the subject set against every other subject's latest attempts in the same rooms. Open it from the campaign
+  page, or export it as one self-contained HTML file. Reports never contain made-up figures; a missing number is
+  said to be missing.
+- **The archive's Compare**: whether a difference between two series is signal or within run-to-run noise, and
+  which traps flipped. A comparison can be shared as an address: `#/archive?a=<series>&b=<series>&cmp=1` (a series
+  id is its campaign id; several ids joined by commas are pooled into one arm).
+- **One attempt**: `hypercube peek <run_dir>` (budget by tag, repeats, phases, why each failed check failed),
+  `hypercube metrics <run_dir>`, `hypercube replay <run_dir>`, or the run page.
+- **Across runs** from a terminal: `hypercube report --by agent`, `hypercube report --spread --label <label>`,
+  `hypercube compare <A> <B>` and `hypercube export runs.csv` (see [Metrics](#metrics)).
+
+How to read a result:
+
+- A pass needs every required check; the score is the weighted checks, scaled down by penalties. Each room sets its
+  own pass threshold.
+- Every failed attempt has a failure class: `timeout`, `agent_error`, `command_budget`, `no_action`, `loop`,
+  `required_check`, `gave_up_early`, `partial`, `infra` (the harness's fault, not the agent's), `oom`.
+- An attempt stopped by a lost model or a pause is never scored: it is not a failure.
+- One attempt per room says whether something works, not how reliably. `compare` and the archive say "within noise"
+  when a difference is no bigger than the spread between identical runs.
+
+## Best practices
+
+**Before you evaluate**
+
+- Run `hypercube validate` after installing, after pulling a new version and after editing a room; with
+  `--repeat 3` on a new or edited grader, which names any check that is flaky.
+- Run `hypercube doctor --security` once on a new machine.
+- Check that the model server is up and answering before you start: Hypercube never starts one.
+- Smoke-test a new launcher or kit on one room with `hypercube run ... --diagnose`, read it with `hypercube peek`,
+  and only then start a series.
+- Expect the first run after an update to rebuild room images, which is slow and skews its timings. A throwaway
+  `validate` first keeps that out of a series.
+
+**Naming and comparing series**
+
+- Name the subject by its three parts, `--harness`, `--model` and `--setup`, never by one mashed label.
+- Never put a counter, a round or a date in a name (`-2`, `r2`, `-nov`): the campaign is the series, and it numbers
+  itself.
+- Change one thing per series, and say what in `--notes`; the notes are shown beside the series everywhere.
+- Run the same rooms: `all` is the safe choice. Series that ran different rooms compare only on the rooms both ran.
+- Keep the mode in the setup (`in-room`, `mirror`): in-room and hatch runs measure different things, so compare like
+  with like.
+- `--repeat 3` or more when the difference you are looking for is small.
+- Leave `--parallel` at 1 when timings or resource figures matter (they usually do).
+- To test a change, run an A/B experiment rather than two campaigns one after the other.
+- Do not start loose runs under a campaign's label: they would count for the subject but belong to no series.
+- Never use `--budget-exempt-tag` or `--agent-dir` for a real series: both mark runs not comparable.
+
+**Running**
+
+- Prefer in-room for agent CLIs. With a local model, use `--model-log` so every call is recorded and the server can
+  stay on loopback; with a commercial API, open only its host with `--agent-allow`.
+- Pass secrets with `--agent-env NAME`, never inside `--agent-cmd`: the command is saved with the campaign and shown
+  in the interface.
+- For a local model server that can crash, pass `--model-restart '<command>'` so a campaign can recover by itself.
+- Hold the cube before shutting the machine down, and do not release a hold someone else set.
+- Stop a campaign from its page or `POST /api/campaigns/<id>/stop`, and tell whoever started it.
+
+**Debugging a harness**
+
+- `--diagnose` (checkpoints, phases, grader detail) and `--model-log` on a trial run answer most questions; then
+  `peek`, `context` (where the model's context went and where its prompt cache broke), `timeline` (when each check
+  first passed and what broke it) and `regrade`.
+- Tag your harness's own bookkeeping commands with a leading `: <words>;` so they are not counted as the agent's work.
+- Print status lines as JSON on stdout (`{"type":"busy","text":"chunk 3/4: review"}`) and flush, so `--phases` can label
+  every event.
+- `hypercube shell <run_dir>` reopens a finished room; `hypercube grade <container>` re-checks a hand fix in seconds.
+
+**Sharing results**
+
+- Hand someone the campaign page or an exported report, not a copied number.
+- Reports mask email addresses and anything in `HC_REDACT`; rooms marked `private_output` (talent-mode) never show
+  their commands or output. Check a report for personal data before you send it anywhere.
+- Never serve the control room on the open internet, and never put real personal data in a room (see
+  [Private data](#private-data)).
+
+## Reference
+
+The rest of this file is the detail: what the sandbox guarantees, what each run records, every metric, in-room mode in
+full, and the harness-debugging tools. Every command and flag is listed in
+[skills/hypercube/SKILL.md](skills/hypercube/SKILL.md), "Command reference", which a test keeps in step with the CLI.
+
+### The sandbox
 
 - One `--internal` Docker network per run. Tasks are offline by default; `network.mode: proxy` gives an
   allowlisting proxy as the only way out, and every request is logged. The proxy refuses an allowed name that
@@ -79,7 +390,7 @@ no new attempt starts. In a campaign the control room then waits for the server 
 - After the agent stops the sandbox is closed to it; the grader may restart the container first to
   check that the work survives a reboot.
 
-## What is logged, per run (`runs/<run_id>/`)
+### What is logged, per run (`runs/<run_id>/`)
 
 | file | contents |
 |---|---|
@@ -99,7 +410,7 @@ no new attempt starts. In a campaign the control room then waits for the server 
 Scoring: required checks gate the pass, weighted checks make the score, penalty checks scale it down,
 and each task sets a pass threshold.
 
-## Metrics
+### Metrics
 
 Every run gets a `metrics.json`, computed from the run folder alone, so old runs can be recomputed
 (`--recompute`) when the metrics improve.
@@ -139,13 +450,10 @@ by it. Costs come from the agent when it reports them, otherwise from `HC_PRICES
 path to one) mapping a model-name substring to `[input, output, cache read, cache write]` dollars per
 million tokens.
 
-## Console mode
+### Console mode
 
-By default a CLI agent runs on the host and reaches into the room through three commands (`hc-exec`,
-`hc-read`, `hc-write`). That is easy to log, but it changes the agent: it cannot use its own shell tool, every
-command starts in a fresh shell, and anything it does with its own tools happens on the host.
-
-`--agent console` puts the agent **inside the room** instead, with its own tools, a lasting working folder and a
+In-room mode (`--agent console`; see [How an agent meets a room](#how-an-agent-meets-a-room) for when to use it) puts
+the agent **inside the room**, with its own tools, a lasting working folder and a
 real terminal. The prompt is the task's own text with no preamble. The walls do the watching:
 
 | what | how |
@@ -205,7 +513,7 @@ progress lines) than it does into a pipe.
 prompt with the output the trace kept. It is marked `"mode": "reenacted"` in `console.json` and is a
 reconstruction, never a recording.
 
-## Harness diagnostics
+### Harness diagnostics
 
 For whoever debugs an agent harness rather than the agent: *when* the graded state went right or wrong, *how
 sure* a result is, and *whose* commands spent the budget. Every flag below is off by default; a run without them
@@ -305,7 +613,7 @@ Task authors: a check can carry `rule:` (the prompt's sentence it enforces, quot
 paths it reads, as globs; a directory covers everything under it). file, pytest and integrity checks get `reads`
 from their own paths.
 
-## Tools for the edit-test-diagnose loop
+### Tools for the edit-test-diagnose loop
 
 Small commands for whoever builds a harness or a grader. None of them makes a score easier to get, and none writes a
 run that the archive would count.
@@ -378,54 +686,7 @@ checks that only prove something after a reboot are not faithful (the output say
 `--out DIR` it is saved there (grades.json, trace.jsonl, grade.json with `"counted": false`) and never into a run
 folder; it has no manifest.json, so it is not a run the archive can count.
 
-## The control room
-
-```bash
-pip install -e '.[control]'
-hypercube serve                 # prints a login link for http://127.0.0.1:7480
-tailscale serve --bg 7480       # optional: HTTPS on your tailnet, signed in by your Tailscale identity
-```
-
-A web interface over the same `runs/` folder: browse past runs, launch campaigns (tasks x repeats for one agent,
-queued one at a time, up to four rooms in parallel), stop them, and watch any run live, including ones started
-from a terminal. Finished runs can be replayed at up to 64x. See [docs/control-room.md](docs/control-room.md)
-for the API and the event streams.
-
-A series meant to be compared with another is started as a campaign, from the launch form or from a terminal:
-`hypercube campaign start all --harness my-agent --model some-model --agent-cmd './agent.sh' --repeat 3` (then
-`campaign list`, `campaign status <id>`). A subject is named by harness, model and setup, read from the command
-when it names them; the series is the campaign. The control room's Guide page says how to make series comparable.
-
-**Is B better than A?** `hypercube ab start` runs a paired A/B experiment: two arms (a control and a treatment) that
-share everything not given per arm (`--a-cmd`/`--b-cmd`, `--a-setup`/`--b-setup`, `--a-notes`/`--b-notes`,
-`--a-harness`/`--b-harness`, `--a-model`/`--b-model`), with the hypothesis in `--notes`. Each arm is an ordinary
-campaign and series; the experiment (`runs/_experiments/<id>/experiment.json`) owns both and a schedule that
-interleaves them: for each room and attempt the two arms run back to back, A first on odd attempts and B first on even ones (`--order shuffled`: the room-and-attempt pairs in a seeded
-order, each pair back to back, A first on odd attempts and B first on even ones). One process runs both arms one
-attempt at a time (`--parallel` to overlap), each attempt through `hypercube run` itself; held, paused, interrupted
-or waiting for a lost model, both arms wait together and carry on at the next unfinished entry of the schedule.
-Arms that would be filed as the same subject are refused.
-
-`hypercube ab report <id>` prints per arm the attempts, passes and mean score, the archive's Compare verdicts (the same
-code as `GET /api/compare`), and what pairing adds: attempt i of A is paired with attempt i of B in the same room, and
-paired pass/fail gets an exact two-sided McNemar test (a sign test on the pairs that disagree), the score difference a
-paired bootstrap interval (10,000 resamples of the pairs, seed 1, percentile 95%). Neither gives a verdict under 6
-pairs, the fewest with which every pair going one way reaches p < 0.05; the output says so instead.
-`ab list`, `ab status <id>` and `ab stop <id>` do what they say.
-
-Each run page and report has an Output section: the files the subject left, opened in place, and pictures of
-any page it built. The Operator and the Warden use the machine's Claude Code sign-in; an Anthropic API key can be
-stored beside it on the sign-in page and switched to, by hand or automatically when the sign-in runs out.
-
-## Using it from another project
-
-`skills/hypercube/SKILL.md` is a Claude skill for sessions in other projects (a harness under test, say): where
-the suite runs, how to start and name a campaign, hatch against console mode, the diagnostics and how to read the
-results, with every command and flag. `tests/test_skill.py` keeps its command reference in step with the CLI.
-It describes the maintainer's own machine (its host, paths and control-room address), so on another machine treat
-those as examples and change them to yours.
-
-## Environment variables
+### Environment variables
 
 | variable | purpose |
 |---|---|
@@ -437,6 +698,9 @@ those as examples and change them to yours.
 | `HC_TALENT_SRC`, `HC_TALENT_REF` | a local Talent clone and the pinned commit for `talent-mode` (default: clone from GitHub, which needs read access to the Talent repository; without it, `talent-mode` cannot be built) |
 | `HC_PRICES` | per-model token prices for cost when the agent doesn't report it (see Metrics) |
 | `HC_JUDGE_URL`, `HC_JUDGE_MODEL`, `HC_JUDGE_KEY` | an OpenAI-compatible model for `llm_judge` checks; without it those checks are skipped |
+| `HC_CONTROL_URL` | the control room `campaign`, `ab`, `pause` and `resume` talk to (default `http://127.0.0.1:7480`) |
+| `HC_AGENT_API_KEY` | the API key for `--agent openai-tools` when `--api-key` is not given |
+| `HC_REDACT` | extra strings, comma-separated, that HTML reports mask |
 
 ## Private data
 
@@ -475,3 +739,32 @@ run left (`snapshots/after.tar.gz`), checks every file's hash against `snapshots
 room's checks as grading did and takes the shots. It only photographs an exact rebuild; otherwise it leaves the run
 alone and writes the reason to `shots/rebuild.json`. Pictures taken this way are marked `rebuilt` in `shots.json`,
 and the run's trace, grades and manifest are not touched.
+
+## Using it from another project
+
+`skills/hypercube/SKILL.md` is a Claude skill for sessions in other projects (a harness under test, say): where
+the suite runs, how to start and name a campaign, hatch against console mode, the diagnostics and how to read the
+results, with every command and flag. `tests/test_skill.py` keeps its command reference in step with the CLI.
+It describes the maintainer's own machine (its host, paths and control-room address), so on another machine treat
+those as examples and change them to yours.
+
+## Working on the code
+
+```
+hypercube/            the harness: runner, sandbox, adapters, graders, metrics, reports (cli.py is the entry point)
+hypercube/control/    the control room: FastAPI server, campaigns, experiments, the Operator and the Warden
+hypercube/control/static/   the interface (no build step), the Guide, and the report page
+tasks/<id>/           one room: task.yaml, prompt.md, env/, grader/, solution/, optional fixtures/ and services/
+tests/                the test suite, with stub agents and a scripted model server in tests/stubs/
+docs/                 control-room.md (interface and API), report-template.md, design board fixtures
+skills/hypercube/     the Claude skill other projects use to drive the suite
+```
+
+- Tests: `pytest tests -q` (about a minute, with no Docker needed; the design-board checks skip without Playwright). There is no CI,
+  so run them before every merge.
+- The report page `hypercube/control/static/report/index.html` is built from `report/src/` by
+  `python hypercube/control/static/report/build.py`; a test fails when it is stale.
+- A change to how the suite is used (a command, a flag, campaigns, console mode, the control room's address or API)
+  updates `skills/hypercube/SKILL.md` in the same change; `tests/test_skill.py` fails when its command reference and the
+  CLI disagree.
+- Reports never contain made-up figures, and pictures are real captures only.
