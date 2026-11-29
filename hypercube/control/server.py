@@ -643,7 +643,10 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
             raise HTTPException(404)
         target = (STATIC / path).resolve()
         if path and target.is_file() and STATIC.resolve() in target.parents:
-            return FileResponse(target)
+            # Pinned files (versioned libraries, fonts) may be kept; the interface's own code and styles are asked
+            # after each time, so a pulled fix shows on the next load, not hours later from a browser's cache.
+            pinned = path.startswith(("vendor/", "fonts/"))
+            return FileResponse(target, headers={"Cache-Control": "public, max-age=604800" if pinned else "no-cache"})
         if path:   # views are #/hash routes of the one page, so any other path is a mistake, not a view
             raise HTTPException(404)
         if (STATIC / "index.html").is_file():

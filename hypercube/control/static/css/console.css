@@ -82,7 +82,7 @@ canvas.is-scrub { cursor: ew-resize; touch-action: pan-y; }
 html.has-viewport { overflow: hidden; }
 .viewport { position: fixed; inset: 0; z-index: 900; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: clamp(0px, 2.2vw, 28px); background: rgba(8, 10, 12, .9); animation: viewport-in var(--d-latch) var(--e-latch); }
 @keyframes viewport-in { from { opacity: 0; } }
-.viewport-frame { width: min(1560px, 100%); height: min(940px, 100%); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--bg); border: 1px solid var(--seam-2); outline: 0;
+.viewport-frame { width: min(1560px, 100%); height: min(940px, 100%); min-width: 0; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); background: var(--bg); border: 1px solid var(--seam-2); outline: 0;
   box-shadow: 0 0 0 1px #000, 0 30px 80px -20px #000; animation: viewport-slide var(--d-slide) var(--e-slide); }
 @keyframes viewport-slide { from { transform: translateY(14px); } }
 .viewport-head { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--seam); }

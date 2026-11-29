@@ -188,6 +188,33 @@ class LineTap:
         self.transcript.emit("agent", "stdout", line=line[:20000])
 
 
+_STATUS_TYPES = ("busy", "status")
+_LINE = re.compile(r"(\r?\n)")
+
+
+def tidy_status(text: str) -> str:
+    """A harness's status lines ({"type": "busy", "text": "planning"}, one JSON object per line, the same ones
+    `--phases` reads) are meant for the harness, not for a person: on the screen they show as a quiet status line
+    instead of raw JSON. The recording itself keeps them as they were written."""
+    if '"type"' not in text:
+        return text
+    parts = _LINE.split(text)
+    for i in range(0, len(parts), 2):
+        line = parts[i].strip()
+        if not (line.startswith("{") and line.endswith("}")):
+            continue
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(e, dict) and e.get("type") in _STATUS_TYPES:
+            words = next((e[k] for k in ("text", "message", "status", "phase", "label") if isinstance(e.get(k), str)), "")
+            parts[i] = f"\x1b[2m\u25b8 {words}\x1b[0m" if words else ""
+            if not words and i + 1 < len(parts):
+                parts[i + 1] = ""                      # nothing to say: the line goes altogether
+    return "".join(parts)
+
+
 def _unesc(s: str) -> str:
     return re.sub(r"\\([\\nt])", lambda m: {"\\": "\\", "n": "\n", "t": "\t"}[m.group(1)], s)
 

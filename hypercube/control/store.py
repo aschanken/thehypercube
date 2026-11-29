@@ -323,7 +323,7 @@ class Store:
                 gap, code, data = json.loads(line)
             except ValueError:
                 continue
-            out.append(json.dumps([gap, code, mask(data) if code in ("o", "i", "m") else data], ensure_ascii=False))
+            out.append(json.dumps([gap, code, mask(consolemod.tidy_status(data) if code == "o" else data) if code in ("o", "i", "m") else data], ensure_ascii=False))
         return "\n".join(out) + "\n"
 
     def console_tail(self, run_id: str, offset: int = 0, t: float = 0.0) -> dict:
@@ -348,7 +348,7 @@ class Store:
                 continue
             t += gap
             if code == "o":
-                events.append([round(t, 4), "o", mask(data)])
+                events.append([round(t, 4), "o", mask(consolemod.tidy_status(data))])
         return {"cols": meta.get("cols") or 120, "rows": meta.get("rows") or 36, "events": events, "offset": offset + cut,
                 "t": round(t, 4), "ended": meta.get("ended") is not None}
 
