@@ -214,6 +214,18 @@ def test_api_reads_and_replay_stream(client):
     assert c.get("/api/labels").json()[0]["label"] == "pi-test"
     assert c.put("/api/presets/pi haiku", json={"label": "pi-haiku", "agent": {"adapter": "command", "api_key": "x"}}).json()["agent"] == {"adapter": "command"}
     assert c.get("/api/presets").json()["saved"][0]["name"] == "pi haiku"
+    # built in: pi in the room on the model Talent's server has loaded, read live; nothing is made up when it is silent
+    from hypercube.control import presets as presetsmod
+    live = presetsmod.builtin(lambda url: ("Qwen3.8_27B/uncensored hauhaucs-aggressive-mtp-and-then-some-more-words", "answers"))[0]
+    assert live["builtin"] and live["config"]["agent"] == {"adapter": "console", "command": "pi-room {prompt_file}", "kit": "pi", "size": "120x36"}
+    assert live["config"]["subject"] == {"harness": "pi", "model": "Qwen3.8_27B-uncensored hauhaucs-aggressive-mtp-a", "setup": "in-room"}
+    assert live["config"]["diagnostics"]["model_log"] == live["served"]["url"] == "http://127.0.0.1:8091"
+    from hypercube.control.campaigns import validate
+    assert validate({**live["config"], "tasks": ["fix-failing-tests"]}, ["fix-failing-tests"])["label"] == "pi-Qwen3.8_27B-uncensored-hauhaucs-aggressive-mtp-a-in-room"
+    silent = presetsmod.builtin(lambda url: (None, "ConnectionRefusedError: refused"))[0]
+    assert silent["config"]["subject"]["model"] == "" and silent["served"] == {"url": "http://127.0.0.1:8091", "model": None, "part": None, "detail": "ConnectionRefusedError: refused"}
+    listed = c.get("/api/presets").json()["builtin"]
+    assert [p["name"] for p in listed] == ["pi on Talent's model"] and listed[0]["served"]["url"]
     # a preset holds a whole launch: the form as it stood, without any key, and it can be removed again
     whole = {"label": "", "tasks": ["fix-failing-tests"], "repeat": 3, "agent": {"adapter": "console", "command": "pi-room {prompt_file}", "kit": "pi", "api_key": "x"}}
     saved = c.put("/api/presets/in-room pi", json={"config": whole}).json()

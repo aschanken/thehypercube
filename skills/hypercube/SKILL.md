@@ -78,6 +78,8 @@ curl -s -X POST $BASE/api/campaigns -H 'content-type: application/json' -d '{
 `GET $BASE/api/presets` lists the launches Aaron saved by name in the Launch bay: a `saved[]` entry's `config` is a
 whole launch without its note, so adding `notes` and posting it to `/api/campaigns` runs that preset.
 `$BASE/#/launch?preset=<name>` opens the Launch bay with it loaded.
+`GET $BASE/api/presets` also has `builtin[]`: `pi on Talent's model` is pi in the room on whatever model Talent is serving
+(`served.model`, read live from its server); its `config` is ready to post, but its `tasks` are empty.
 `GET $BASE/api/campaigns/<id>` follows one; `POST $BASE/api/campaigns/<id>/stop` stops it. If you stop one, tell
 Aaron you did.
 

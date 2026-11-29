@@ -31,6 +31,7 @@ from .experiments import Experiments
 from .forecast import forecast
 from .live import RunFeed
 from .operator import Operators, sdk_brain
+from . import presets as presetsmod
 from .presets import Presets
 from .reports import Reports, key_for
 from .store import NotFound, Store, mask
@@ -472,7 +473,7 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     async def preset_list():
         archive = [{"label": x["label"], "agent": x["agent"], "runs": x["runs"], "last": x["last"]}
                    for x in await bg(store.labels) if not x["baseline"]]
-        return {"saved": presets.list(), "archive": archive}
+        return {"saved": presets.list(), "builtin": await bg(presetsmod.builtin), "archive": archive}
 
     @app.put("/api/presets/{name}")
     async def preset_put(name: str, request: Request):

@@ -36,6 +36,8 @@
 .slug-note { font: 400 14px/1.35 var(--f-prose); color: var(--ink-2); quotes: "\201C" "\201D"; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .slug-go { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; font: 600 var(--t-11)/1 var(--f-ui); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); transition: color var(--d-latch), transform var(--d-latch) var(--e-latch); }
 .slug:hover .slug-go { color: var(--lamp-ink); transform: translateX(3px); } .slug.is-loaded .slug-go { color: var(--lamp-ink); transform: none; }
+.slug-live { display: flex; align-items: center; gap: 7px; min-width: 0; } .slug-live .slug-sub { color: var(--ink); min-width: 0; } .slug-live.is-silent .slug-sub { color: var(--fail); font-family: var(--f-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slug-tag { position: absolute; right: 8px; bottom: 9px; font: 600 9px/1 var(--f-ui); letter-spacing: .1em; text-transform: uppercase; padding: 3px 5px; border: 1px solid var(--lamp); color: var(--lamp-ink); background: var(--bg-2); } .slug.is-loaded .slug-tag { background: var(--lamp-wash); }
 .slug-tool { position: absolute; right: 4px; bottom: 4px; width: 30px; height: 30px; }
 .slug--edit { background: var(--ink-2); }
 .slug-form { display: grid; gap: 8px; padding: 10px 12px 12px; min-width: 0; } .slug-acts { display: flex; flex-wrap: wrap; gap: 6px; } .slug-acts .btn { height: 30px; padding: 0 10px; } .slug-acts .btn--danger { margin-left: auto; }

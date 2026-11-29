@@ -46,12 +46,15 @@ function PresetCard({ p, form, loaded, total, taken, onLoad, onRename, onDelete 
   return html`<article class=${cx('slug', loaded && 'is-loaded')}>
     <button type="button" class="slug-main" onClick=${() => onLoad(p)} aria-label=${`Load preset ${p.name}`}>
       <span class="slug-name" title=${p.name}>${p.name}</span>
-      <${Name} class="slug-sub" text=${subjectOf(form)} tail=${18} />
+      ${p.builtin ? (p.served?.model ? html`<span class="slug-live" title=${`${p.served.url} is serving ${p.served.model} right now`}><${Lamp} state="pass" /><${Name} class="slug-sub" text=${p.served.model} tail=${18} title=${false} /></span>`
+        : html`<span class="slug-live is-silent" title=${p.served?.detail}><${Lamp} state="fail" /><span class="slug-sub">${p.served?.url} is not answering</span></span>`)
+        : html`<${Name} class="slug-sub" text=${subjectOf(form)} tail=${18} />`}
       <span class="slug-specs">${specs(form).join(' · ')}</span>
       ${p.config ? html`<${Rooms} tasks=${form.tasks} repeat=${form.repeat} total=${total} />` : html`<span class="slug-rooms" title="This preset holds a subject only. Loading it leaves the rooms and terms as they are."><em class="slug-only">subject only</em></span>`}
       <span class="slug-go">${loaded ? html`<${Icon} name="check" size=${12} /> in the form` : html`load <${Icon} name="arrow" size=${12} />`}</span>
     </button>
-    <button type="button" class="iconbtn slug-tool" onClick=${() => setEdit(true)} aria-label=${`Rename or delete preset ${p.name}`} title="Rename or delete"><${Icon} name="edit" size=${14} /></button>
+    ${p.builtin ? html`<span class="slug-tag" title="Built in. Its model is read from the server each time, never stored. Load it and save as new to keep a copy.">built in · live</span>`
+      : html`<button type="button" class="iconbtn slug-tool" onClick=${() => setEdit(true)} aria-label=${`Rename or delete preset ${p.name}`} title="Rename or delete"><${Icon} name="edit" size=${14} /></button>`}
   </article>`;
 }
 
