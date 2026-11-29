@@ -239,3 +239,18 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 .qd-foot { display: flex; gap: 18px; flex-wrap: wrap; padding: 8px 14px; border-top: 1px solid var(--seam-2); background: var(--bg-2); font-size: var(--t-11); color: var(--ink-3); } .qd-foot span { display: inline-flex; gap: 4px; align-items: center; }
 .qd-open { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px 0 10px; border: 1px solid var(--seam-2); font: 500 var(--t-11)/1 var(--f-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); } .qd-open:hover { color: var(--ink); border-color: var(--ink-2); }
 @media (max-width: 720px) { .qd-open { display: none; } .qd-item { grid-template-columns: 60px auto minmax(0, 1fr); } .qd-sub { display: none; } .qd-foot span:last-child { display: none; } }
+
+/* --- the changelog: a plate of dated entries behind the version stamp -------------------------------------- */
+.changelog { position: fixed; inset: 0; z-index: 890; white-space: normal; cursor: default; display: grid; place-items: center; padding: clamp(0px, 3vw, 32px); background: rgba(8, 10, 12, .86); animation: viewport-in var(--d-latch) var(--e-latch);
+  --bg: #0b0e10; --bg-2: #080a0c; --panel: #12161a; --panel-2: #181d21; --panel-3: #20262b; --seam: #2a3237; --seam-2: #3e484e; --ink: #e9ece8; --ink-2: #aab3b1; --ink-3: #74807f; --pass: #46d08f; --lamp: #ffb224; color: var(--ink); }
+.changelog-frame { width: min(760px, 100%); max-height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--panel); border: 1px solid var(--seam-2); box-shadow: 0 30px 80px -20px #000, inset 0 1px 0 rgba(255, 255, 255, .05); }
+.changelog-head { display: flex; align-items: center; gap: var(--s-3); padding: 12px 10px 12px var(--s-4); border-bottom: 1px solid var(--seam); } .changelog-head > div { flex: 1; min-width: 0; }
+.changelog-head h2 { font: 800 var(--t-28)/1 var(--f-stencil); text-transform: uppercase; letter-spacing: .02em; margin-top: 2px; } .changelog-now { font: 600 var(--t-13)/1 var(--f-mono); color: var(--lamp); border: 1px solid var(--lamp); padding: 5px 7px; }
+.changelog-body { overflow-y: auto; padding: 0 var(--s-4) var(--s-4); overscroll-behavior: contain; }
+.changelog-body section > h3 { position: sticky; top: 0; background: var(--panel); padding: 12px 0 6px; border-bottom: 1px solid var(--seam); z-index: 1; }
+.changelog-item { display: grid; grid-template-columns: 58px 34px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--seam); font-size: var(--t-13); }
+.changelog-item.is-now { box-shadow: inset 3px 0 0 var(--lamp); padding-left: 10px; margin-left: -10px; }
+.changelog-v { font: 600 var(--t-12)/1.4 var(--f-mono); font-variant-numeric: tabular-nums; } .changelog-pr { font: 400 var(--t-11)/1.4 var(--f-mono); color: var(--ink-3); }
+.changelog-kind { font: 700 9px/1 var(--f-ui); letter-spacing: .1em; text-transform: uppercase; padding: 3px 0 2px; text-align: center; border: 1px solid var(--seam-2); color: var(--ink-3); } .changelog-kind.is-feature { color: var(--pass); border-color: color-mix(in srgb, var(--pass) 45%, transparent); }
+.changelog-title { overflow-wrap: anywhere; color: var(--ink); } .changelog-scheme { margin-top: var(--s-3); }
+@media (max-width: 720px) { .changelog { padding: 0; } .changelog-frame { height: 100%; border: 0; } .changelog-item { grid-template-columns: 52px 30px minmax(0, 1fr); } .changelog-pr { display: none; } }
