@@ -7,6 +7,7 @@ import { soundOn, toggleSound } from './lib/sound.js';
 import { Mark, Icon, Lamp, Fault, Loading, Name } from './components/ui.js';
 import { HoldControl, HoldBar } from './components/hold.js';
 import { Dispatch } from './components/dispatch.js';
+import { Version } from './components/changelog.js';
 import { CubeView } from './views/cube.js';
 import { RunView } from './views/run.js';
 import { RoomView } from './views/room.js';
@@ -34,7 +35,7 @@ function TopBar({ tab }) {
   const live = liveRuns.value, s = session.value;
   const nav = [['cube', '#/', 'Cube'], ['archive', '#/archive', 'Archive'], ['launch', '#/launch', 'Launch bay'], ['guide', '#/guide', 'Guide']];
   return html`<header class="topbar">
-    <a class="brand" href="#/" aria-label="TheHypercube, home"><${Mark} /><span>TheHypercube</span></a>
+    <span class="brandrow"><a class="brand" href="#/" aria-label="TheHypercube, home"><${Mark} /><span>TheHypercube</span></a><${Version} /></span>
     <nav aria-label="Main">${nav.map(([id, href, name]) => html`<a href=${href} class=${cx(tab === id && 'is-here')} aria-current=${tab === id ? 'page' : undefined}>${name}</a>`)}</nav>
     <span class="topbar-right">
       ${live.length ? html`<a class="livechip livechip--run" href=${`#/run/${live[0].run_id}`} title=${`Room ${des(live[0].task)} is occupied by ${live[0].label}${live.length > 1 ? `, and ${live.length - 1} more ${live.length > 2 ? 'rooms are' : 'room is'} occupied` : ''}`}><${Lamp} state="live" pulse /><span>room ${des(live[0].task)}</span><b><${Name} text=${live[0].label} tail=${12} title=${false} /></b>${live.length > 1 && html`<i class="livechip-more">+${live.length - 1}</i>`}</a>` : html`<span class="livechip is-idle"><${Lamp} state="off" /><span>idle</span></span>`}

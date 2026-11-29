@@ -1209,3 +1209,19 @@ def test_the_depth_tokens_do_not_take_a_name_the_cube_uses():
     css = Path(__file__).resolve().parents[1] / "hypercube" / "control" / "static" / "css"
     assert "--lift:" not in (css / "tokens.css").read_text()
     assert "var(--lift, 0px)" in (css / "views.css").read_text()
+
+
+def test_the_changelog_and_the_version_agree():
+    """The stamp beside the mark reads the newest changelog entry. That entry, the package version and
+    pyproject.toml must name the same version, and the entries must run newest first, one per pull request."""
+    import hypercube
+    root = Path(__file__).resolve().parents[1]
+    log = json.loads((root / "hypercube" / "control" / "static" / "changelog.json").read_text())["entries"]
+    assert log[0]["version"] == hypercube.__version__
+    assert f'version = "{hypercube.__version__}"' in (root / "pyproject.toml").read_text()
+    key = [tuple(int(x) for x in e["version"].split(".")) for e in log]
+    assert key == sorted(key, reverse=True) and len(set(key)) == len(key)
+    assert len({e["pr"] for e in log}) == len(log)
+    for e in log:
+        assert e["kind"] in ("feature", "fix") and e["title"].strip() and re.fullmatch(r"\d{4}-\d\d-\d\d", e["date"]), e
+    assert "${Version}" in (root / "hypercube" / "control" / "static" / "js" / "app.js").read_text()

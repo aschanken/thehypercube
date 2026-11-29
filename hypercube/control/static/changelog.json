@@ -1,0 +1,334 @@
+{
+ "scheme": "0.MINOR.PATCH: a merged change that adds something raises MINOR; a fix raises PATCH. One entry per merged pull request, newest first.",
+ "entries": [
+  {
+   "version": "0.33.0",
+   "date": "2026-11-29",
+   "pr": 47,
+   "kind": "feature",
+   "title": "A version number by the logo that opens this changelog"
+  },
+  {
+   "version": "0.32.1",
+   "date": "2026-11-29",
+   "pr": 46,
+   "kind": "fix",
+   "title": "Cube: restore the structure after the polish pass"
+  },
+  {
+   "version": "0.32.0",
+   "date": "2026-11-29",
+   "pr": 45,
+   "kind": "feature",
+   "title": "Control room: long names fit everywhere, run page crash fixed, polish pass"
+  },
+  {
+   "version": "0.31.1",
+   "date": "2026-11-29",
+   "pr": 44,
+   "kind": "fix",
+   "title": "Console: fit the enlarged screen on every window, show status lines quietly"
+  },
+  {
+   "version": "0.31.0",
+   "date": "2026-11-29",
+   "pr": 43,
+   "kind": "feature",
+   "title": "calc-web v3: a hidden correctness gate so a calculator that can't calculate fails room 1"
+  },
+  {
+   "version": "0.30.2",
+   "date": "2026-11-29",
+   "pr": 42,
+   "kind": "fix",
+   "title": "Keep the expanded console inside the window on long attempts"
+  },
+  {
+   "version": "0.30.1",
+   "date": "2026-11-29",
+   "pr": 39,
+   "kind": "fix",
+   "title": "Driver syncs never count against the command cap (hc-sync); count only budgeted commands in peek and ledgers"
+  },
+  {
+   "version": "0.30.0",
+   "date": "2026-11-29",
+   "pr": 41,
+   "kind": "feature",
+   "title": "README for a new reader, with a best-practices guide"
+  },
+  {
+   "version": "0.29.1",
+   "date": "2026-11-29",
+   "pr": 40,
+   "kind": "fix",
+   "title": "Scrub machine names from test data before sharing"
+  },
+  {
+   "version": "0.29.0",
+   "date": "2026-11-28",
+   "pr": 38,
+   "kind": "feature",
+   "title": "Harness-dev tools: shell, grade, agent-dir, validate --repeat, doctor --security, ab, context"
+  },
+  {
+   "version": "0.28.0",
+   "date": "2026-11-28",
+   "pr": 37,
+   "kind": "feature",
+   "title": "Sandbox fidelity in console mode: typed lines, native writes, torn checkpoints, tamper tripwires"
+  },
+  {
+   "version": "0.27.0",
+   "date": "2026-11-28",
+   "pr": 36,
+   "kind": "feature",
+   "title": "The Archive workbench, run diagnostics, launch and room parity"
+  },
+  {
+   "version": "0.26.1",
+   "date": "2026-11-28",
+   "pr": 35,
+   "kind": "fix",
+   "title": "Fixes and honest numbers: Home readout, amber law, tunnel idle, swap cap, sandbox revision"
+  },
+  {
+   "version": "0.26.0",
+   "date": "2026-11-26",
+   "pr": 34,
+   "kind": "feature",
+   "title": "Losing the model is not a verdict: void the attempts, hold the campaign, resume when it answers"
+  },
+  {
+   "version": "0.25.0",
+   "date": "2026-11-26",
+   "pr": 33,
+   "kind": "feature",
+   "title": "Keep a hatch agent's host-side transcripts in its run folder"
+  },
+  {
+   "version": "0.24.2",
+   "date": "2026-11-26",
+   "pr": 32,
+   "kind": "fix",
+   "title": "Fix hypercube metrics crashing on commands with /dev/null"
+  },
+  {
+   "version": "0.24.1",
+   "date": "2026-11-26",
+   "pr": 31,
+   "kind": "fix",
+   "title": "Fix 500 on console runs with an unfinished command"
+  },
+  {
+   "version": "0.24.0",
+   "date": "2026-11-26",
+   "pr": 30,
+   "kind": "feature",
+   "title": "Hold the cube: pause campaigns, shut down, resume where they left off"
+  },
+  {
+   "version": "0.23.0",
+   "date": "2026-11-25",
+   "pr": 29,
+   "kind": "feature",
+   "title": "A hypercube skill for sessions in other projects, kept current by a test"
+  },
+  {
+   "version": "0.22.0",
+   "date": "2026-11-25",
+   "pr": 28,
+   "kind": "feature",
+   "title": "Campaigns: console mode and the diagnostics flags"
+  },
+  {
+   "version": "0.21.0",
+   "date": "2026-11-25",
+   "pr": 27,
+   "kind": "feature",
+   "title": "Runs filed local or commercial, and a run page that sets its attempt against the field"
+  },
+  {
+   "version": "0.20.0",
+   "date": "2026-11-25",
+   "pr": 26,
+   "kind": "feature",
+   "title": "Archive: floor plan cards per subject; subjects named by harness, model and setup"
+  },
+  {
+   "version": "0.19.0",
+   "date": "2026-11-25",
+   "pr": 22,
+   "kind": "feature",
+   "title": "Console mode: the agent works inside the room on a recorded terminal"
+  },
+  {
+   "version": "0.18.0",
+   "date": "2026-11-25",
+   "pr": 25,
+   "kind": "feature",
+   "title": "Control room: attempts first, Output card, campaign guide and command, API key access"
+  },
+  {
+   "version": "0.17.0",
+   "date": "2026-11-25",
+   "pr": 24,
+   "kind": "feature",
+   "title": "Harness diagnostics, part 5: the HTML report shows them"
+  },
+  {
+   "version": "0.16.0",
+   "date": "2026-11-25",
+   "pr": 23,
+   "kind": "feature",
+   "title": "Harness diagnostics, part 4: repeat spread and compare with noise flags"
+  },
+  {
+   "version": "0.15.0",
+   "date": "2026-11-25",
+   "pr": 21,
+   "kind": "feature",
+   "title": "Harness diagnostics, part 3: model-call recorder, multi-word tags, stub engine"
+  },
+  {
+   "version": "0.14.0",
+   "date": "2026-11-25",
+   "pr": 20,
+   "kind": "feature",
+   "title": "Harness diagnostics, part 2: checkpoints, regrade --at, timeline"
+  },
+  {
+   "version": "0.13.0",
+   "date": "2026-11-25",
+   "pr": 19,
+   "kind": "feature",
+   "title": "Harness diagnostics, part 1: budget by tag, phase labels, grader detail, peek"
+  },
+  {
+   "version": "0.12.0",
+   "date": "2026-11-25",
+   "pr": 18,
+   "kind": "feature",
+   "title": "Show every attempt's screenshots, and photograph past runs afterwards"
+  },
+  {
+   "version": "0.11.1",
+   "date": "2026-11-25",
+   "pr": 17,
+   "kind": "fix",
+   "title": "Control room: work at the address without a trailing slash"
+  },
+  {
+   "version": "0.11.0",
+   "date": "2026-11-25",
+   "pr": 16,
+   "kind": "feature",
+   "title": "Control room: serve under a path, and without sign-in"
+  },
+  {
+   "version": "0.10.3",
+   "date": "2026-11-25",
+   "pr": 15,
+   "kind": "fix",
+   "title": "Mask identities quoted with an ellipsis; tell the Warden not to quote them"
+  },
+  {
+   "version": "0.10.2",
+   "date": "2026-11-25",
+   "pr": 14,
+   "kind": "fix",
+   "title": "Mask a local identity quoted cut short"
+  },
+  {
+   "version": "0.10.1",
+   "date": "2026-11-24",
+   "pr": 13,
+   "kind": "fix",
+   "title": "Control room: follow-ups from the d3sktop install"
+  },
+  {
+   "version": "0.10.0",
+   "date": "2026-11-24",
+   "pr": 12,
+   "kind": "feature",
+   "title": "Control room, part 3: the interface"
+  },
+  {
+   "version": "0.9.0",
+   "date": "2026-11-24",
+   "pr": 11,
+   "kind": "feature",
+   "title": "Control room, part 2: the Operator and the Warden"
+  },
+  {
+   "version": "0.8.0",
+   "date": "2026-11-24",
+   "pr": 10,
+   "kind": "feature",
+   "title": "Control room, part 1: hypercube serve, campaigns and live streams"
+  },
+  {
+   "version": "0.7.0",
+   "date": "2026-11-24",
+   "pr": 9,
+   "kind": "feature",
+   "title": "Report: count runs, not lucky tasks; baselines use their latest run"
+  },
+  {
+   "version": "0.6.0",
+   "date": "2026-11-24",
+   "pr": 8,
+   "kind": "feature",
+   "title": "Redact HTML reports; calc-web's no-eval check ignores comments"
+  },
+  {
+   "version": "0.5.1",
+   "date": "2026-11-24",
+   "pr": 7,
+   "kind": "fix",
+   "title": "Command agents get no stdin (fixes pi hanging in parallel runs)"
+  },
+  {
+   "version": "0.5.0",
+   "date": "2026-11-24",
+   "pr": 6,
+   "kind": "feature",
+   "title": "Tasks 12-14: Project Euler 78, 96 and 84 with hidden inputs"
+  },
+  {
+   "version": "0.4.0",
+   "date": "2026-11-24",
+   "pr": 5,
+   "kind": "feature",
+   "title": "Task 11: live system resources dashboard"
+  },
+  {
+   "version": "0.3.0",
+   "date": "2026-11-24",
+   "pr": 4,
+   "kind": "feature",
+   "title": "Screenshots at grading time for the report's gallery"
+  },
+  {
+   "version": "0.2.1",
+   "date": "2026-11-24",
+   "pr": 2,
+   "kind": "fix",
+   "title": "Metrics: fix false edits from /dev/null redirects"
+  },
+  {
+   "version": "0.2.0",
+   "date": "2026-11-24",
+   "pr": 3,
+   "kind": "feature",
+   "title": "Report template: interactive HTML reports, and hypercube report --html"
+  },
+  {
+   "version": "0.1.0",
+   "date": "2026-11-24",
+   "pr": 1,
+   "kind": "feature",
+   "title": "Metrics for harness analysis"
+  }
+ ]
+}
