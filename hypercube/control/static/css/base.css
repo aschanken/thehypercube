@@ -83,7 +83,7 @@ a.livechip.is-idle:hover { border-color: var(--seam-2); }
   .topbar nav a { justify-content: center; padding: 0 4px; font-size: var(--t-11); letter-spacing: .08em; }
   .topbar nav a::after, .topbar nav a.is-here::after { left: 0; right: 0; bottom: 0; }
   .who, .livechip-more, .livechip.is-idle:not(.livechip--claude) { display: none; }
-  .livechip { padding: 0 8px; } .topbar-right > .livechip--run { min-width: 0; max-width: none; flex: 0 1 auto; }
+  .livechip { padding: 0 8px; } .topbar .topbar-right > .livechip--run { min-width: 0; max-width: none; flex: 0 1 auto; overflow: hidden; }
   .livechip--claude span { display: inline; } .livechip--claude b { display: none; }
   .topbar .iconbtn { width: 30px; height: 30px; border-color: var(--seam); }
   .stencil { font-size: var(--t-28); }
