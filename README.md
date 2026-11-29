@@ -539,6 +539,17 @@ Metrics, from any run, old ones included (`hypercube metrics --recompute`):
 - **`actions.by_tag`**: commands, failures and seconds per tag. A harness tags its own bookkeeping with a leading
   shell no-op, `: <words>;` (for example `: sync; git status --porcelain` or LocalLad's `: hc-lad sync; ...`); untagged commands count as `agent`, the
   agent's own work. Reads and writes through hc-read/hc-write are untagged.
+- **`actions.driver_syncs`**: `{count, failed, seconds, mb}` for a driver's `hc-sync` snapshots (below), or absent.
+  They are not actions and never count against the budget.
+
+**Driver syncs.** A harness that mirrors the room into a local copy should pull it with `hc-sync`, not a tagged
+`hc-exec`. `hc-sync [--since T] [--root DIR] [--max-bytes N] [--prune NAME]... [--json]` prints the room's clock,
+one `size<TAB>mtime<TAB>mode<TAB>path` line per file under `/workspace` (skipping `.git`, `node_modules`, caches and
+virtualenvs unless `--prune` names its own list), then `@@HC-TAR@@` and a base64 tar of the files changed at or after
+`T` (pass the clock from the previous sync). The bridge builds the command itself, so it can only read: it is free for
+every harness, the run stays comparable, and it is logged as a `sync.pull` event (counts only, no names). Pushing the
+mirror's changes back (writes, `chmod`, `rm`) is still the agent's work and still counts. A tagged `hc-exec` still
+counts, whatever it does.
 - **`actions.top_repeats`**: the five most repeated identical commands, with their tags.
 - **`actions.budget_exhausted`**: `{seq, limit, at_s, refused}`, or null.
 - **`actions.by_phase`**: commands and seconds per phase (runs with `--phases` only).

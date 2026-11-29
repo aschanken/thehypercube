@@ -95,7 +95,10 @@ three shims on its PATH, `hc-exec`, `hc-read`, `hc-write`, which talk to a token
 explaining them is prepended to the prompt unless `--raw-prompt`. Every command starts in a fresh shell. A harness
 that works on a local copy and syncs through the hatch should tag its own bookkeeping with a leading shell no-op,
 `: <words>;` (LocalLad uses `: hc-lad sync; ...`): metrics split commands by tag (`actions.by_tag`), and untagged
-ones count as the agent's own work.
+ones count as the agent's own work. A tagged command still counts against the budget. To mirror the room, pull it with
+`hc-sync [--since T] [--json]` instead: a read-only snapshot (the room's clock, a file list, then `@@HC-TAR@@` and a
+base64 tar of files changed since T) that never counts and keeps the run comparable (`actions.driver_syncs`). Pushing
+changes back (writes, chmod, rm) still counts.
 
 **In-room, or console** (`--agent console`; recommended for any agent CLI, proven with LocalLad): the agent runs inside the room with its own tools, a lasting working
 folder and a real recorded terminal. The prompt is the task's own text, no preamble. The walls watch:

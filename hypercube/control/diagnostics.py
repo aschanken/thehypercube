@@ -318,8 +318,8 @@ def _ledger(met: dict | None, man: dict) -> dict | None:
         return None
     ex = a.get("budget_exhausted")
     by_tag = a.get("by_tag")
-    return {"max_commands": (man.get("limits") or {}).get("max_commands"), "used": total - exempt, "exempt": exempt,
-            "refused": ex.get("refused") if ex else None,
+    return {"max_commands": (man.get("limits") or {}).get("max_commands"), "used": a.get("counted", total - exempt), "exempt": exempt,
+            "refused": ex.get("refused") if ex else None, "syncs": a.get("driver_syncs"),
             "exhausted_at": {"seq": ex.get("seq"), "t": ex.get("at_s")} if ex else None,
             "by_tag": [{"tag": t, "n": r["commands"], "share": round(r["commands"] / total, 4) if total else None,
                         "failed": r.get("failed"), "seconds": r.get("seconds")} for t, r in by_tag.items()] if by_tag else None,

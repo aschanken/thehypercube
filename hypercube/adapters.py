@@ -90,7 +90,7 @@ class CommandAdapter(Adapter):
        {prompt_file}  path to a file holding the full prompt (preamble + task)
        {prompt}       the prompt itself, shell-quoted
        {workdir}      a host scratch folder for the agent
-       {bin}          folder holding hc-exec, hc-read, hc-write
+       {bin}          folder holding hc-exec, hc-read, hc-write, hc-sync
     Example: --agent-cmd 'claude -p "$(cat {prompt_file})" --allowedTools Bash'
     """
     name = "command"

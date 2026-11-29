@@ -61,13 +61,18 @@ def render(run_dir: Path, show_output: bool = False) -> str:
         out.append("diagnostics " + ", ".join(f"{k}={v}" for k, v in man["diagnostics"].items()))
 
     # ---- budget
-    counted = a["total"] - (a.get("exempt") or 0)
+    # a console agent's own file writes are actions, never commands: "counted" leaves them out
+    counted = a.get("counted", a["total"] - (a.get("exempt") or 0))
     out.append(f"\n## Commands  {counted}" + (f" of {limit}" if limit else "") + " counted"
                + (f", {a['exempt']} exempt" if a.get("exempt") else ""))
     for tag, row in (a.get("by_tag") or {}).items():
         share = row["commands"] / a["total"] if a["total"] else 0
         out.append(f"  {tag:<16} {row['commands']:>5}  {share:>4.0%}  failed {row['failed']:<4} {row['seconds']:>8.1f}s"
                    + ("   (untagged: the agent's own work)" if tag == "agent" else ""))
+    sy = a.get("driver_syncs")
+    if sy:
+        out.append(f"  {'driver syncs':<16} {sy['count']:>5}  free  failed {sy.get('failed', 0):<4} {sy.get('seconds', 0):>8.1f}s"
+                   f"   (hc-sync snapshots, {sy.get('mb', 0):g} MB; not counted)")
     ex = a.get("budget_exhausted")
     if ex:
         out.append(f"  BUDGET SPENT after trace seq {ex['seq']} ({ex.get('at_s')}s in); "
