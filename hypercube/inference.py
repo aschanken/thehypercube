@@ -17,6 +17,7 @@ address is on this machine, the LAN or the tailnet. A paid API is not watched. `
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 import threading
 import time
@@ -96,6 +97,25 @@ def probe(url: str, timeout: float = TIMEOUT) -> tuple[bool, str]:
     except (urllib.error.URLError, OSError, ValueError) as e:
         reason = getattr(e, "reason", e)
         return False, f"{type(reason).__name__}: {reason}" if not isinstance(reason, str) else reason
+
+
+def served_model(url: str, timeout: float = 3.0) -> tuple[str | None, str]:
+    """(the model an OpenAI-style server says it serves, what was seen). The first id in its model list: llama.cpp
+    lists exactly the one it has loaded. None when nothing answers or nothing is listed. Never through a proxy."""
+    parts = urllib.parse.urlsplit(url)
+    base = url.rstrip("/")
+    models = base + "/models" if re.search(r"/v\d+$", base) else f"{parts.scheme}://{parts.netloc}/v1/models"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(urllib.request.Request(models, headers={"User-Agent": "hypercube-model-watch"}), timeout=timeout) as r:
+            data = json.loads(r.read(1_000_000).decode("utf-8", "replace"))
+        ids = [str(m.get("id")) for m in (data.get("data") if isinstance(data, dict) else None) or [] if isinstance(m, dict) and m.get("id")]
+        return (ids[0], "answers") if ids else (None, "answers, but lists no model")
+    except urllib.error.HTTPError as e:
+        return None, f"HTTP {e.code}" + (" (still loading its model)" if e.code == 503 else "")
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        reason = getattr(e, "reason", e)
+        return None, f"{type(reason).__name__}: {reason}" if not isinstance(reason, str) else reason
 
 
 class Watch:

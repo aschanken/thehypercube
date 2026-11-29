@@ -100,7 +100,10 @@ export function fixtureApi(framePump, params) {
       return { minutes: Math.round(minutes), cost_usd: +cost.toFixed(2), tokens: Math.round(tokens), basis: ids.length ? basis : 'limits', per_task: per };
     },
     // presets on the board live in memory: saved, renamed and removed for as long as the page is open
-    presets: async () => { api._p = api._p || structuredClone(await F('presets.json')); return api._p; },
+    presets: async () => { api._p = api._p || structuredClone(await F('presets.json'));
+      // the board has no model server behind it, so the built-in preset shows its silent state; nothing is invented
+      api._p.builtin = api._p.builtin || [{ name: "pi on Talent's model", builtin: true, label: '', notes: '', agent: { adapter: 'console', command: 'pi-room {prompt_file}', kit: 'pi', size: '120x36' }, config: { label: '', subject: { harness: 'pi', model: '', setup: 'in-room' }, tasks: [], repeat: 3, parallel: 1, order: 'listed', agent: { adapter: 'console', command: 'pi-room {prompt_file}', kit: 'pi', size: '120x36' }, diagnostics: { model_log: 'http://127.0.0.1:8091' } }, served: { url: 'http://127.0.0.1:8091', model: null, part: null, detail: 'no model server on the design board' } }];
+      return api._p; },
     async savePreset(name, body) { const p = await api.presets(), e = { name, label: body.label || name, agent: body.agent || body.config?.agent || {}, notes: body.notes || '', ...(body.config ? { config: body.config } : {}), saved: Date.now() / 1000 }; p.saved = [...p.saved.filter((x) => x.name !== name), e].sort((a, b) => a.name.localeCompare(b.name)); return e; },
     async deletePreset(name) { const p = await api.presets(); p.saved = p.saved.filter((x) => x.name !== name); return { deleted: name }; },
     async validate(config) { const fields = {}; if (!config.label) fields.label = 'a subject needs a name'; if (!config.tasks.length) fields.tasks = 'choose at least one room'; if (config.agent.adapter === 'command' && !/\{prompt(_file)?\}/.test(config.agent.command || '')) fields['agent.command'] = 'the template needs {prompt_file} or {prompt}'; if (config.agent.adapter === 'openai-tools' && !config.agent.endpoint) fields['agent.endpoint'] = 'an endpoint is required'; return { ok: !Object.keys(fields).length, config, fields }; },
