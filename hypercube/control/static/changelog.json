@@ -4,7 +4,7 @@
   {
    "version": "0.35.0",
    "date": "2026-11-29",
-   "pr": 50,
+   "pr": 51,
    "kind": "feature",
    "title": "Launch bay: a built-in pi preset that follows the model Talent is serving"
   },
