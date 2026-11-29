@@ -1,13 +1,16 @@
-"""Saved subjects: a name, a label and an agent configuration, so a launch does not start from a blank form."""
+"""Launch presets: a name and a whole launch (subject, rooms, terms), so a launch does not start from a blank form.
+
+An entry saved by the Operator, or before presets held the whole launch, has only a label and an agent."""
 
 from __future__ import annotations
 
 import json
 import os
 import re
+import time
 from pathlib import Path
 
-NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$")
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._,+()-]{0,63}$")
 
 
 class Presets:
@@ -32,7 +35,17 @@ class Presets:
         entry = {"label": str(body.get("label") or name)[:64],
                  "agent": body.get("agent") if isinstance(body.get("agent"), dict) else {},
                  "notes": str(body.get("notes") or "")[:2000]}
+        config = body.get("config")
+        if isinstance(config, dict):       # the launch bay's form as it stood; checked when it is launched, not here
+            config = json.loads(json.dumps(config))
+            if isinstance(config.get("agent"), dict):
+                config["agent"].pop("api_key", None)
+                entry["agent"] = entry["agent"] or dict(config["agent"])
+            if len(json.dumps(config)) > 40000:
+                raise ValueError("the preset is too large")
+            entry["config"] = config
         entry["agent"].pop("api_key", None)  # keys live in the environment, never in this file
+        entry["saved"] = time.time()
         data = self._all()
         data[name] = entry
         self.path.parent.mkdir(parents=True, exist_ok=True)

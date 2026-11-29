@@ -476,7 +476,10 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
 
     @app.put("/api/presets/{name}")
     async def preset_put(name: str, request: Request):
-        return presets.put(name, await request.json())
+        try:
+            return presets.put(name, await request.json())
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=422)
 
     @app.delete("/api/presets/{name}")
     async def preset_delete(name: str):

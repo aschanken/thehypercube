@@ -204,8 +204,12 @@ slides the workspace one slot on the slide curve and stops dead. Rules that are 
 
 At phone width cards stack, the dock wraps to two rows and tables scroll inside their own frame.
 
-**Launch bay** (machine). Three plates: subject, rooms, terms. Right column: the Operator intercom, the forecast,
-the seal. The Operator's patches arrive one field at a time; each field latches amber with a one-line reason and a
+**Launch bay** (machine). On top, the rack: presets saved by name and the history of real launches, as cards that
+lay a whole launch into the form in one tap (`components/loadouts.js`). Below it the form in the order a launch
+is thought of: subject (in-room first), model line, rooms, terms, note; rarely changed fields are folded and open
+by themselves when they hold a value, a latch or a problem. Right column: the manifest (what is about to run and
+where it came from), the forecast, the seal, save as preset, then the Operator intercom. Below 1180 px the seal
+also rides a dock on the bottom edge until the manifest scrolls into view. The Operator's patches arrive one field at a time; each field latches amber with a one-line reason and a
 bolt, and unlatches when clicked or edited. Problems appear only after the form has been touched. The seal is
 held for 1.5 s (pointer or Space) and cannot be operated by the Operator.
 

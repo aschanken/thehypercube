@@ -2,6 +2,13 @@
  "scheme": "0.MINOR.PATCH: a merged change that adds something raises MINOR; a fix raises PATCH. One entry per merged pull request, newest first.",
  "entries": [
   {
+   "version": "0.34.0",
+   "date": "2026-11-29",
+   "pr": 49,
+   "kind": "feature",
+   "title": "Launch bay: presets, launch history and a clearer order"
+  },
+  {
    "version": "0.33.1",
    "date": "2026-11-29",
    "pr": 48,

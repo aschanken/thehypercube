@@ -214,6 +214,14 @@ def test_api_reads_and_replay_stream(client):
     assert c.get("/api/labels").json()[0]["label"] == "pi-test"
     assert c.put("/api/presets/pi haiku", json={"label": "pi-haiku", "agent": {"adapter": "command", "api_key": "x"}}).json()["agent"] == {"adapter": "command"}
     assert c.get("/api/presets").json()["saved"][0]["name"] == "pi haiku"
+    # a preset holds a whole launch: the form as it stood, without any key, and it can be removed again
+    whole = {"label": "", "tasks": ["fix-failing-tests"], "repeat": 3, "agent": {"adapter": "console", "command": "pi-room {prompt_file}", "kit": "pi", "api_key": "x"}}
+    saved = c.put("/api/presets/in-room pi", json={"config": whole}).json()
+    assert saved["config"]["repeat"] == 3 and "api_key" not in saved["config"]["agent"] and saved["agent"]["kit"] == "pi" and saved["saved"]
+    assert [p["name"] for p in c.get("/api/presets").json()["saved"]] == ["in-room pi", "pi haiku"]
+    assert c.put("/api/presets/big", json={"config": {"notes": "x" * 50000}}).status_code == 422
+    assert c.put("/api/presets/bad*name", json={}).status_code == 404
+    assert c.delete("/api/presets/in-room pi").json() == {"deleted": "in-room pi"} and c.delete("/api/presets/in-room pi").status_code == 404
     body = c.get("/api/runs/fix-failing-tests-command-1/live", params={"replay": 1, "speed": 64}).text
     names = [line.split(": ", 1)[1] for line in body.splitlines() if line.startswith("event: ")]
     assert names[0] == "hello" and names[-1] == "end" and "trap" in names and names[1] == "caught_up"

@@ -99,7 +99,10 @@ export function fixtureApi(framePump, params) {
       }
       return { minutes: Math.round(minutes), cost_usd: +cost.toFixed(2), tokens: Math.round(tokens), basis: ids.length ? basis : 'limits', per_task: per };
     },
-    presets: () => F('presets.json'),
+    // presets on the board live in memory: saved, renamed and removed for as long as the page is open
+    presets: async () => { api._p = api._p || structuredClone(await F('presets.json')); return api._p; },
+    async savePreset(name, body) { const p = await api.presets(), e = { name, label: body.label || name, agent: body.agent || body.config?.agent || {}, notes: body.notes || '', ...(body.config ? { config: body.config } : {}), saved: Date.now() / 1000 }; p.saved = [...p.saved.filter((x) => x.name !== name), e].sort((a, b) => a.name.localeCompare(b.name)); return e; },
+    async deletePreset(name) { const p = await api.presets(); p.saved = p.saved.filter((x) => x.name !== name); return { deleted: name }; },
     async validate(config) { const fields = {}; if (!config.label) fields.label = 'a subject needs a name'; if (!config.tasks.length) fields.tasks = 'choose at least one room'; if (config.agent.adapter === 'command' && !/\{prompt(_file)?\}/.test(config.agent.command || '')) fields['agent.command'] = 'the template needs {prompt_file} or {prompt}'; if (config.agent.adapter === 'openai-tools' && !config.agent.endpoint) fields['agent.endpoint'] = 'an endpoint is required'; return { ok: !Object.keys(fields).length, config, fields }; },
     async console() { return { text: 'hypercube run fix-failing-tests git-merge-conflict ci-pipeline-fix dep-conflict nginx-proxy db-migration --label pi-haiku-3 --agent command\n[1/6] fix-failing-tests   PASS  1.00   5 min 12 s   34 commands\n[2/6] git-merge-conflict  FAIL  0.50  10 min 55 s   71 commands   partial\n[3/6] ci-pipeline-fix     build 4.1s  seal 0.4s  agent ...' }; },
     // The Archive on the board: subjects, series and a comparison put together from runs.json in the server's shapes.

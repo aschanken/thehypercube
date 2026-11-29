@@ -119,8 +119,8 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `POST /api/pause` | body `{now: bool}` (optional); holds the cube, returns `Hold` |
 | `POST /api/resume` | releases the cube, returns `Hold` |
 | `GET /api/forecast?tasks=a,b&label=x&repeat=n` | `{minutes, cost_usd, tokens, basis: "label"|"all"|"limits", per_task: {...}}` |
-| `GET /api/presets` | `{saved: [{name, label, agent, notes}], archive: [{label, agent, runs, last}]}`: subjects saved by hand, and every subject the archive has seen |
-| `PUT /api/presets/{name}`, `DELETE /api/presets/{name}` | save or remove a subject: `{label, agent: AgentConfig, notes}` |
+| `GET /api/presets` | `{saved: [{name, label, agent, notes, config?, saved}], archive: [{label, agent, runs, last}]}`: launch presets saved by name, and every subject the archive has seen. `config` is the whole launch as the form held it (a LaunchConfig without its note); a preset without one is a subject only |
+| `PUT /api/presets/{name}`, `DELETE /api/presets/{name}` | save (or replace) and remove a preset: `{label, config: LaunchConfig}`, or `{label, agent: AgentConfig, notes}` for a subject only. A name is letters, digits, spaces and `. , - _ + ( )`, up to 64. No key is ever kept |
 | `POST /api/login`, `POST /api/logout` | `{key}` in, a session cookie out; and the way back out |
 | `GET /api/stream` | SSE, the whole cube: see Global events |
 | `GET /api/runs/{id}/live?replay=0|1&speed=1..64&start=0` | SSE, one run: see Run events. A finished run with `replay=1` is played back with its own timing, sped up |
