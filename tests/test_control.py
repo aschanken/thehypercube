@@ -495,9 +495,9 @@ def test_tape_says_whether_a_test_run_held(tmp_path):
 
 def test_mask_covers_gits_local_identity():
     from hypercube.control.store import mask
-    out = mask({"evidence": "fatal: unable to auto-detect email address (got 'ais@d3sktop.(none)') then -c user.email=a.b@private-mail.io"})
+    out = mask({"evidence": "fatal: unable to auto-detect email address (got 'dev@workbox.(none)') then -c user.email=a.b@private-mail.io"})
     assert out == {"evidence": "fatal: unable to auto-detect email address (got '[email]') then -c user.email=[email]"}
-    for cut in ("root@4f2a9c.", "root@4f2a9c...", "root@4f2a9c…", "root@4f2a9c.(none)", "ais@d3sktop.lan..."):
+    for cut in ("root@4f2a9c.", "root@4f2a9c...", "root@4f2a9c…", "root@4f2a9c.(none)", "dev@workbox.lan..."):
         assert mask(f"git said (got '{cut}') and stopped") == "git said (got '[email]') and stopped", cut
     for keep in ("npm install react@18.3.1 left-pad@latest", "pip install x@git+https://example.com/x.git", "see foo@bar"):
         assert mask(keep) == keep
@@ -830,8 +830,8 @@ def test_a_run_is_filed_local_or_commercial_from_its_own_record():
     from hypercube.control.classify import classify, host_class
     pi = "cd {workdir} && pi -p --mode json --model %s -e /home/x/.pi"
     cmd = lambda c: {"adapter": "command", "command": c}  # noqa: E731
-    assert host_class("http://localhost:8091/v1") == host_class("http://100.101.2.3:8080") == host_class("http://d3sktop:1234") == "local"
-    assert host_class("https://d3sktop.example.ts.net/v1") == "local" and host_class("https://api.deepseek.com/v1") == "commercial"
+    assert host_class("http://localhost:8091/v1") == host_class("http://100.101.2.3:8080") == host_class("http://workbox:1234") == "local"
+    assert host_class("https://workbox.example.ts.net/v1") == "local" and host_class("https://api.deepseek.com/v1") == "commercial"
     # the address beats everything: an open-weights model on a hosted endpoint is commercial
     assert classify({"adapter": "openai-tools", "endpoint": "https://openrouter.ai/api/v1", "model": "google/gemma-4"})["class"] == "commercial"
     assert classify({"adapter": "openai-tools", "endpoint": "http://127.0.0.1:8091/v1", "model": "claude-like"})["class"] == "local"
