@@ -33,7 +33,8 @@ hypercube campaign start all --harness locallad --model bonsai-2.5 --setup remot
 ```
 
 ```
-# the agent inside the room on a recorded terminal (README, "Console mode"), with every model call logged:
+# recommended for agent CLIs: the agent inside the room on a recorded terminal (README, "How an agent meets a room"),
+# with every model call logged:
 hypercube campaign start all --harness locallad --model bonsai-2.5 --setup in-room \
   --agent console --agent-kit locallad --agent-relay 8091 \
   --agent-cmd 'lad --endpoint http://model-host:8091/v1 --prompt-file {prompt_file}' --repeat 3
