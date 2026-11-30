@@ -2,6 +2,13 @@
  "scheme": "0.MINOR.PATCH: a merged change that adds something raises MINOR; a fix raises PATCH. One entry per merged pull request, newest first.",
  "entries": [
   {
+   "version": "0.37.0",
+   "date": "2026-11-30",
+   "pr": 53,
+   "kind": "feature",
+   "title": "Console: Commands and Thinking share one size and slide between each other"
+  },
+  {
    "version": "0.36.0",
    "date": "2026-11-29",
    "pr": 52,
