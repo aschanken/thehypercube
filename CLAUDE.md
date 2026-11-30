@@ -3,6 +3,8 @@
 An eval suite: each task is a room an agent is shut in, graded by checks. `README.md` covers the harness,
 `docs/control-room.md` the web interface (`hypercube serve`).
 
+@AGENTS.md
+
 ## Running evaluations
 
 When you are asked to evaluate an agent or a model, or to compare two, start a **campaign**, not loose

@@ -8,7 +8,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import adapters, report, runner
+from . import adapters, kitsync, report, runner
 from . import docker as dk
 from . import task as taskmod
 from .config import settings
@@ -223,6 +223,15 @@ def cmd_run(a):
             sys.exit(str(e))
         print(f"development run: the harness is whatever {a.agent_dir} holds at this moment, so these runs are marked "
               "comparable: false and left out of every total", flush=True)
+    if a.agent == "console" and a.agent_kit and not a.attempt:   # an experiment refreshes its arms' kits itself
+        try:
+            if a.campaign:
+                kitsync.sync_series(a.agent_kit, pausing.campaign_dir(settings.runs_dir, a.campaign),
+                                    started=bool(pausing.graded(settings.runs_dir, a.campaign)))
+            else:
+                kitsync.sync(a.agent_kit)
+        except kitsync.SyncFailed as e:
+            sys.exit(str(e))
     watch = None
     if a.agent in ("command", "console", "openai-tools"):
         from . import inference

@@ -714,6 +714,8 @@ folder; it has no manifest.json, so it is not a run the archive can count.
 | `HC_CONTROL_URL` | the control room `campaign`, `ab`, `pause` and `resume` talk to (default `http://127.0.0.1:7480`) |
 | `HC_AGENT_API_KEY` | the API key for `--agent openai-tools` when `--api-key` is not given |
 | `HC_REDACT` | extra strings, comma-separated, that HTML reports mask |
+| `HC_KIT_SYNC_<KIT>` | a shell command that refreshes a console kit (`HC_KIT_SYNC_MY_KIT` for kit `my-kit`), run when a run, campaign or experiment starts, until it has succeeded once for that series, and never after an attempt is graded; if it fails, nothing starts. Series that share a kit share its latest build |
+| `HC_TALENT_MODEL_URL`, `HC_TALENT_URL` | the model server the built-in "on Talent's model" presets use: named outright, or asked of a Talent server (default `http://127.0.0.1:7420`); otherwise `http://127.0.0.1:8091` |
 
 ## Private data
 

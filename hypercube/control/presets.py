@@ -4,20 +4,24 @@ An entry saved by the Operator, or before presets held the whole launch, has onl
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
 import time
+import urllib.request
 from pathlib import Path
 
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._,+()-]{0,63}$")
 
 
-# Built in: the pi agent inside the room, on whatever model Talent's server on this machine has loaded. The pi kit's
+# Built in: agents inside the room, on whatever model Talent's server on this machine has loaded. Each kit's
 # launcher asks that server for its model when a run starts, so the preset never names one; what is resolved here
 # is the subject's name, read live each time the presets are listed, so the series is filed under the right model.
 TALENT_URL = "http://127.0.0.1:8091"
+TALENT_API_URL = "http://127.0.0.1:7420"
 PI_ON_TALENT = "pi on Talent's model"
+LOCALLAD_ON_TALENT = "locallad on Talent's model"
 
 
 def model_part(model: str) -> str:
@@ -25,17 +29,45 @@ def model_part(model: str) -> str:
     return re.sub(r"[^A-Za-z0-9 ._:+-]+", "-", model).strip("-. ")[:48].rstrip("-. ")
 
 
+def talent_model_url() -> str:
+    """The local model server Talent is serving right now, from HC_TALENT_MODEL_URL, Talent's /api/settings, or 8091."""
+    explicit = (os.environ.get("HC_TALENT_MODEL_URL") or "").strip()
+    if explicit:
+        return explicit
+    talent = (os.environ.get("HC_TALENT_URL") or TALENT_API_URL).strip().rstrip("/")
+    if talent:
+        try:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            req = urllib.request.Request(f"{talent}/api/settings", headers={"User-Agent": "hypercube-presets"})
+            with opener.open(req, timeout=1.5) as r:
+                data = json.loads(r.read(256_000).decode("utf-8", "replace"))
+            ep = data["settings"]["endpoint"]
+            base = str(ep.get("baseUrl") or "").strip()
+            if ep.get("preset") != "cloud" and re.match(r"^https?://", base):
+                return re.sub(r"/v\d+/?$", "", base.rstrip("/"))
+        # whatever else may be listening there answers something else: that is no Talent
+        except (OSError, ValueError, LookupError, TypeError, AttributeError, http.client.HTTPException):
+            pass
+    return TALENT_URL
+
+
 def builtin(served=None) -> list[dict]:
     """The built-in presets, each with what its model server says right now. `served(url)` gives (model, detail)."""
     from .. import inference
-    url = (os.environ.get("HC_TALENT_MODEL_URL") or TALENT_URL).strip()
+    url = (os.environ.get("HC_TALENT_MODEL_URL") or TALENT_URL).strip() if served is not None else talent_model_url()
     model, detail = (served or inference.served_model)(url)
     part = model_part(model) if model else ""
-    config = {"label": "", "subject": {"harness": "pi", "model": part, "setup": "in-room"}, "tasks": [], "repeat": 3, "parallel": 1,
+    info = {"url": url, "model": model, "part": part or None, "detail": detail}
+    pi_cfg = {"label": "", "subject": {"harness": "pi", "model": part, "setup": "in-room"}, "tasks": [], "repeat": 3, "parallel": 1,
               "order": "listed", "agent": {"adapter": "console", "command": "pi-room {prompt_file}", "kit": "pi", "size": "120x36"},
               "diagnostics": {"checkpoints": False, "phases": False, "grader_detail": False, "model_log": url}}
-    return [{"name": PI_ON_TALENT, "builtin": True, "label": "", "agent": dict(config["agent"]), "notes": "", "config": config,
-             "served": {"url": url, "model": model, "part": part or None, "detail": detail}}]
+    lad_cfg = {"label": "", "subject": {"harness": "locallad", "model": part, "setup": "in-room"}, "tasks": [], "repeat": 3, "parallel": 1,
+               "order": "listed", "agent": {"adapter": "console", "command": "locallad-room {prompt_file}", "kit": "locallad", "size": "120x36"},
+               "diagnostics": {"checkpoints": True, "phases": True, "grader_detail": True, "model_log": url}}
+    return [
+        {"name": PI_ON_TALENT, "builtin": True, "label": "", "agent": dict(pi_cfg["agent"]), "notes": "", "config": pi_cfg, "served": dict(info)},
+        {"name": LOCALLAD_ON_TALENT, "builtin": True, "label": "", "agent": dict(lad_cfg["agent"]), "notes": "", "config": lad_cfg, "served": dict(info)},
+    ]
 
 
 class Presets:
