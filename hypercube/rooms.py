@@ -121,10 +121,11 @@ def _json(p: Path) -> dict | None:
 # ---------------- a room's standing ----------------
 def state(task: taskmod.Task) -> dict:
     """The single source of a room's standing. Words: stock, draft (no seal), seal broken (edited since), proven,
-    verified (proven, and the Warden's verdict is `verified` for this exact hash)."""
+    verified (proven, and the Warden's verdict is `verified` for this exact hash). `decoys`: each decoy by name, with
+    the proof runs it failed in while the seal is current ({name, runs: [run id]})."""
     base = {"origin": task.origin, "template": task.template, "form": task.form,
             "source": str(task.source or task.root), "proven": True, "seal": None, "stale": False,
-            "proved_at": None, "gates": [], "warden": None, "state": "stock"}
+            "proved_at": None, "gates": [], "warden": None, "state": "stock", "decoys": []}
     if task.origin != "added":
         return base
     h = current_hash(task.root)
@@ -137,9 +138,21 @@ def state(task: taskmod.Task) -> dict:
                   "summary": w.get("summary"), "findings": w.get("findings") or []}
     word = ("verified" if proven and warden and warden["verdict"] == "verified" and warden["current"]
             else "proven" if proven else "seal broken" if seal else "draft")
+    proofs = ((seal or {}).get("runs") or {}).get("decoys") or {}
+    decoys = [{"name": d, "runs": [r for r in (proofs.get(d) or []) if isinstance(r, str)] if proven else []}
+              for d in _decoy_names(task.root)]
     return {**base, "proven": proven, "seal": (str(seal.get("hash") or "")[:8] or None) if seal else None,
             "stale": bool(seal) and not proven, "proved_at": (seal or {}).get("proved_at"),
-            "gates": (seal or {}).get("gates") or [], "warden": warden, "state": word}
+            "gates": (seal or {}).get("gates") or [], "warden": warden, "state": word, "decoys": decoys}
+
+
+def _decoy_names(root: Path) -> list[str]:
+    """The room's decoys by name (solution/decoys/<name>.sh), for the dossier's Provenance plate."""
+    d = Path(root) / "solution" / "decoys"
+    try:
+        return sorted(p.name[:-3] for p in d.iterdir() if p.suffix == ".sh" and p.is_file() and not p.is_symlink())
+    except OSError:
+        return []
 
 
 # ---------------- numbers ----------------
