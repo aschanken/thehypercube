@@ -5,7 +5,7 @@
 // Two kinds of console, never confused: RECORDED is the agent's own terminal, captured as it ran (console
 // mode). REENACTED is rebuilt from the command log of a run that had no terminal: its commands and output are
 // real, its screen is a reconstruction, and it says so wherever it is shown.
-import { html, cx, render, useState, useEffect, useRef, useMemo } from '../lib/h.js';
+import { html, cx, render, reducedMotion, useState, useEffect, useRef, useMemo } from '../lib/h.js';
 import { api } from '../lib/api.js';
 import { consoleMeta, consoleCast, mountRecording, mountLive } from '../lib/cast.js';
 import { Icon, Seg, Tape, useFrame } from './ui.js';
@@ -234,16 +234,20 @@ function Thinking({ th, clock, live }) {
 }
 const SIDE_KEY = 'hc-console-side';
 const sideStored = () => { try { return localStorage.getItem(SIDE_KEY) === 'thinking' ? 'thinking' : 'commands'; } catch { return 'commands'; } };
+const SWAP_MS = 460;   // a little longer than --d-slide: the plate that left is taken off the rail once it is out of sight
 
 // The viewport: the console at reading size. The screen, the tape under it, and beside it the commands or the
-// subject's thinking.
+// subject's thinking: two plates on one rail, commands on the left and thinking on the right. Switching slides
+// the rail (console.css), so the plate that leaves (`gone`) stays mounted until it is out of sight.
 function Viewport({ id, meta, clock, span, marks, heading, sub, onClose }) {
   const [steps, setSteps] = useState(null), list = useRef(), curIdx = useRef(-1), box = useRef();
-  const [side, setSide] = useState(sideStored), th = useThoughts(id, !!meta.live);
+  const [side, setSide] = useState(sideStored), [gone, setGone] = useState(null), th = useThoughts(id, !!meta.live);
   const calls = useMemo(() => { const cs = (th?.calls || []).filter((c) => c.t != null); return th && cs.length !== th.calls.length ? { ...th, calls: cs } : th; }, [th]);
-  const show = (s) => { setSide(s); try { localStorage.setItem(SIDE_KEY, s); } catch { /* private window: it just will not be remembered */ } };
+  const show = (s) => { if (s === side) return; setGone(reducedMotion() ? null : side); setSide(s); try { localStorage.setItem(SIDE_KEY, s); } catch { /* private window: it just will not be remembered */ } };
   useEffect(() => { let live = true; api.steps(id).then((s) => live && setSteps(s.filter((x) => x.t != null)), () => live && setSteps([])); return () => { live = false; }; }, [id]);
-  useEffect(() => { curIdx.current = -1; }, [side]);
+  useEffect(() => { if (!gone) return undefined; const timer = setTimeout(() => setGone(null), SWAP_MS); return () => clearTimeout(timer); }, [side, gone]);
+  useEffect(() => { if (!list.current) curIdx.current = -1; }, [side, gone]);
+  const plate = (s) => ({ key: s, class: cx('viewport-side', `viewport-side--${s}`, side !== s && 'is-out'), id: side === s ? 'vp-side' : null, role: 'tabpanel', 'aria-labelledby': `vp-tab-${s}`, inert: side !== s });
   const jump = (d) => { const rows = side === 'thinking' ? calls?.calls : steps; if (!rows?.length) return; const t = clock.at(); const i = d > 0 ? rows.findIndex((s) => s.t > t + 0.05) : rows.findLastIndex((s) => s.t < t - 0.3); if (i >= 0) clock.seek(rows[i].t); };
   useEffect(() => {
     const prev = document.activeElement;
@@ -261,7 +265,7 @@ function Viewport({ id, meta, clock, span, marks, heading, sub, onClose }) {
   }, [clock.playing, steps, side, calls]);
   // the command the cursor is on: marked in the list, kept in view without stealing the scroll while reading
   useFrame(() => {
-    if (!steps || !list.current || side !== 'commands') return;
+    if (!steps || !list.current) return;
     const t = clock.at();
     let i = -1;
     for (let k = 0; k < steps.length && steps[k].t <= t + 0.01; k++) i = k;
@@ -286,14 +290,17 @@ function Viewport({ id, meta, clock, span, marks, heading, sub, onClose }) {
               <button type="button" role="tab" id="vp-tab-commands" class="viewport-tab" aria-selected=${String(side === 'commands')} aria-controls="vp-side" title="What the subject ran (T switches)" onClick=${() => show('commands')}>Commands<span>${steps ? steps.length : ''}</span></button>
               <button type="button" role="tab" id="vp-tab-thinking" class=${cx('viewport-tab', th?.available && 'has-thought')} aria-selected=${String(side === 'thinking')} aria-controls="vp-side" title="What the subject's model thought (T switches)" onClick=${() => show('thinking')}>Thinking<span>${th ? (th.available ? th.with_reasoning : '–') : ''}</span></button></div>
             <span class="viewport-keys" aria-hidden="true"><kbd>[</kbd><kbd>]</kbd> step</span></div>
-          ${side === 'commands' ? html`<div class="viewport-side" id="vp-side" role="tabpanel" aria-labelledby="vp-tab-commands" key="commands">
+          <div class=${cx('viewport-stage', gone && 'is-switching')}>
+          ${(side === 'commands' || gone === 'commands') && html`<div ...${plate('commands')}>
           <ol ref=${list}>${(steps || []).map((s) => html`<li key=${s.t + s.cmd}><button type="button" onClick=${() => clock.seek(s.t)} title=${s.cmd}>
             <time>${clockStr(s.t)}</time><i class=${`k-${lane(s.kind)}`} title=${LANE_NAME[lane(s.kind)]}></i><code>${s.cmd}</code>
             <span class=${cx('viewport-exit', s.exit ? 'is-fail' : '')}>${s.exit ? `exit ${s.exit}` : s.dur != null ? `${s.dur < 10 ? s.dur.toFixed(1) : Math.round(s.dur)}s` : ''}</span></button></li>`)}
             ${steps && !steps.length && html`<li class="viewport-empty">No commands on record.</li>`}</ol>
           ${walled && html`<p class="viewport-foot">Seen from the walls: each command, where it ran, how long it took and how it ended. Its output went to the subject, and is on the screen only if the subject printed it.</p>`}
           ${meta.mode === 'reenacted' && html`<p class="viewport-foot">${MODE.reenacted.title}</p>`}
-          </div>` : html`<div class="viewport-side viewport-side--think" id="vp-side" role="tabpanel" aria-labelledby="vp-tab-thinking" key="thinking"><${Thinking} th=${calls} clock=${clock} live=${!!meta.live} /></div>`}
+          </div>`}
+          ${(side === 'thinking' || gone === 'thinking') && html`<div ...${plate('thinking')}><${Thinking} th=${calls} clock=${clock} live=${!!meta.live} /></div>`}
+          </div>
         </aside>
       </div>
       <footer class="viewport-deck">
