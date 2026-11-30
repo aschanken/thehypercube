@@ -18,11 +18,16 @@ class TaskError(ValueError):
     pass
 
 
+ORIGINS = ("stock", "added")
+
+
 @dataclass
 class Task:
     root: Path
     spec: dict
     prompt: str = field(repr=False, default="")
+    # "stock": a room of the suite (tasks/, tracked). "added": a room an operator added (local/rooms/, never tracked).
+    origin: str = "stock"
 
     # ---- convenience accessors ----
     @property
@@ -36,6 +41,15 @@ class Task:
     @property
     def status(self) -> str:
         return self.spec.get("status", "ready")
+
+    @property
+    def template(self) -> str | None:
+        return self.spec.get("template")
+
+    @property
+    def in_all(self) -> bool:
+        """Whether the `all` selector takes this room: ready stock rooms, unless task.yaml says `all: false`."""
+        return self.origin == "stock" and self.status == "ready" and self.spec.get("all", True) is not False
 
     @property
     def limits(self) -> dict:
@@ -77,14 +91,45 @@ class Task:
         return self.root / "services" / name
 
 
-def load(path_or_id: str | Path) -> Task:
+def _inside(p: Path, folder: Path) -> bool:
+    try:
+        p.resolve().relative_to(Path(folder).resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def locate(path_or_id: str | Path) -> tuple[Path, str]:
+    """(folder, origin) for a room: a folder holding task.yaml, else a stock room by id, else an added room by id.
+    A stock room wins over an added room of the same id (`hypercube room list` names the clash)."""
     p = Path(path_or_id)
-    if not (p / "task.yaml").exists():
-        p = settings.tasks_dir / str(path_or_id)
+    if (p / "task.yaml").exists():
+        return p, ("added" if _inside(p, settings.rooms_dir) and not _inside(p, settings.tasks_dir) else "stock")
+    name = str(path_or_id)
+    for folder, origin in ((settings.tasks_dir, "stock"), (settings.rooms_dir, "added")):
+        if "/" not in name and (Path(folder) / name / "task.yaml").exists():
+            return Path(folder) / name, origin
+    raise TaskError(f"no room {name!r}: it is neither a stock room in {settings.tasks_dir} nor an added room in "
+                    f"{settings.rooms_dir} (see `hypercube room list`)")
+
+
+def load(path_or_id: str | Path, origin: str | None = None) -> Task:
+    """Load a room by folder or id. `origin` says where it came from when the caller knows (the control room's store
+    reads its own folders); otherwise it is worked out from the folder."""
+    p = Path(path_or_id)
+    if not (p / "task.yaml").exists() and origin is None:
+        p, origin = locate(path_or_id)
+    elif origin is None:
+        origin = locate(p)[1]
     spec_path = p / "task.yaml"
     if not spec_path.exists():
         raise TaskError(f"no task.yaml at {p}")
-    spec = yaml.safe_load(spec_path.read_text())
+    try:
+        spec = yaml.safe_load(spec_path.read_text())
+    except yaml.YAMLError as e:
+        raise TaskError(f"{spec_path}: not valid YAML: {str(e).splitlines()[0] if str(e) else e}") from e
+    if not isinstance(spec, dict):
+        raise TaskError(f"{spec_path}: must hold a mapping (id: ..., title: ..., ...)")
     try:
         jsonschema.validate(spec, SCHEMA)
     except jsonschema.ValidationError as e:
@@ -94,7 +139,7 @@ def load(path_or_id: str | Path) -> Task:
     prompt_path = p / "prompt.md"
     if not prompt_path.exists():
         raise TaskError(f"{p}: prompt.md missing")
-    task = Task(root=p.resolve(), spec=spec, prompt=prompt_path.read_text())
+    task = Task(root=p.resolve(), spec=spec, prompt=prompt_path.read_text(), origin=origin)
     if task.status == "ready":
         for need in ("env/Dockerfile", "solution/solve.sh"):
             if not (p / need).exists():
@@ -107,9 +152,34 @@ def load(path_or_id: str | Path) -> Task:
     return task
 
 
-def discover() -> list[Task]:
+def added(rooms_dir: Path | None = None, stock_ids=(), problems: list | None = None) -> list[Task]:
+    """The added rooms, in id order. A broken one, or one whose id is a stock room's, is left out and described in
+    `problems` ({id, folder, problem}): an operator's half-made room must never take a listing, the control room or a
+    campaign down."""
+    folder = Path(rooms_dir or settings.rooms_dir)
+    out = []
+    if not folder.is_dir():
+        return out
+    for d in sorted(folder.iterdir()):
+        if not d.is_dir() or not (d / "task.yaml").exists():
+            continue
+        if d.name in stock_ids:
+            if problems is not None:
+                problems.append({"id": d.name, "folder": str(d), "problem": f"its id is a stock room's: rename the folder "
+                                 f"and its id (hypercube room new <other-id> starts a fresh one)"})
+            continue
+        try:
+            out.append(load(d, origin="added"))
+        except TaskError as e:
+            if problems is not None:
+                problems.append({"id": d.name, "folder": str(d), "problem": str(e)})
+    return out
+
+
+def discover(problems: list | None = None) -> list[Task]:
+    """Stock rooms, then added rooms. A broken stock room is an error; a broken added room is skipped (see `added`)."""
     out = []
     for d in sorted(settings.tasks_dir.iterdir()):
         if (d / "task.yaml").exists():
-            out.append(load(d))
-    return out
+            out.append(load(d, origin="stock"))
+    return out + added(settings.rooms_dir, {t.id for t in out}, problems)

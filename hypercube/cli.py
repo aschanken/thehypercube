@@ -84,7 +84,7 @@ def cmd_console(a):
             print(f"{d.name}: has a {meta.get('mode', 'recorded')} console already")
             continue
         man = json.loads((d / "manifest.json").read_text()) if (d / "manifest.json").exists() else {}
-        actor = "reference" if (man.get("agent") or {}).get("adapter") == "reference" else "agent"
+        actor = "reference" if (man.get("agent") or {}).get("adapter") in ("reference", "decoy") else "agent"
         meta = console.reenact(read_events(d / "trace.jsonl"), d / console.CAST, actor=actor,
                                title=(man.get("task") or {}).get("id"))
         print(f"{d.name}: " + (f"reenacted, {meta['events']} events" if meta else "no agent in its trace"))
@@ -327,7 +327,7 @@ def cmd_report(a):
         mets = report.all_metrics(Path(a.runs or settings.runs_dir), a.recompute, include_baselines=a.baselines)
         if a.versus is not None:
             keep = {a.label, *[v for v in a.versus.split(",") if v]}
-            mets = [m for m in mets if report.who(m) in keep or (a.baselines and (m.get("agent") or {}).get("adapter") in ("noop", "reference"))]
+            mets = [m for m in mets if report.who(m) in keep or (a.baselines and (m.get("agent") or {}).get("adapter") in ("noop", "reference", "decoy"))]
         spec = html_report.write(mets, Path(a.html), subject=a.label, title=a.title, redacted=not a.no_redact)
         if spec.get("_redactions"):
             print(f"masked {spec['_redactions']} email address(es) or HC_REDACT strings")

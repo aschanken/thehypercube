@@ -89,7 +89,7 @@ def classify(agent: dict | None, label: str | None = None, model: str | None = N
     def out(cls, why, guessed=False):
         return {"class": cls, "why": why, "guessed": guessed}
 
-    if agent.get("adapter") in ("reference", "noop"):
+    if agent.get("adapter") in ("reference", "noop", "decoy"):
         return out(None, "a baseline, not a model")
     for url, what in ((upstream, "the model recorder forwarded to"), (agent.get("endpoint"), "the endpoint is")):
         if url and (c := host_class(str(url))):

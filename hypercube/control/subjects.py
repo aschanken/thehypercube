@@ -28,7 +28,8 @@ from pathlib import Path
 
 from .auth import config_path
 
-BASELINE = {"reference": ("Reference", "the answer key"), "noop": ("Do nothing", "touches nothing")}
+BASELINE = {"reference": ("Reference", "the answer key"), "noop": ("Do nothing", "touches nothing"),
+            "decoy": ("Decoy", "a wrong solution the room must catch")}
 KNOWN = ("pi", "claude", "codex", "aider", "gemini", "opencode", "goose", "amp", "cursor-agent", "qwen", "crush", "talent")
 SHELLS = {"sh", "bash", "zsh", "env", "exec", "time", "timeout", "nice", "python", "python3", "node", "npx", "uv", "uvx", "sudo"}
 COUNTER = re.compile(r"^(r\d+|v\d+|\d+|run\d*|try\d*|round\d*)$")

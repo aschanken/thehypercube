@@ -26,7 +26,7 @@ from ..trace import read_events
 from .classify import Classes
 from . import subjects as subjectsmod
 
-BASELINES = ("reference", "noop")
+BASELINES = ("reference", "noop", "decoy")   # decoy: a wrong solution `hypercube room check` runs
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$")
 IMAGE_TYPES = {".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 # shots: pictures can be added later; timeline.json is written afterwards too, by `hypercube timeline`
@@ -230,7 +230,7 @@ class Store:
 
     def actor(self, run_id: str) -> str:
         s = self.summary(run_id)
-        return "reference" if s["agent"].get("adapter") == "reference" else "agent"
+        return "reference" if s["agent"].get("adapter") in ("reference", "decoy") else "agent"
 
     def private(self, run_id: str) -> bool:
         d = self.run_dir(run_id)
