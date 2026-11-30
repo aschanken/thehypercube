@@ -30,7 +30,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import pausing
+from . import kitsync, pausing
 from .config import settings
 
 ARMS = ("a", "b")
@@ -91,7 +91,15 @@ def run(eid: str, runs_dir: Path, python: str) -> int:
                         p.send_signal(signal.SIGTERM)
                     except OSError:
                         pass
-    signal.signal(signal.SIGTERM, wind_down)
+    signal.signal(signal.SIGTERM, wind_down)    # before the refresh: a stop must not leave its command running alone
+
+    agents = [configs[arm].get("agent") or {} for arm in ARMS]
+    try:                        # each kit is refreshed once, for both arms
+        for kit in dict.fromkeys(x["kit"] for x in agents if x.get("adapter") == "console" and x.get("kit")):
+            kitsync.sync_series(kit, experiment_dir(runs_dir, eid), started=len(left) < len(rec["schedule"]))
+    except kitsync.SyncFailed as e:
+        print(e, flush=True)
+        return 1
 
     ended: list[int] = []        # exit codes that end the experiment: 75 (model lost) or anything unexpected
 

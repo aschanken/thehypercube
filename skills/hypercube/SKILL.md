@@ -78,8 +78,8 @@ curl -s -X POST $BASE/api/campaigns -H 'content-type: application/json' -d '{
 `GET $BASE/api/presets` lists the launches Aaron saved by name in the Launch bay: a `saved[]` entry's `config` is a
 whole launch without its note, so adding `notes` and posting it to `/api/campaigns` runs that preset.
 `$BASE/#/launch?preset=<name>` opens the Launch bay with it loaded.
-`GET $BASE/api/presets` also has `builtin[]`: `pi on Talent's model` is pi in the room on whatever model Talent is serving
-(`served.model`, read live from its server); its `config` is ready to post, but its `tasks` are empty.
+`GET $BASE/api/presets` also has `builtin[]`: `pi on Talent's model` and `locallad on Talent's model` run in the room on
+whatever model Talent is serving (`served.model`, read live from its server); each `config` is ready to post, with empty `tasks`.
 `GET $BASE/api/campaigns/<id>` follows one; `POST $BASE/api/campaigns/<id>/stop` stops it. If you stop one, tell
 Aaron you did.
 
@@ -121,6 +121,10 @@ What in-room needs:
   build) or `hypercube kit npm <package> --name <name>`. Mounted read-only at `/opt/agent`, `/opt/agent/bin` on PATH,
   picked with `--agent-kit <name>`. The agent must write state to its working folder or `/tmp`, never the kit, and
   run headless (it sees a real terminal).
+- **A kit that stays current** (optional): `HC_KIT_SYNC_<KIT>` in the environment of whatever starts the run (for
+  campaigns, the control room's) names a command that refreshes that kit. It runs when a run, campaign or experiment
+  starts, until it has succeeded once for that series, and never after an attempt is graded; if it fails, nothing
+  starts. Series that share a kit share its latest build.
 - **Commands through bash** (`bash -c`, `bash -lc`, a script). Anything else shows in the file diff, not as actions.
 - **No nested sandbox.** Bubblewrap and similar will likely fail in an unprivileged container, and the room is
   already the sandbox; turn it off in the launcher (LocalLad: `LOCALLAD_SANDBOX=off`). With a new harness, try one room first.

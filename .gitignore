@@ -3,3 +3,12 @@ runs/
 __pycache__/
 .pytest_cache/
 *.pyc
+
+# Belongs to one machine or person, never to the repository (AGENTS.md)
+local/
+*.local
+*.local.*
+.env
+.env.*
+!*.example
+HYPERCUBE_REVIEW.md
