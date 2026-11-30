@@ -2,6 +2,13 @@
  "scheme": "0.MINOR.PATCH: a merged change that adds something raises MINOR; a fix raises PATCH. One entry per merged pull request, newest first.",
  "entries": [
   {
+   "version": "0.40.0",
+   "date": "2026-11-30",
+   "pr": 58,
+   "kind": "feature",
+   "title": "Add your own rooms and presets: templates, a proving ladder, one-file rooms and the Dock"
+  },
+  {
    "version": "0.39.0",
    "date": "2026-11-30",
    "pr": 57,
