@@ -32,7 +32,7 @@ FAILURE_WORDS = {
     "gave_up_early": "stopped early", "partial": "scored below the pass mark", "infra": "the harness had a problem",
     "oom": "ran out of memory",
 }
-BASELINES = ("reference", "noop")
+BASELINES = ("reference", "noop", "decoy")
 MAX_SHOT_BYTES = 600_000  # a screenshot bigger than this is left out rather than bloating the page
 
 
@@ -291,7 +291,7 @@ def _run_detail(m: dict, group: str) -> dict:
     grades = {}
     if (run_dir / "grades.json").exists():
         grades = json.loads((run_dir / "grades.json").read_text())
-    actor = "reference" if _g(m, "agent", "adapter") == "reference" else "agent"
+    actor = "reference" if _g(m, "agent", "adapter") in ("reference", "decoy") else "agent"
     private = _private(m)
     steps = _steps(run_dir, actor, private)
     flaky = o.get("flaky_checks") or {}

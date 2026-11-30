@@ -5,6 +5,8 @@ import { api } from '../lib/api.js';
 import { liveRuns, rooms } from '../lib/store.js';
 import { md } from '../lib/md.js';
 import { TrapDevice } from '../components/traps.js';
+import { RoomMark } from '../components/marks.js';
+import { Provenance } from '../components/provenance.js';
 import { ConsoleDeck } from '../components/console.js';
 import { Numeral, Icon, Btn, Async, useAsync, Tape, Outcome, Lamp, Seg, Empty, Stat, Name } from '../components/ui.js';
 import { clockStr, score, usd, ago, mins, pct, isBase, voided, outcome, plural, FAILURE } from '../lib/fmt.js';
@@ -131,7 +133,7 @@ export function RoomView({ id }) {
     <header class="dossier-head">
       <a class="run-back" href="#/" aria-label="Back to the structure"><${Icon} name="back" /></a>
       <${Numeral} n=${rooms.value.find((r) => r.id === t.id)?.designation || String(t.room ?? '').padStart(2, '0')} class="numeral--hero" />
-      <div class="dossier-id"><p class="label">Room ${rooms.value.find((r) => r.id === t.id)?.designation || String(t.room ?? '').padStart(2, '0')} · ${t.category} · ${t.difficulty} · v${t.version}</p><h1 class="wraps">${t.title}</h1><p class="dossier-sum">${t.summary}</p></div>
+      <div class="dossier-id"><p class="label">Room ${rooms.value.find((r) => r.id === t.id)?.designation || String(t.room ?? '').padStart(2, '0')} · ${t.category} · ${t.difficulty} · v${t.version}</p><h1 class="wraps">${t.title}${t.provenance?.origin === 'added' && html`<span class="dossier-marks"><${RoomMark} prov=${t.provenance} word /></span>`}</h1><p class="dossier-sum">${t.summary}</p></div>
       <div class="dossier-actions">${live && html`<${Btn} href=${`#/run/${live.run_id}`} kind="lamp"><${Lamp} state="live" pulse /> Occupied: watch<//>`}<${Btn} href=${`#/launch?room=${t.id}`} icon="arrow">Send a subject in<//></div>
     </header>
     <div class="dossier-facts">
@@ -141,6 +143,7 @@ export function RoomView({ id }) {
       <${Stat} label="Sandbox" value=${t.resources.cpus} unit="cpu" sub=${`${t.resources.memory} · ${t.network.mode}`} />
       <${Stat} label="Baselines" value=${ref ? score(ref.score) : '–'} sub=${`reference · doing nothing scores ${noop ? score(noop.score) : '–'}`} />
     </div>
+    <${Provenance} t=${t} />
     <div class="dossier-grid">
       <section class="panel brief" aria-label="The brief">
         <header class="panel-head"><h2 class="label">The brief</h2><span class="quiet">what the subject is told, verbatim</span></header>

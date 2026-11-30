@@ -149,6 +149,8 @@ export function fixtureApi(framePump, params) {
         headline: { pass_rate: head(rate), mean_score: head(mean) }, rooms: rows, flips: [], warnings: ['Fixture data: figures are synthetic and no trap detail is kept.'] };
     },
     reports: async () => [],
+    // the board has no rooms folder: the Dock opens empty, as on a fresh clone
+    dock: async () => ({ rooms_dir: '/home/me/hypercube/local/rooms', presets_dir: '/home/me/hypercube/local/presets', rooms: [], presets: [] }),
     writeReport: async (body) => ({ key: body.campaign || `s-${body.label}`, status: { state: 'judging' } }),
     reportUrl: (key) => `report/index.html?src=${encodeURIComponent(`${BASE}reports/${key}.json`)}`,
     resolve: (url) => (/^(https?:|data:|\/)/.test(url) ? url : BASE + url),

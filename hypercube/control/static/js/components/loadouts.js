@@ -4,6 +4,7 @@
 import { html, cx, useState, useEffect, useRef } from '../lib/h.js';
 import { Icon, Name, Progress, Lamp, Btn } from './ui.js';
 import { des } from '../lib/store.js';
+import { PresetMark } from './marks.js';
 import { ago, campWord, plural } from '../lib/fmt.js';
 
 export const PRESET_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._,+()-]{0,63}$/;
@@ -43,9 +44,15 @@ function PresetCard({ p, form, loaded, total, taken, onLoad, onRename, onDelete 
         <${Btn} kind="danger" icon="trash" disabled=${busy} onClick=${() => (sure ? run(() => onDelete(p)) : setSure(true))}>${sure ? 'Really delete' : 'Delete'}<//></div>
       <p class="slug-hint">To change what it holds: load it, alter the form, then save over it beside the seal.</p>
     </form></article>`;
+  // a preset file that cannot be read is shown with its reason and cannot be loaded; it is mended on the Dock
+  if (p.state === 'broken') return html`<article class="slug slug--broken">
+    <div class="slug-main"><span class="slug-name" title=${p.name}>${p.name}</span><${PresetMark} p=${p} />
+      <span class="slug-problem">${p.problem || 'The file cannot be read as a preset.'}</span>
+      <span class="slug-go"><a class="link" href="#/dock">Mend it on the Dock</a></span></div></article>`;
+  const file = p.source === 'file';
   return html`<article class=${cx('slug', loaded && 'is-loaded')}>
     <button type="button" class="slug-main" onClick=${() => onLoad(p)} aria-label=${`Load preset ${p.name}`}>
-      <span class="slug-name" title=${p.name}>${p.name}</span>
+      <span class="slug-name" title=${p.name}>${p.name}</span>${p.state && p.state !== 'unchecked' && html`<${PresetMark} p=${p} class="slug-mark" />`}
       ${p.builtin ? (p.served?.model ? html`<span class="slug-live" title=${`${p.served.url} is serving ${p.served.model} right now`}><${Lamp} state="pass" /><${Name} class="slug-sub" text=${p.served.model} tail=${18} title=${false} /></span>`
         : html`<span class="slug-live is-silent" title=${p.served?.detail}><${Lamp} state="fail" /><span class="slug-sub">${p.served?.url} is not answering</span></span>`)
         : html`<${Name} class="slug-sub" text=${subjectOf(form)} tail=${18} />`}
@@ -54,6 +61,7 @@ function PresetCard({ p, form, loaded, total, taken, onLoad, onRename, onDelete 
       <span class="slug-go">${loaded ? html`<${Icon} name="check" size=${12} /> in the form` : html`load <${Icon} name="arrow" size=${12} />`}</span>
     </button>
     ${p.builtin ? html`<span class="slug-tag" title="From this machine's live presets file. Its model is read from the server each time, never stored. Load it and save as new to keep a copy.">live</span>`
+      : file ? html`<a class="iconbtn slug-tool" href="#/dock" aria-label=${`Preset ${p.name} is a file: check, change or delete it on the Dock`} title="A preset file: check, change or delete it on the Dock"><${Icon} name="intake" size=${14} /></a>`
       : html`<button type="button" class="iconbtn slug-tool" onClick=${() => setEdit(true)} aria-label=${`Rename or delete preset ${p.name}`} title="Rename or delete"><${Icon} name="edit" size=${14} /></button>`}
   </article>`;
 }

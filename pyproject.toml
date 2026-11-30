@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "thehypercube"
-version = "0.39.0"
+version = "0.40.0"
 description = "Sandboxed, fully logged evaluation suite for task-oriented agents and harnesses"
 requires-python = ">=3.10"
 dependencies = ["pyyaml>=6", "jsonschema>=4"]
@@ -21,4 +21,4 @@ hypercube = "hypercube.cli:main"
 include = ["hypercube*"]
 
 [tool.setuptools.package-data]
-hypercube = ["images/**/*", "schema/*.json", "reportkit/*.html", "control/static/**/*"]
+hypercube = ["images/**/*", "templates/**/*", "schema/*.json", "reportkit/*.html", "control/static/**/*"]

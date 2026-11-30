@@ -35,7 +35,7 @@ def short_agent(met: dict) -> str:
 def who(met: dict) -> str:
     """What a run is grouped under: its label if it has one, else the agent. Baselines keep their adapter."""
     adapter = (met.get("agent") or {}).get("adapter")
-    if adapter in ("noop", "reference"):
+    if adapter in ("noop", "reference", "decoy"):
         return f"{met['label']}/{adapter}" if met.get("label") else adapter
     return met.get("label") or short_agent(met)
 
@@ -54,7 +54,8 @@ def all_metrics(runs_dir: Path, recompute: bool = False, label: str | None = Non
             continue
         if label and met.get("label") != label:
             continue
-        if not include_baselines and (met.get("agent") or {}).get("adapter") in ("noop", "reference") and not label:
+        if not include_baselines and not label and ((met.get("agent") or {}).get("adapter") in ("noop", "reference", "decoy")
+                                                    or met.get("label") == "preset-check"):   # a preset's smoke check
             continue
         met["_dir"] = str(mf.parent)
         out.append(met)

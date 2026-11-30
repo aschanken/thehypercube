@@ -13,7 +13,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "hypercube/control/static/index.html?fixtures"
-SCREENS = ["#/", "#/archive", "#/archive?lens=matrix", "#/archive?lens=ledger", "#/archive?lens=attempts", "#/launch", "#/guide",
+SCREENS = ["#/", "#/archive", "#/archive?lens=matrix", "#/archive?lens=ledger", "#/archive?lens=attempts", "#/launch", "#/guide", "#/dock",
            "#/room/calc-web"]
 
 

@@ -86,7 +86,9 @@ const depth = (s) => Math.min(...HIDDEN.map((h) => dist(s, h)));
 const dist = (a, b) => { const p = xyz(a), q = xyz(b); return Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]); };
 
 // slot -> room id for an ordered list of room ids (first room in the first visible slot)
-export const arrange = (ids) => { const c = Array(SLOTS).fill(null); ids.forEach((id, i) => { c[VISIBLE[i]] = id; }); return c; };
+// Past fourteen rooms the rest rest in the hidden block, where a vacancy would otherwise be (reachable by the index).
+export const SEATS = [...VISIBLE, ...HIDDEN];
+export const arrange = (ids) => { const c = Array(SLOTS).fill(null); ids.slice(0, SLOTS - 1).forEach((id, i) => { c[SEATS[i]] = id; }); return c; };
 
 // Legal slides that bring one room to slot t, letting every other room move out of its way.
 export function bring(cells, room, t) {

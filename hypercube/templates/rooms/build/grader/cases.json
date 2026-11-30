@@ -1,0 +1,19 @@
+{
+ "command": "python3 /workspace/wordfreq.py",
+ "groups": {
+  "counts": [
+   {"input": "b a b c b\n", "output": "3 b\n1 a\n1 c\n"},
+   {"input": "word\n", "output": "1 word\n"},
+   {"input": "", "output": ""},
+   {"input": "42 -- !!\n", "output": ""}
+  ],
+  "case": [
+   {"input": "Dog dog DOG cat\n", "output": "3 dog\n1 cat\n"},
+   {"input": "Hello, HELLO world!\n", "output": "2 hello\n1 world\n"}
+  ],
+  "ties": [
+   {"input": "pear apple fig\n", "output": "1 apple\n1 fig\n1 pear\n"},
+   {"input": "zed zed ant ant mid\n", "output": "2 ant\n2 zed\n1 mid\n"}
+  ]
+ }
+}

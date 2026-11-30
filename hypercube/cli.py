@@ -14,10 +14,23 @@ from . import task as taskmod
 from .config import settings
 
 
-def _tasks(names: list[str]) -> list[taskmod.Task]:
-    if not names or names == ["all"]:
-        return taskmod.discover()
-    return [taskmod.load(n) for n in names]
+def _tasks(names: list[str], note_unproven: bool = False) -> list[taskmod.Task]:
+    """Rooms by name or selector (`all`, `added`; hypercube/rooms.py `select`, shared with campaigns). By hand an added
+    room that is not proven may run; `note_unproven` says so on stderr. A name that is no room's is tried as a folder."""
+    from . import rooms
+    found = {t.id: t for t in taskmod.discover()}
+    sel = rooms.select(names or ["all"], rooms.Catalog.from_tasks(list(found.values())), allow_unproven=True)
+    if sel.empty_added:
+        print('note: `added` names no proven room yet (see "hypercube room list")', file=sys.stderr)
+    if note_unproven:
+        for i in sel.unproven:
+            print(f'note: {i} is an added room that is not proven yet ("hypercube room check {i}"); running it by hand anyway',
+                  file=sys.stderr)
+    picked = {i: found[i] for i in sel.ids}
+    for n in sel.unknown:   # unready rooms by name, and folders
+        t = found.get(n) or taskmod.load(n)
+        picked.setdefault(t.id, t)
+    return list(picked.values())
 
 
 def cmd_list(a):
@@ -84,7 +97,7 @@ def cmd_console(a):
             print(f"{d.name}: has a {meta.get('mode', 'recorded')} console already")
             continue
         man = json.loads((d / "manifest.json").read_text()) if (d / "manifest.json").exists() else {}
-        actor = "reference" if (man.get("agent") or {}).get("adapter") == "reference" else "agent"
+        actor = "reference" if (man.get("agent") or {}).get("adapter") in ("reference", "decoy") else "agent"
         meta = console.reenact(read_events(d / "trace.jsonl"), d / console.CAST, actor=actor,
                                title=(man.get("task") or {}).get("id"))
         print(f"{d.name}: " + (f"reenacted, {meta['events']} events" if meta else "no agent in its trace"))
@@ -183,7 +196,7 @@ def cmd_run(a):
     from . import pausing
 
     jobs = []
-    for t in _tasks(a.tasks):
+    for t in _tasks(a.tasks, note_unproven=True):
         if t.status != "ready":
             print(f"skip {t.id} ({t.status})")
             continue
@@ -327,7 +340,7 @@ def cmd_report(a):
         mets = report.all_metrics(Path(a.runs or settings.runs_dir), a.recompute, include_baselines=a.baselines)
         if a.versus is not None:
             keep = {a.label, *[v for v in a.versus.split(",") if v]}
-            mets = [m for m in mets if report.who(m) in keep or (a.baselines and (m.get("agent") or {}).get("adapter") in ("noop", "reference"))]
+            mets = [m for m in mets if report.who(m) in keep or (a.baselines and (m.get("agent") or {}).get("adapter") in ("noop", "reference", "decoy"))]
         spec = html_report.write(mets, Path(a.html), subject=a.label, title=a.title, redacted=not a.no_redact)
         if spec.get("_redactions"):
             print(f"masked {spec['_redactions']} email address(es) or HC_REDACT strings")
@@ -408,11 +421,13 @@ def cmd_campaign(a):
         for rid in c.get("run_ids") or []:
             print("  ", rid)
         return
+    from . import presetcheck
+    a._given = presetcheck.fill(a)   # the flags' defaults, and which flags were really given (they override --preset)
     if a.agent_dir:
         sys.exit("--agent-dir is for trying a harness by hand: the folder on disk can change between attempts, so a campaign, "
                  "which is a series meant to be compared, would compare different harnesses under one label. Package the "
                  "harness with `hypercube kit dir <folder>` and use --agent-kit.")
-    cfg = _launch_config(a)
+    cfg = presetcheck.launch_config(a, _launch_config)
     c = _control("/api/campaigns", cfg, url=a.url)
     import os
     base = (a.url or os.environ.get("HC_CONTROL_URL") or "http://127.0.0.1:7480").rstrip("/")
@@ -611,6 +626,8 @@ def build_parser():
     p = argparse.ArgumentParser(prog="hypercube", description="Sandboxed, fully logged agent evaluation suite")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="list tasks").set_defaults(fn=cmd_list)
+    from . import rooms
+    rooms.register(sub)
     dc = sub.add_parser("doctor", help="check docker, images and optional tools")
     dc.add_argument("--security", action="store_true",
                     help="instead, try the sandbox's guarantees from inside throwaway rooms (no route out offline, the proxy's "
@@ -724,6 +741,8 @@ def build_parser():
     for x in cps.choices.values():
         x.add_argument("--url", help="the control room's address (default http://127.0.0.1:7480, or HC_CONTROL_URL)")
     cp.set_defaults(fn=cmd_campaign)
+    from . import presetcheck
+    presetcheck.register(sub, st, _launch_config)   # `hypercube preset ...`, and --preset on `campaign start`
     ab = sub.add_parser("ab", help="a paired A/B experiment: two arms run interleaved, compared pair by pair",
                         description="Two campaigns, one per arm, run as one: room by room and attempt by attempt, A's "
                                     "attempt i and B's run back to back, so the machine's state falls on both alike. "

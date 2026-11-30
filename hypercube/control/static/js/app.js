@@ -17,6 +17,7 @@ import { CampaignView } from './views/campaign.js';
 import { AirlockView } from './views/airlock.js';
 import { ReportView } from './views/report.js';
 import { GuideView } from './views/guide.js';
+import { DockView } from './views/dock.js';
 
 const ROUTES = [
   [/^\/?$/, () => html`<${CubeView} />`, 'machine', 'cube'],
@@ -26,6 +27,7 @@ const ROUTES = [
   [/^\/archive$/, (m, q) => html`<${ArchiveView} query=${q} />`, 'machine', 'archive'],
   [/^\/launch$/, (m, q) => html`<${LaunchView} query=${q} />`, 'machine', 'launch'],
   [/^\/campaign\/([^/]+)$/, (m) => html`<${CampaignView} id=${m[1]} key=${m[1]} />`, 'machine', 'archive'],
+  [/^\/dock$/, () => html`<${DockView} />`, 'machine', 'dock'],
   [/^\/guide$/, () => html`<${GuideView} />`, 'machine', 'guide'],
   [/^\/report\/([^/]+)$/, (m, q) => html`<${ReportView} id=${m[1]} query=${q} key=${m[1]} />`, 'room', 'archive'],
 ];
@@ -33,10 +35,10 @@ const parse = () => { const [path, qs = ''] = (location.hash.slice(1) || '/').sp
 
 function TopBar({ tab }) {
   const live = liveRuns.value, s = session.value;
-  const nav = [['cube', '#/', 'Cube'], ['archive', '#/archive', 'Archive'], ['launch', '#/launch', 'Launch bay'], ['guide', '#/guide', 'Guide']];
+  const nav = [['cube', '#/', 'Cube'], ['archive', '#/archive', 'Archive'], ['launch', '#/launch', 'Launch bay', 'Launch'], ['dock', '#/dock', 'Dock'], ['guide', '#/guide', 'Guide']];
   return html`<header class="topbar">
     <span class="brandrow"><a class="brand" href="#/" aria-label="TheHypercube, home"><${Mark} /><span>TheHypercube</span></a><${Version} /></span>
-    <nav aria-label="Main">${nav.map(([id, href, name]) => html`<a href=${href} class=${cx(tab === id && 'is-here')} aria-current=${tab === id ? 'page' : undefined}>${name}</a>`)}</nav>
+    <nav aria-label="Main">${nav.map(([id, href, name, short]) => html`<a href=${href} class=${cx(tab === id && 'is-here')} aria-current=${tab === id ? 'page' : undefined}>${short ? html`<span class="nav-long">${name}</span><span class="nav-short" aria-hidden="true">${short}</span>` : name}</a>`)}</nav>
     <span class="topbar-right">
       ${live.length ? html`<a class="livechip livechip--run" href=${`#/run/${live[0].run_id}`} title=${`Room ${des(live[0].task)} is occupied by ${live[0].label}${live.length > 1 ? `, and ${live.length - 1} more ${live.length > 2 ? 'rooms are' : 'room is'} occupied` : ''}`}><${Lamp} state="live" pulse /><span>room ${des(live[0].task)}</span><b><${Name} text=${live[0].label} tail=${12} title=${false} /></b>${live.length > 1 && html`<i class="livechip-more">+${live.length - 1}</i>`}</a>` : html`<span class="livechip is-idle"><${Lamp} state="off" /><span>idle</span></span>`}
       ${s?.signed_in && html`<${HoldControl} />`}

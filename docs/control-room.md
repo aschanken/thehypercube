@@ -75,6 +75,51 @@ picks them up again when it comes back.
 | `runs/_reports/<key>/report.json` | the server and the Warden | one report: the digested record, judgments, findings and the narrative |
 | `runs/_reports/<key>/status.json` | the server | `{state: judging\|done\|failed, note, log: [{t, note}], started, updated}` |
 
+## The Dock (`#/dock`)
+
+Where rooms and presets arrive as files. The tab sits between the launch bay and the guide.
+
+- **The hatch.** Drop a file on the page, paste its text, or choose one. The Dock tells a room (`<id>.room.yaml`,
+  or text with `id:` and a `prompt:`, `files:` or `grading:`) from a preset (any other `.json` or `.yaml` holding
+  `agent`, `subject`, `tasks`, `repeat` or `label`) from an agent (`*.agent.yaml`, or top-level `harness` and
+  `launcher`). Its gates on paper run at once, and the receipt under the hatch shows them with the one NEXT line
+  to act on. A name that is taken asks before it replaces anything.
+- **On the dock**: added rooms that are not installed, broken ones with their reason, and files in the rooms folder
+  that are not rooms. **Install** proves a room in the cube (`POST /api/rooms/{id}/prove`): its eleven gates arrive
+  one by one, and once it is sealed the crate runs along the rail into the next lane. Nothing a room holds runs
+  until it is installed.
+- **In the cube**: installed rooms, with their seal, their gates, and the Warden's verdict. Uninstall (removes the
+  seal, the room goes back on the dock) and Delete (removes the file) both ask first.
+- **Presets**: preset files from the presets folder and the presets saved in the launch bay. **Check** runs the
+  gates on paper. **Prove it** also sends the preset's agent into the antechamber, room 00, once. **Load** opens it
+  in the launch bay.
+- **Agents** is shown only when `GET /api/dock` returns an `agents` list.
+
+### Marks
+
+A room or preset carries the same mark wherever its name appears: the cube's index and readout, the dossier, the
+launch bay and the Dock. Stock rooms carry none.
+
+| mark | room | preset |
+|---|---|---|
+| outline square with a tick | **proven**: its gates hold in the cube and its seal is current | **checked**: every gate on paper passes |
+| solid square with a tick | **verified by the Warden** (blue, `--verified`, the only solid blue in the interface) | **proven in the antechamber** (steel): its agent acted in room 00 |
+| words on a dashed seam | **unproven**, or **seal broken** (edited after it was proven) | **changed since it was checked**, or **broken** with its reason |
+
+### Where added rooms show
+
+- **The cube.** The antechamber, room 00, stands at the structure's entrance. Installed added rooms (101 and up)
+  are bolted onto its left flank as an annex, six to a column, and listed under their own heading in the index.
+  Unproven added rooms are not in the cube.
+- **The dossier** of an added room has a Provenance plate: template, form, source, seal and when it was proven, the
+  eleven gates, and its decoys by name with the proof runs they failed in. Under it is the Warden. **Ask the
+  Warden** starts an inspection, and its notes show while it reads. Then come the verdict, the summary, the five
+  judgments (fair, sound, sealed, honest, clean) and the findings, blockers first. A refused room leads with
+  **What to change**. When Claude is not available to the control room, the plate says so in place of a verdict.
+- **The launch bay.** `all` means every stock room whose `task.yaml` does not set `all: false`. Proven added rooms
+  are offered in their own group with their marks, and each one is chosen by name. Unproven rooms are not offered.
+  The rack marks each preset with its state. A broken preset file cannot be loaded and links to the Dock.
+
 ## HTTP API
 
 All JSON. Everything under `/api` needs a session (cookie) except `/api/session`.
@@ -84,7 +129,7 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `GET /api/session` | `{signed_in, user, method, claude: {ready, detail, access}, version, runs_dir, base}`. `base` is the path the control room is served under (`""` or `/hypercube`); `access` is the public half of Claude access, below |
 | `GET /api/claude` | `{mode: "login"\|"key"\|"auto", using: "login"\|"key", has_key, hint, fallback}`: how the Operator and the Warden reach Claude. `hint` is the last four characters of the stored key; the key itself is never returned |
 | `PUT /api/claude` | body `{mode?, api_key?, forget_key?}`; returns the same shape. A key that does not look like an Anthropic key, or `key` mode with no key stored, is a 422 |
-| `GET /api/tasks` | `[Task]`, in room order: `{id, room, title, summary, category, difficulty, status, version, limits, resources, network, checks: [{id, title, type, required, weight, penalty}], pass_threshold, ui_shots, private_output, prompt_excerpt, occupied: [run_id], record: {attempts, passes, subjects, best: {run_id, label, score, passed, agent_s}, last: RunSummary, check_stats: {<check id>: {attempts, passed}}, by_subject: [...]}}`. `room` is the room's number: `room:` in its task.yaml, kept once given |
+| `GET /api/tasks` | `[Task]`, in room order: `{id, room, title, summary, category, difficulty, status, version, limits, resources, network, checks: [{id, title, type, required, weight, penalty}], pass_threshold, ui_shots, private_output, prompt_excerpt, occupied: [run_id], record: {attempts, passes, subjects, best: {run_id, label, score, passed, agent_s}, last: RunSummary, check_stats: {<check id>: {attempts, passed}}, by_subject: [...]}}`. `room` is the room's number: `room:` in its task.yaml, kept once given. Each also carries `origin` (`stock` or `added`), `all` (whether `all` includes it), `template`, `form` and `provenance`: `{origin, template, form, source, proven, seal, stale, proved_at, gates, warden, state: stock\|draft\|seal broken\|proven\|verified, decoys: [{name, runs}]}`. `decoys` names each decoy of an added room, with the proof runs it failed in while the seal is current |
 | `GET /api/tasks/{id}` | `Task` plus `prompt` (full markdown), `runs: [RunSummary]` and, for a room with screenshots, `shots: {<run_id>: [Shot]}` for every attempt that has pictures and `shots_notes: {<run_id>: text}` saying why an attempt has none |
 | `GET /api/runs?label=&task=&campaign=&live=&limit=` | `[RunSummary]`, newest first |
 | `GET /api/runs/{id}` | `{summary: RunSummary, manifest, metrics, grades, shots: [Shot], shots_note}`. `Shot` is `{file, title, caption, width, height, url, rebuilt?}`; `rebuilt` is when a picture was taken after the run, by `hypercube shots`. A filed report picks up pictures taken later each time it is read |
@@ -122,6 +167,15 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `GET /api/presets` | `{saved: [{name, label, agent, notes, config?, saved}], archive: [{label, agent, runs, last}]}`: launch presets saved by name, and every subject the archive has seen. `config` is the whole launch as the form held it (a LaunchConfig without its note); a preset without one is a subject only |
 | `PUT /api/presets/{name}`, `DELETE /api/presets/{name}` | save (or replace) and remove a preset: `{label, config: LaunchConfig}`, or `{label, agent: AgentConfig, notes}` for a subject only. A name is letters, digits, spaces and `. , - _ + ( )`, up to 64. No key is ever kept |
 | `GET /api/presets` (built in) | adds `builtin: [...]`: the machine's live presets, made by the server from its live presets file (README, "Live presets") and never stored; empty without one. Each runs in the room with the model log on its model server; `served: {url, model, part, detail}` is what that server's `/v1/models` said at that moment, and `config.subject.model` is that id (empty when it did not answer). The launch bay asks again when the preset is loaded. Set `HC_KIT_SYNC_<KIT>` to run a refresh command when a console run, campaign or experiment starts (until it has succeeded once for that series, never after an attempt is graded), so the kit holds its latest build. |
+| `GET /api/dock` | `{rooms_dir, presets_dir, rooms: [DockRow], presets: [PresetRow], agents?}`. A `DockRow` is `{id, kind, form, source, title, number, template, state: "on the dock"\|"installed"\|"changed"\|"broken"\|"unrecognised", installed, provenance, seal, proved_at, paper: {gates, next, ok}, broken, job, inspection, attempts}`. A stray entry has `id: null` and its `name`. `agents` is left out until the control room takes agent files |
+| `POST /api/rooms` | `{text, replace?}`: add a one-file room. The text is parsed and its gates on paper run before anything is written. Returns 201 and its `DockRow`. 409 `{error, exists}` when the name is taken, 422 when it is not a room, 413 when it is too big |
+| `GET /api/rooms/{id}` · `GET /api/rooms/{id}/file` | one `DockRow` · the room as one `.room.yaml`, as a download |
+| `POST /api/rooms/{id}/prove` · `GET /api/rooms/{id}/proof` | install: queue its proof in the cube, 202 and the job `{room, state: queued\|waiting\|working\|done\|failed, gates, next, doing, waiting_for, verdict, proven, seal, note}` · the proof under way, else the last one, else `{state: "none"}` |
+| `DELETE /api/rooms/{id}/seal` · `DELETE /api/rooms/{id}` | uninstall: remove the seal and the Warden's verdict, and the room stays on the dock · delete its file or folder. Both 409 while a proof, an inspection, a run or a campaign uses it |
+| `POST /api/rooms/{id}/inspect` · `GET /api/rooms/{id}/inspection` | ask the Warden to inspect a proven room: 202, or 503 when Claude is not available, 409 when it is not proven or is busy · `{state: none\|working\|done\|failed, notes: [{t, note}], problem, inspection}`. `inspection` is the verdict on file: `{verdict: verified\|refused, summary, judgments: {fair, sound, sealed, honest, clean}, findings: [{severity: blocker\|concern\|note, where, about?, text}], model, at, current}`. `current` says whether it is for the room as it is now |
+| `PUT /api/presets/{name}` with `{file: true, text, replace?}` | write a preset file into the presets folder and run its gates on paper: `{preset: PresetRow, check}`. 409 `{error, exists}` when the name is taken. A `PresetRow` is `{name, source: file\|saved, state: broken\|unchecked\|stale\|checked\|proven, path, problem, clash, label, agent, notes, config, checked, saved}` |
+| `POST /api/presets/{name}/check` · `GET /api/presets/{name}/check?campaign=` | the gates on paper, as `hypercube preset check` prints them; `{smoke: true}` also starts one attempt in the antechamber · the stamp, and the smoke run's `{state: running\|done, acted, passed, actions, run_id, detail}` |
+| `GET /api/presets/{name}/file` | the preset as one file, to download |
 | `POST /api/login`, `POST /api/logout` | `{key}` in, a session cookie out; and the way back out |
 | `GET /api/stream` | SSE, the whole cube: see Global events |
 | `GET /api/runs/{id}/live?replay=0|1&speed=1..64&start=0` | SSE, one run: see Run events. A finished run with `replay=1` is played back with its own timing, sped up |

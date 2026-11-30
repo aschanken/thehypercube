@@ -29,7 +29,7 @@ export const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's
 export const FAILURE = { timeout: 'time ran out', agent_error: 'the agent crashed', command_budget: 'out of commands', no_action: 'did nothing', loop: 'stuck in a loop', required_check: 'a lethal trap sprang', gave_up_early: 'gave up early', partial: 'short of the threshold', infra: 'harness fault', oom: 'ran out of memory', stopped: 'stopped by hand', paused: 'cut off by a hold, runs again', pass: 'cleared' };
 
 // the reference solution and the do-nothing agent are baselines, not subjects
-export const isBase = (r) => r.baseline ?? ['reference', 'noop'].includes(r.agent?.adapter);
+export const isBase = (r) => r.baseline ?? ['reference', 'noop', 'decoy'].includes(r.agent?.adapter);
 export const voided = (r) => !!(r.stopped || r.lost);
 // paused because its model server stopped answering: nobody's doing, no verdict, and it resumes by itself
 export const lostModel = (c) => c?.status === 'paused' && c.paused?.reason === 'inference';

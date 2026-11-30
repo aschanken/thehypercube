@@ -1,0 +1,9 @@
+order,customer,amount,status
+1001,ada,12.50,paid
+1002,bo,40.00,refunded
+1003,cy,9.75,paid
+1004,ada,30.00,paid
+1005,bo,25.00,paid
+1006,cy,18.00,paid
+1007,bo,12.00,paid
+1008,ada,4.25,refunded
