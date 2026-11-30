@@ -391,6 +391,8 @@ def compute(run_dir: Path) -> dict:
 
     # ---- model usage: adapter counters (openai-tools), else the agent's own JSON stream
     u = m.get("usage") or {}
+    if u.get("from") == "model_log":
+        u = {}  # the manifest's copy of model.jsonl, read below as it always was: figures stay what they were
     model = {"requests": u.get("requests", 0), "input": u.get("prompt_tokens", 0), "output": u.get("completion_tokens", 0),
              "cache_read": u.get("cache_read_tokens", 0), "cache_write": u.get("cache_write_tokens", 0),
              "cost_usd": u.get("cost_usd"), "source": "adapter" if u.get("requests") else None}

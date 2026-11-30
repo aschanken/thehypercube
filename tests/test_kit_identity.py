@@ -117,3 +117,33 @@ def test_older_runs_without_an_identity_compare_as_before(tmp_path):
     got = c.get("/api/compare", params={"a": "c-20270115-080001-ab01", "b": "c-20270115-080002-ab02"}).json()
     assert got["a"]["kits"] == [] and got["a"]["observe_versions"] == []
     assert not [w for w in got["warnings"] if "builds" in w or "watched" in w]
+
+
+def test_a_runs_usage_comes_from_its_model_log_when_the_agent_reported_none(tmp_path):
+    from hypercube.runner import usage_of
+    zero = {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}
+    assert usage_of(dict(zero), tmp_path) == zero                       # no model log: as reported
+    (tmp_path / "model.jsonl").write_text(
+        json.dumps({"usage": {"in": 100, "out": 20, "cache_read": 60, "cache_write": None}}) + "\n"
+        + json.dumps({"usage": {"in": 150, "out": 30, "cache_read": 0, "cache_write": 5}}) + "\nnot json\n")
+    got = usage_of(dict(zero), tmp_path)
+    assert got == {"prompt_tokens": 250, "completion_tokens": 50, "requests": 2, "cache_read_tokens": 60,
+                   "cache_write_tokens": 5, "from": "model_log"}
+    own = {**zero, "requests": 1, "prompt_tokens": 7}
+    assert usage_of(dict(own), tmp_path) == own                         # the agent's own count wins
+
+
+def test_metrics_read_the_model_log_as_before_when_the_manifest_copies_it(tmp_path):
+    """Filling the manifest's usage from model.jsonl must not change a run's metrics (they read model.jsonl themselves)."""
+    from hypercube import metrics
+    from test_control import make_run
+    d = make_run(tmp_path / "runs", "r1", adapter="console")
+    (d / "model.jsonl").write_text(json.dumps({"usage": {"in": 100, "out": 20, "cache_read": 60}, "latency_s": 1.0}) + "\n")
+    before = metrics.compute(d)["model"]
+    man = json.loads((d / "manifest.json").read_text())
+    from hypercube.runner import usage_of
+    man["usage"] = usage_of({"prompt_tokens": 0, "completion_tokens": 0, "requests": 0, "cache_read_tokens": 0,
+                             "cache_write_tokens": 0}, d)
+    (d / "manifest.json").write_text(json.dumps(man))
+    after = metrics.compute(d)["model"]
+    assert after == before and after["calls"] == 1
