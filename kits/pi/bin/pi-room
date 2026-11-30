@@ -1,0 +1,36 @@
+#!/bin/bash
+# pi (1.6.0, as installed on the host) inside a Hypercube room: pi-room <prompt_file> [thinking level, default xhigh]
+# Headless, one OpenAI-compatible provider at HC_MODEL_URL (the llama.cpp model the run records),
+# no extensions/bridge, no session files, config and HOME under /tmp (PI_ROOM_HOME). pi runs in JSON mode under
+# lib/pi-room-run.mjs, which prints each thought, reply and tool call to the terminal as it happens.
+set -euo pipefail
+K="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+prompt_file="$1"; level="${2:-xhigh}"
+export LD_LIBRARY_PATH="$K/node/extra-lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export PATH="$K/node/bin:$PATH"
+export HOME="${PI_ROOM_HOME:-/tmp/pi-home}"
+export PI_CODING_AGENT_DIR="$HOME/agent" PI_OFFLINE=1 PI_TELEMETRY=0 npm_config_offline=true
+mkdir -p "$PI_CODING_AGENT_DIR"
+url="${HC_MODEL_URL:-${HC_MODEL_BASE:-}}"
+[ -n "$url" ] || { echo "pi-room: no HC_MODEL_URL/HC_MODEL_BASE: run with --model-log" >&2; exit 2; }
+case "$url" in */v1|*/v1/) url="${url%/}";; *) url="${url%/}/v1";; esac
+model="${PI_ROOM_MODEL:-$("$K/node/bin/node" -e 'fetch(process.argv[1]+"/models").then(r=>r.json()).then(j=>console.log(j.data?.[0]?.id??"")).catch(()=>console.log(""))' "$url")}"
+[ -n "$model" ] || model=local
+cat > "$PI_CODING_AGENT_DIR/models.json" <<JSON
+{"providers":{"room":{"name":"room llama.cpp","baseUrl":"$url","api":"openai-completions","apiKey":"none",
+ "compat":{"thinkingFormat":"openai","supportsReasoningEffort":true},
+ "models":[{"id":"$model","name":"$model","reasoning":true,
+  "thinkingLevelMap":{"minimal":null,"low":"low","medium":"medium","high":null,"xhigh":"xhigh","max":null},
+  "contextWindow":${PI_ROOM_CTX:-98304},"maxTokens":32768,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}}]}}}
+JSON
+echo '{"quietStartup":true}' > "$PI_CODING_AGENT_DIR/settings.json"
+dir="${PI_ROOM_DIR:-/workspace}"
+shopt -s nullglob; entries=("$dir"/*)
+if [ ${#entries[@]} -eq 1 ] && [ -d "${entries[0]}" ]; then
+  for m in .git pyproject.toml setup.py package.json requirements.txt Makefile tests; do [ -e "${entries[0]}/$m" ] && { dir="${entries[0]}"; break; }; done
+fi
+cd "$dir"
+# exec, so that this launcher stays the only shell above pi: the room counts pi's own bash commands as top-level.
+exec "$K/node/bin/node" "$K/lib/pi-room-run.mjs" "$K/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" \
+  --provider room --model "$model" --thinking "$level" --no-extensions --no-session --no-mcp --offline \
+  --mode json -p "$(cat "$prompt_file")" < /dev/null 2>&1
