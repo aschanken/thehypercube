@@ -253,7 +253,13 @@ def register(app: FastAPI, store, campaigns) -> None:
         broken: reason|null, job: null|{kind: "proof", state, gates, next, ...} while a proof is queued or working,
         inspection: null|{state: "working"}, attempts}. A stray entry: {id: null, name, form, source,
         state: "unrecognised", broken}."""
-        return await bg(dock.view)
+        def view():
+            out = dock.view()
+            rows, lib = getattr(app.state, "preset_rows", None), getattr(app.state, "preset_library", None)
+            if rows:      # the preset routes (preset_routes.py) give the custom presets and their folder
+                out["presets"], out["presets_dir"] = rows(), str(lib.folder) if lib else None
+            return out
+        return await bg(view)
 
     @app.post("/api/rooms")
     async def room_add(request: Request):

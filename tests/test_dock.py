@@ -130,9 +130,9 @@ def test_the_hooks_for_presets_and_agents(dock, monkeypatch):
     c, _ = dock
     from hypercube.control import room_routes
     monkeypatch.setattr(room_routes, "dock_agents", lambda: [{"id": "a"}])
-    monkeypatch.setattr(room_routes, "dock_presets", lambda: [{"name": "p"}])
     got = c.get("/api/dock").json()
-    assert got["agents"] == [{"id": "a"}] and got["presets"] == [{"name": "p"}]
+    assert got["agents"] == [{"id": "a"}]
+    assert got["presets"] == [] and got["presets_dir"]      # the preset routes give the custom presets and their folder
 
 
 # ---------------- numbers ----------------

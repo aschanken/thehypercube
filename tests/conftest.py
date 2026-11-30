@@ -16,3 +16,12 @@ def no_added_rooms(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(settings, "rooms_dir", d)
     monkeypatch.setenv("HC_ROOMS_DIR", str(d))
     return d
+
+
+@pytest.fixture(autouse=True)
+def no_preset_files(tmp_path_factory, monkeypatch):
+    """Every test starts with an empty preset drop-in folder, whatever the machine's local/presets/ holds."""
+    d = tmp_path_factory.mktemp("preset-files")
+    monkeypatch.setattr(settings, "presets_dir", d)
+    monkeypatch.setenv("HC_PRESETS_DIR", str(d))
+    return d

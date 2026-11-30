@@ -403,7 +403,8 @@ def test_discovery_skips_broken_and_clashing_added_rooms():
 def test_selectors_combine_and_refuse_unproven_rooms(mine, cube):
     tasks = taskmod.discover()
     cat = rooms.Catalog.from_tasks(tasks)
-    stock_all = [t.id for t in tasks if t.origin == "stock"]
+    stock_all = [t.id for t in tasks if t.origin == "stock" and t.spec.get("all", True) is not False]
+    assert "antechamber" not in stock_all and "antechamber" in {t.id for t in tasks}   # room 0 is run by name only
     assert rooms.select(["all"], cat).ids == stock_all
     s = rooms.select(["all", "parcel-sort"], cat)
     assert s.unproven == ["parcel-sort"] and s.ids == stock_all
@@ -435,7 +436,7 @@ def test_run_by_hand_allows_an_unproven_room_with_a_note(mine, monkeypatch, caps
     got = cli._tasks(["parcel-sort"], note_unproven=True)
     assert [t.id for t in got] == ["parcel-sort"]
     assert "parcel-sort is an added room that is not proven yet" in capsys.readouterr().err
-    assert [t.id for t in cli._tasks([])] == [t.id for t in taskmod.discover() if t.origin == "stock"]   # validate: stock
+    assert [t.id for t in cli._tasks([])] == [t.id for t in taskmod.discover() if t.in_all]   # validate: stock
 
 
 def test_the_decoy_adapter_runs_its_script_and_is_a_baseline():
