@@ -42,7 +42,15 @@ function useConsole(id, fresh) {
 
 // The glass: a terminal held at whatever moment `at()` says (seconds on the tape's clock).
 function Screen({ id, meta, at, onEnded, fit }) {
-  const el = useRef(), ctl = useRef(null), [state, setState] = useState('loading');
+  const el = useRef(), ctl = useRef(null), [state, setState] = useState('loading'), [quiet, setQuiet] = useState(!!meta.quiet);
+  // A recorded terminal that has printed nothing (an agent that speaks only when it is done): say so, and look
+  // again while it is live, so the note goes the moment something is printed.
+  useEffect(() => {
+    setQuiet(!!meta.quiet);
+    if (!meta.quiet || !meta.live) return undefined;
+    const timer = setInterval(() => consoleMeta(id, true).then((m) => { if (!m.quiet) setQuiet(false); }, () => {}), 3000);
+    return () => clearInterval(timer);
+  }, [id, meta.quiet, meta.live]);
   useEffect(() => {
     let dead = false;
     setState('loading');
@@ -56,6 +64,7 @@ function Screen({ id, meta, at, onEnded, fit }) {
     <div class="glass-term-el" ref=${el} aria-hidden="true"></div>
     ${state === 'loading' && html`<div class="glass-note"><span class="glass-sweep" aria-hidden="true"></span>Threading the recording</div>`}
     ${state === 'error' && html`<div class="glass-note" role="alert">The recording would not load.</div>`}
+    ${state === 'ready' && quiet && html`<div class="glass-note glass-note--quiet" role="status"><span>Nothing printed yet</span><p>This agent’s terminal stays blank until it prints. Its commands and thinking are in the open console.</p></div>`}
   </div>`;
 }
 

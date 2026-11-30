@@ -53,6 +53,7 @@
 .glass-term { position: relative; min-width: 0; transition: filter var(--d-latch) var(--e-latch); } .glass-term.is-loading .glass-term-el { visibility: hidden; min-height: 120px; }
 .scope .glass-term-el { pointer-events: none; }
 .glass-note { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; font: 500 var(--t-11)/1.3 var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.glass-note--quiet { pointer-events: none; text-align: center; padding: 0 16px; } .glass-note--quiet p { margin: 0; max-width: 34ch; text-transform: none; letter-spacing: 0; font-family: inherit; color: var(--ink-3); }
 .glass-sweep { width: 120px; height: 2px; background: var(--seam); position: relative; overflow: hidden; } .glass-sweep::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 36px; background: var(--lamp); animation: glass-sweep 900ms var(--e-slide) infinite alternate; }
 @keyframes glass-sweep { to { transform: translateX(84px); } }
 
