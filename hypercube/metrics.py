@@ -285,7 +285,7 @@ def compute(run_dir: Path) -> dict:
     fs = json.loads((run_dir / "fs_diff.json").read_text()) if (run_dir / "fs_diff.json").exists() else {}
     limits = m.get("limits") or {}
     budget_s = (limits.get("timeout_minutes") or 0) * 60
-    actor = "reference" if (m.get("agent") or {}).get("adapter") == "reference" else "agent"
+    actor = "reference" if (m.get("agent") or {}).get("adapter") in ("reference", "decoy") else "agent"
 
     start = next((e["ts"] for e in trace if e["kind"] == "agent.start"), None)
     end = next((e["ts"] for e in trace if e["kind"] == "agent.end"), None)

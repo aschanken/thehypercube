@@ -20,6 +20,7 @@ const send = async (method, path, body) => {
     const j = await r.json().catch(() => ({})), d = j.detail;
     const e = new Error((typeof d === 'string' ? d : d?.message) || j.error || j.message || `${r.status} ${r.statusText}`);
     e.status = r.status; e.fields = j.fields || d?.fields || null;      // a 422 from the launch bay names the fields at fault
+    e.body = j;                                                         // the Dock reads `exists` and `next` off a refusal
     throw e;
   }
   return r.json();
@@ -130,6 +131,21 @@ const realApi = {
   logout: () => send('POST', '/api/logout'),
   savePreset: (name, body) => send('PUT', `/api/presets/${encodeURIComponent(name)}`, body),
   deletePreset: (name) => send('DELETE', `/api/presets/${encodeURIComponent(name)}`),
+  // the Dock: added rooms, custom presets and (later) agents. A room or an agent is addressed by its kind's route;
+  // an agent's install is its own word where a room's is `prove`.
+  dock: () => get('/api/dock'),
+  addFile: (kind, text, replace) => send('POST', `/api/${kind}s`, { text, replace: !!replace }),
+  install: (kind, id) => send('POST', `/api/${kind}s/${encodeURIComponent(id)}/${kind === 'room' ? 'prove' : 'install'}`, {}),
+  proof: (kind, id) => get(`/api/${kind}s/${encodeURIComponent(id)}/proof`),
+  uninstall: (kind, id) => send('DELETE', `/api/${kind}s/${encodeURIComponent(id)}/seal`),
+  remove: (kind, id) => send('DELETE', `/api/${kind}s/${encodeURIComponent(id)}`),
+  fileUrl: (kind, id) => rel(`/api/${kind}s/${encodeURIComponent(id)}/file`),
+  inspect: (id) => send('POST', `/api/rooms/${encodeURIComponent(id)}/inspect`),
+  inspection: (id) => get(`/api/rooms/${encodeURIComponent(id)}/inspection`),
+  putPresetFile: (name, text, replace) => send('PUT', `/api/presets/${encodeURIComponent(name)}`, { file: true, text, replace: !!replace }),
+  checkPreset: (name, smoke) => send('POST', `/api/presets/${encodeURIComponent(name)}/check`, smoke ? { smoke: true } : null),
+  presetCheck: (name, campaign) => get(`/api/presets/${encodeURIComponent(name)}/check${qs({ campaign })}`),
+  presetFileUrl: (name) => rel(`/api/presets/${encodeURIComponent(name)}/file`),
   operatorEnd: (sid) => fetch(`api/operator/${sid}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {}),
   output: (id) => get(`/api/runs/${id}/output`),
   runContext: (id) => get(`/api/runs/${encodeURIComponent(id)}/context`),   // model log: context by category, prefix breaks, tool-call failures

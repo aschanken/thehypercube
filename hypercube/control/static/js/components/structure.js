@@ -3,13 +3,19 @@
 // It reconfigures only through legal slides (lib/lattice.js): when the order changes it re-sorts itself,
 // and a room with a subject inside travels to a docking bay and extends out of the lattice.
 import { html, cx, useRef, useEffect, reducedMotion } from '../lib/h.js';
-import { SLOTS, VISIBLE, DOCKS, xyz, solve, bring, arrange } from '../lib/lattice.js';
+import { SLOTS, SEATS, DOCKS, xyz, solve, bring, arrange } from '../lib/lattice.js';
 import { play } from '../lib/sound.js';
 import { onPulse } from '../lib/store.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function Structure({ rooms, order, docked = [], lamp, hot, onHot, href, pips, roomOfRun }) {
+// The annex: added rooms, bolted onto the structure's left flank after it was built. Six to a column, the lower front
+// first, each further column one pitch out. They keep their place: an added room never slides through the lattice.
+const ANNEX = [[1, 2], [1, 1], [1, 0], [0, 2], [0, 1], [0, 0]];
+export const annexAt = (i) => { const [y, z] = ANNEX[i % 6]; return [-1.32 - Math.floor(i / 6), y, z]; };
+const ENTRANCE = [3.1, 1, 2.7];     // room 00: a small room at the front corner, where a subject comes in
+
+export function Structure({ rooms, order, docked = [], lamp, hot, onHot, href, pips, roomOfRun, annex = [], entrance = null }) {
   const scene = useRef(), els = useRef(new Map()), st = useRef({ cells: null, docks: new Map(), token: 0, drag: null, rx: -27, ry: -38 });
   const dockSlots = () => new Set([...st.current.docks.values()].map((d) => d.from));
 
@@ -58,8 +64,8 @@ export function Structure({ rooms, order, docked = [], lamp, hot, onHot, href, p
       steps.push({ room: id, at: bay.at, dock: true });
     }
     // then the rest take their places, vacancies resting out of sight
-    const reserved = dockSlots(), want = Array(SLOTS).fill(null), free = VISIBLE.filter((v) => !reserved.has(v));
-    order.filter((id) => ids.includes(id) && !s.docks.has(id)).forEach((id, i) => { want[free[i]] = id; });
+    const reserved = dockSlots(), want = Array(SLOTS).fill(null), free = SEATS.filter((v) => !reserved.has(v));
+    order.filter((id) => ids.includes(id) && !s.docks.has(id)).forEach((id, i) => { if (free[i] != null) want[free[i]] = id; });
     if (want.some((id, i) => id !== s.cells[i])) {
       const moves = solve(s.cells, want);
       if (moves) steps.push(...moves.map((m) => ({ room: m.room, to: m.to })));
@@ -88,20 +94,26 @@ export function Structure({ rooms, order, docked = [], lamp, hot, onHot, href, p
   };
   const up = (e) => { const d = st.current.drag; st.current.drag = null; scene.current.classList.remove('is-held'); if (d?.moved) { e.preventDefault(); scene.current.dataset.dragged = '1'; setTimeout(() => { if (scene.current) scene.current.dataset.dragged = ''; }, 50); } };
 
-  return html`<div class="structure" ref=${scene} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up} onClickCapture=${(e) => { if (scene.current.dataset.dragged) { e.preventDefault(); e.stopPropagation(); } }}>
+  const cols = Math.ceil(annex.length / 6);
+  const Room = (r, cls, at) => { const l = lamp(r), occ = docked.includes(r.id) || (r.occupied || []).length > 0; return html`
+        <a key=${r.id} href=${href(r)} draggable=${false} ref=${(el) => (el ? els.current.set(r.id, el) : els.current.delete(r.id))} style=${at && `--x:${at[0]};--y:${at[1]};--z:${at[2]}`}
+           class=${cx('room3d', cls, `is-${occ && cls ? 'live' : l}`, hot === r.id && 'is-hot', docked.includes(r.id) && !cls && 'is-docked')} aria-label=${`Room ${r.designation}: ${r.title}${cls === 'room3d--annex' ? ', in the annex' : cls ? ', the entrance' : ''}`}
+           onMouseEnter=${() => onHot?.(r.id)} onMouseLeave=${() => onHot?.(null)} onFocus=${() => onHot?.(r.id)} onBlur=${() => onHot?.(null)}>
+          <span class="face face--top"><b>${r.designation}</b><i class="face-lamp"></i></span>
+          <span class="face face--front"><b>${r.designation}</b><span class="face-cat">${cls === 'room3d--entrance' ? 'entrance' : r.category}</span><span class="face-pips">${(pips?.(r) || []).map((p) => html`<i class=${`is-${p}`}></i>`)}</span></span>
+          <span class="face face--right"><span class="face-hatch"><i></i></span></span>
+        </a>`; };
+  return html`<div class=${cx('structure', cols && 'has-annex')} style=${cols ? `--annex:${cols}` : undefined} ref=${scene} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up} onClickCapture=${(e) => { if (scene.current.dataset.dragged) { e.preventDefault(); e.stopPropagation(); } }}>
     <div class="structure-stage"><div class="structure-spin">
       ${[...Array(SLOTS).keys()].map((s) => { const [x, y, z] = xyz(s); return html`<i class="bay" style=${`--x:${x};--y:${y};--z:${z}`}></i>`; })}
       ${DOCKS.map((d) => html`<i class="bay bay--dock" style=${`--x:${d.at[0]};--y:${d.at[1]};--z:${d.at[2]}`}></i>`)}
       ${[0, 1].flatMap((y) => [0, 1, 2].map((z) => html`<i class="rail rail--x" style=${`--y:${y};--z:${z}`}></i>`))}
       ${[0, 1, 2].map((x) => html`<i class="rail rail--z" style=${`--x:${x}`}></i>`)}
-      ${rooms.map((r) => { const l = lamp(r); return html`
-        <a key=${r.id} href=${href(r)} draggable=${false} ref=${(el) => (el ? els.current.set(r.id, el) : els.current.delete(r.id))}
-           class=${cx('room3d', `is-${l}`, hot === r.id && 'is-hot', docked.includes(r.id) && 'is-docked')} aria-label=${`Room ${r.designation}: ${r.title}`}
-           onMouseEnter=${() => onHot?.(r.id)} onMouseLeave=${() => onHot?.(null)} onFocus=${() => onHot?.(r.id)} onBlur=${() => onHot?.(null)}>
-          <span class="face face--top"><b>${r.designation}</b><i class="face-lamp"></i></span>
-          <span class="face face--front"><b>${r.designation}</b><span class="face-cat">${r.category}</span><span class="face-pips">${(pips?.(r) || []).map((p) => html`<i class=${`is-${p}`}></i>`)}</span></span>
-          <span class="face face--right"><span class="face-hatch"><i></i></span></span>
-        </a>`; })}
+      ${rooms.map((r) => Room(r))}
+      ${cols > 0 && html`${[...Array(cols).keys()].map((c) => html`<i class="annex-deck" style=${`--x:${-1.32 - c}`}></i>`)}
+        ${[0, 2].map((z) => html`<i class="annex-beam" style=${`--z:${z};--x:${-1.32 - (cols - 1)}`}></i>`)}
+        ${annex.map((r, i) => Room(r, 'room3d--annex', annexAt(i)))}`}
+      ${entrance && html`<i class="bay bay--entrance" style=${`--x:${ENTRANCE[0]};--y:${ENTRANCE[1]};--z:${ENTRANCE[2]}`}></i>${Room(entrance, 'room3d--entrance', ENTRANCE)}`}
     </div></div>
   </div>`;
 }

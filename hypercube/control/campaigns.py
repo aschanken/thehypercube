@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .. import inference, pausing
+from .. import rooms as roomsmod
 from ..config import REPO_ROOT
 from . import subjects as subjectsmod
 from .store import Store, pid_alive
@@ -76,8 +77,9 @@ def _num(v, lo, hi, kind=float):
     return n
 
 
-def validate(raw: dict, task_ids: list[str]) -> dict:
-    """A clean LaunchConfig, or ConfigError naming every field that is wrong (keys are form field paths)."""
+def validate(raw: dict, task_ids) -> dict:
+    """A clean LaunchConfig, or ConfigError naming every field that is wrong (keys are form field paths). `task_ids`
+    is what the rooms are chosen from: a rooms.Catalog (the store's), or a plain list of ready stock room ids."""
     raw = raw if isinstance(raw, dict) else {}
     err: dict[str, str] = {}
     out: dict = {}
@@ -98,14 +100,15 @@ def validate(raw: dict, task_ids: list[str]) -> dict:
     tasks = raw.get("tasks") or []
     if isinstance(tasks, str):
         tasks = [tasks]
-    if tasks == ["all"]:
-        tasks = list(task_ids)
-    unknown = [t for t in tasks if t not in task_ids]
+    catalog = task_ids if isinstance(task_ids, roomsmod.Catalog) else roomsmod.Catalog.from_ids(list(task_ids))
+    sel = roomsmod.select([str(t) for t in tasks], catalog)   # `all`, `added`, names: the same as the CLI
     if not tasks:
         err["tasks"] = "choose at least one room"
-    elif unknown:
-        err["tasks"] = "unknown or unready: " + ", ".join(map(str, unknown))
-    out["tasks"] = list(dict.fromkeys(tasks))
+    elif sel.problems():
+        err["tasks"] = "; ".join(sel.problems())
+    elif not sel.ids:
+        err["tasks"] = "choose at least one room"
+    out["tasks"] = sel.ids
 
     for key, lo, hi, kind, default in (("repeat", 1, 20, int, 1), ("parallel", 1, 4, int, 1)):
         try:
@@ -273,6 +276,7 @@ class Campaigns:
         self.model_probe = lambda url: inference.probe(url, timeout=3)   # tests replace it
         self._model_seen: dict[str, tuple[float, bool, str]] = {}
         self._restarters: dict[str, subprocess.Popen] = {}
+        self.busy = lambda: None   # why something else has the cube (a room's proof, control/proof.py): nothing starts
 
     # ---------------- storage ----------------
     def _path(self, cid: str) -> Path:
@@ -410,7 +414,7 @@ class Campaigns:
 
     # ---------------- lifecycle ----------------
     def create(self, raw: dict) -> dict:
-        config = validate(raw, self.store.task_ids())
+        config = validate(raw, self.store.catalog())
         with self._lock:
             now = datetime.now(timezone.utc)
             cid = f"c-{now:%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
@@ -427,7 +431,7 @@ class Campaigns:
             return self._start_arms(c)
         d = self._path(c["id"]).parent
         env = {**os.environ, "HC_RUNS_DIR": str(self.store.runs_dir), "HC_TASKS_DIR": str(self.store.tasks_dir),
-               "PYTHONUNBUFFERED": "1"}
+               "HC_ROOMS_DIR": str(self.store.rooms_dir), "PYTHONUNBUFFERED": "1"}
         key_env = c["config"]["agent"].get("api_key_env")
         if key_env and os.environ.get(key_env):
             env["HC_AGENT_API_KEY"] = os.environ[key_env]
@@ -479,8 +483,9 @@ class Campaigns:
                 "running": running,
                 "paused": [c["id"] for c in sorted(cs, key=lambda c: c["created"]) if c["status"] == "paused"],
                 "queued": sum(1 for c in cs if c["status"] == "queued"),
+                "busy": self.busy(),   # a room's proof has the cube: queued campaigns wait for it
                 # nothing is under way: the control room, and the machine, can go down without cutting anything off
-                "quiet": not running}
+                "quiet": not running and not self.busy()}
 
     def hold(self) -> dict:
         with self._lock:
@@ -603,7 +608,7 @@ class Campaigns:
                 if c["status"] != "paused":
                     pausing.pause_file(self.store.runs_dir, c["id"]).unlink(missing_ok=True)
                 self._save(c)
-            if not any(c["status"] == "running" for c in cs) and not self._hold():
+            if not any(c["status"] == "running" for c in cs) and not self._hold() and not self.busy():
                 # a paused campaign picks up again before anything queued after it
                 waiting = sorted((c for c in cs if c["status"] == "paused"), key=lambda c: c["created"]) + \
                     sorted((c for c in cs if c["status"] == "queued"), key=lambda c: c["created"])
@@ -663,7 +668,7 @@ class Campaigns:
         arms = [x for x in self._arms(c) if x["status"] in ("queued", "paused")]
         d = self.store.runs_dir / "_experiments" / ex["id"]
         env = {**os.environ, "HC_RUNS_DIR": str(self.store.runs_dir), "HC_TASKS_DIR": str(self.store.tasks_dir),
-               "PYTHONUNBUFFERED": "1"}
+               "HC_ROOMS_DIR": str(self.store.rooms_dir), "PYTHONUNBUFFERED": "1"}
         for x in arms:
             pausing.pause_file(self.store.runs_dir, x["id"]).unlink(missing_ok=True)
             pausing.inference_file(self.store.runs_dir, x["id"]).unlink(missing_ok=True)

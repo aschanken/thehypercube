@@ -33,6 +33,9 @@
   --lamp: #ffb224; --lamp-ink: #ffb224; --lamp-wash: #2c2110; --on-lamp: #14181a;
   --pass: #46d08f; --pass-wash: #10291f; --fail: #ff6450; --fail-wash: #33150f;
   --k-explore: #3987e5; --k-edit: #d95926; --k-run: #199e70; --k-test: #c98500; --k-build: #d55181; --k-other: #6f7a79;
+  /* the Warden's blue check, and nothing else: the one solid blue thing in the interface. A purer, deeper blue than
+     the explore lane's, with a white tick at 4.5:1 or better in either world. */
+  --verified: #4169ff; --on-verified: #ffffff;
   /* depth: a plate catches light on its top edge and stands a little off the wall; a raised part stands further.
      Hard edges and short throws only: this is sheet metal, not paper. */
   --shadow: inset 0 1px 0 rgba(255, 255, 255, .04), 0 1px 0 rgba(0, 0, 0, .55), 0 14px 26px -22px rgba(0, 0, 0, .95);
@@ -49,6 +52,7 @@
   --lamp: #f2a516; --lamp-ink: #a86400; --lamp-wash: #fbeccb; --on-lamp: #14181a;
   --pass: #0a7a50; --pass-wash: #dcefe4; --fail: #c42f1c; --fail-wash: #f6ded8;
   --k-explore: #2a78d6; --k-edit: #eb6834; --k-run: #1baf7a; --k-test: #d99200; --k-build: #d9608f; --k-other: #8a9391;
+  --verified: #2348e8;
   --shadow: inset 0 1px 0 #fff, 0 1px 0 rgba(20, 24, 26, .07), 0 14px 24px -22px rgba(20, 24, 26, .5);
   --raise: inset 0 1px 0 #fff, 0 2px 0 rgba(20, 24, 26, .1), 0 22px 36px -20px rgba(20, 24, 26, .55);
   --edge: rgba(255, 255, 255, .9);

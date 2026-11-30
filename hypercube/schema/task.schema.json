@@ -7,7 +7,9 @@
   "properties": {
     "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
     "version": {"type": "integer", "minimum": 1},
-    "room": {"type": "integer", "minimum": 1, "description": "The room's number in the control room. Keep it once given: runs and reports are remembered by it."},
+    "room": {"type": "integer", "minimum": 0, "description": "The room's number in the control room. Keep it once given: runs and reports are remembered by it. 0 is the antechamber; added rooms are numbered from 101."},
+    "all": {"type": "boolean", "default": true, "description": "false leaves the room out of the `all` selector; it is run by name."},
+    "template": {"type": "string", "description": "The template an added room grew from (written by `hypercube room new`)."},
     "title": {"type": "string"},
     "summary": {"type": "string"},
     "category": {"enum": ["build", "ops", "debug", "data", "security", "forensics", "integration", "algorithm"]},

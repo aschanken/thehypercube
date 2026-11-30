@@ -51,6 +51,7 @@ code, pre, time { font-family: var(--f-mono); font-size: .92em; }
 .topbar nav a { transition: color var(--d-latch); } .topbar nav a:hover { color: var(--ink); }
 .topbar nav a::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: -1px; height: 3px; background: var(--seam-2); transform: scaleX(0); transform-origin: left; transition: transform var(--d-latch) var(--e-latch); } .topbar nav a:hover::after { transform: scaleX(1); }
 .topbar nav a.is-here { color: var(--ink); }
+.nav-short { display: none; }
 .topbar nav a.is-here::after { background: var(--ink); transform: none; }
 /* The bar never wraps and never clips: every part keeps its width except the occupied-room chip, whose name gives
    up its middle, and as the window narrows the parts shed their words in a fixed order (see the queries below). */
@@ -76,14 +77,15 @@ a.livechip.is-idle:hover { border-color: var(--seam-2); }
 @media (max-width: 1160px) { .livechip--claude b, .qd-open span { display: none; } .qd-open { padding: 0 6px; } .topbar-right { gap: var(--s-2); } .topbar-right > .livechip--run { max-width: 300px; } }
 @media (max-width: 960px) { .brand span { display: none; } .topbar { gap: var(--s-3); } .topbar nav a { padding: 0 8px; letter-spacing: .06em; } .topbar nav a.is-here::after { left: 8px; right: 8px; } .livechip--claude span { display: none; } }
 @media (max-width: 720px) {
-  /* a phone gets two decks: the mark, what is happening and the controls on top; four full-width tabs below.
+  /* a phone gets two decks: the mark, what is happening and the controls on top; five full-width tabs below.
      Nothing scrolls sideways, nothing is cut, and a part with nothing to say is not drawn as an empty box. */
   .topbar { display: grid; grid-template: 46px 40px / auto minmax(0, 1fr); gap: 0 var(--s-3); height: var(--bar); align-items: center; }
   .brandrow { grid-area: 1 / 1; } .brand span { display: none; }
   .topbar-right { grid-area: 1 / 2; gap: 6px; margin-left: 0; }
-  .topbar > nav { grid-area: 2 / 1 / 3 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; height: 100%; margin: 0 calc(var(--gutter) * -1); padding: 0 var(--gutter); border-top: 1px solid var(--seam); }
+  .topbar > nav { grid-area: 2 / 1 / 3 / -1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; height: 100%; margin: 0 calc(var(--gutter) * -1); padding: 0 var(--gutter); border-top: 1px solid var(--seam); }
   .topbar nav a { justify-content: center; padding: 0 4px; font-size: var(--t-11); letter-spacing: .08em; }
   .topbar nav a::after, .topbar nav a.is-here::after { left: 0; right: 0; bottom: 0; }
+  .nav-long { display: none; } .nav-short { display: inline; }
   .who, .livechip-more, .livechip.is-idle:not(.livechip--claude) { display: none; }
   .livechip { padding: 0 8px; } .topbar .topbar-right > .livechip--run { min-width: 0; max-width: none; flex: 0 1 auto; overflow: hidden; }
   .livechip--claude span { display: inline; } .livechip--claude b { display: none; }

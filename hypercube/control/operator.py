@@ -114,7 +114,7 @@ class OperatorTools:
 
     def _check(self) -> dict:
         try:
-            cfg = camp.validate(self.form, self.store.task_ids())
+            cfg = camp.validate(self.form, self.store.catalog())
             problems = {}
         except camp.ConfigError as e:
             cfg, problems = None, e.errors

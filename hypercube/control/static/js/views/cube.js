@@ -7,6 +7,7 @@ import { Structure } from '../components/structure.js';
 import { Plate, Lamp, Numeral, Outcome, Btn, Icon, Empty, Fault, Loading, useAsync, Vernier, Progress, Name } from '../components/ui.js';
 import { ago, clockStr, mins, pct, score, lane, usd, isBase, voided, outcome, plural, campWord, lostModel } from '../lib/fmt.js';
 import { modelLine, bare } from '../components/modelwatch.js';
+import { RoomMark, installed } from '../components/marks.js';
 
 const CATS = ['build', 'ops', 'debug', 'data', 'forensics', 'algorithm'];
 const rate = (r) => (r.record.attempts ? r.record.passes / r.record.attempts : -1);
@@ -46,8 +47,14 @@ const CampaignRow = ({ c }) => html`<a class="crow" href=${`#/campaign/${c.id}`}
   <span class="crow-num">${c.status === 'queued' ? `${c.progress.total} attempts` : c.status === 'paused' ? `${c.progress.done}/${c.progress.total} graded` : c.status === 'stopped' || c.status === 'failed' ? `${c.status} · ${c.progress.passed}/${c.progress.total}` : `${c.progress.passed}/${c.progress.total}`}</span>
   <span class="crow-when">${c.status === 'queued' ? (hold.value?.held ? 'held' : 'queued') : c.status === 'running' ? campWord(c) : c.status === 'paused' ? campWord(c) : ago(c.ended || c.started)}</span></a>`;
 
+// The structure holds the stock rooms; the antechamber (room 0) stands at its entrance, and added rooms that hold
+// their gates are bolted on as an annex. An added room that is not proven is not in the cube: it waits on the Dock.
 export function CubeView() {
-  const list = rooms.value, live = liveRuns.value, camps = campaigns.value;
+  const all = rooms.value, live = liveRuns.value, camps = campaigns.value;
+  const list = useMemo(() => all.filter((r) => r.origin !== 'added' && r.room !== 0), [all]);
+  const entrance = all.find((r) => r.room === 0 && r.origin !== 'added') || null;
+  const annex = useMemo(() => all.filter(installed).sort((a, b) => a.room - b.room), [all]);
+  const shown = useMemo(() => [...(entrance ? [entrance] : []), ...list, ...annex], [entrance, list, annex]);
   const [mode, setMode] = useState('number'), [hot, setHot] = useState(null);
   const runs = useAsync(() => api.runs({}), []);
   const labels = useAsync(() => api.labels(), []);
@@ -58,35 +65,40 @@ export function CubeView() {
   const occupied = live.map((r) => r.task);
   const lampOf = (r) => { if (occupied.includes(r.id)) return 'live'; if (subject) { const s = bySubject.get(subject)?.get(r.id); return s ? (s.passed ? 'pass' : 'fail') : 'off'; } return r.record.attempts ? (r.record.passes ? 'pass' : 'fail') : 'off'; };
   const pips = (r) => (byRoom.get(r.id) || []).slice(0, 5).reverse().map((x) => (x.passed ? 'pass' : 'fail'));
-  const focus = list.find((r) => r.id === hot) || list.find((r) => r.id === occupied[0]) || list[0];
+  const focus = shown.find((r) => r.id === hot) || shown.find((r) => r.id === occupied[0]) || list[0];
   const subjects = (labels.data || []).filter((l) => !isBase(l));
   const held = !!hold.value?.held, parked = camps.filter((c) => c.status === 'paused').reverse();      // paused campaigns go first when the cube is released
   const calm = parked.filter((c) => !lostModel(c)), waitingModel = parked.find(lostModel);
   const queue = camps.filter((c) => c.status === 'queued').reverse(), recent = camps.filter((c) => c.status !== 'queued' && c.status !== 'paused').slice(0, 6);
   const stageRef = useRef();
-  if (!list.length) return html`<${Loading} what="Reading the structure" />`;
+  const row = (r, cls) => { const s = subject && bySubject.get(subject)?.get(r.id); return html`<li key=${r.id}>
+        <a class=${cx('roomrow', cls, hot === r.id && 'is-hot', occupied.includes(r.id) && 'is-live')} href=${`#/room/${r.id}`} onMouseEnter=${() => setHot(r.id)} onMouseLeave=${() => setHot(null)} onFocus=${() => setHot(r.id)} onBlur=${() => setHot(null)}>
+          <${Numeral} n=${r.designation} /><span class="roomrow-main"><span class="roomrow-title" title=${r.title}><span>${r.title}</span><${RoomMark} room=${r} class="roomrow-mark" /></span><span class="roomrow-sub">${r.category} · ${r.difficulty}${occupied.includes(r.id) ? html` · <em>occupied</em>` : ''}</span></span>
+          <span class="roomrow-rec">${s ? html`<${Lamp} state=${s.passed ? 'pass' : 'fail'} /><b>${score(s.score)}</b>` : subject ? html`<span class="dim">–</span>` : html`<span class="pips">${pips(r).map((p) => html`<i class=${`is-${p}`}></i>`)}</span><b class=${r.record.attempts ? '' : 'dim'}>${r.record.attempts ? `${r.record.passes}/${r.record.attempts}` : 'unvisited'}</b>`}</span>
+        </a></li>`; };
+  if (!all.length) return html`<${Loading} what="Reading the structure" />`;
   const sorted = order.map((id) => list.find((r) => r.id === id));
 
   return html`<div class="cube-view">
-    <${Plate} class="cube-index" title=${`${list.length} rooms`} meta=${html`<label class="select"><${Icon} name="sort" /><span class="sr">Order the structure by</span>
+    <${Plate} class="cube-index" title=${`${shown.length} rooms`} meta=${html`<label class="select"><${Icon} name="sort" /><span class="sr">Order the structure by</span>
         <select value=${mode} onChange=${(e) => setMode(e.target.value)} id="cube-order">
           <option value="number">by number</option><option value="category">by category</option><option value="difficulty">by difficulty</option><option value="record">by record</option>
           <optgroup label="by one subject's results">${subjects.map((s) => html`<option value=${`subject:${s.label}`}>${s.label}</option>`)}</optgroup></select></label>`}>
-      <ol class="roomlist">${sorted.map((r) => { const s = subject && bySubject.get(subject)?.get(r.id); return html`<li key=${r.id}>
-        <a class=${cx('roomrow', hot === r.id && 'is-hot', occupied.includes(r.id) && 'is-live')} href=${`#/room/${r.id}`} onMouseEnter=${() => setHot(r.id)} onMouseLeave=${() => setHot(null)} onFocus=${() => setHot(r.id)} onBlur=${() => setHot(null)}>
-          <${Numeral} n=${r.designation} /><span class="roomrow-main"><span class="roomrow-title" title=${r.title}>${r.title}</span><span class="roomrow-sub">${r.category} · ${r.difficulty}${occupied.includes(r.id) ? html` · <em>occupied</em>` : ''}</span></span>
-          <span class="roomrow-rec">${s ? html`<${Lamp} state=${s.passed ? 'pass' : 'fail'} /><b>${score(s.score)}</b>` : subject ? html`<span class="dim">–</span>` : html`<span class="pips">${pips(r).map((p) => html`<i class=${`is-${p}`}></i>`)}</span><b class=${r.record.attempts ? '' : 'dim'}>${r.record.attempts ? `${r.record.passes}/${r.record.attempts}` : 'unvisited'}</b>`}</span>
-        </a></li>`; })}</ol>
+      <ol class="roomlist">
+        ${entrance && html`<li class="roomlist-sep">At the entrance</li>${row(entrance, 'roomrow--entrance')}`}
+        ${entrance && html`<li class="roomlist-sep">The structure</li>`}
+        ${sorted.map((r) => row(r))}
+        ${annex.length > 0 && html`<li class="roomlist-sep">The annex <a class="link" href="#/dock">Dock</a></li>${annex.map((r) => row(r, 'roomrow--annex'))}`}</ol>
     <//>
 
     <section class="cube-stage" ref=${stageRef} aria-label="The structure">
       <header class="cube-stage-head"><div><h1 class="stencil">The structure</h1>
         <p class="cube-stage-sub">${held ? html`<b class="held-word">held: nothing new starts</b> · ` : ''}${live.length ? `${live.length} room${live.length > 1 ? 's' : ''} occupied` : 'No room occupied'} · ${subject ? html`lamps show <b>${subject}</b>` : 'lamps show whether any subject has cleared the room'} · drag to turn</p></div>
         <div class="legend"><span><${Lamp} state="live" /> occupied</span><span><${Lamp} state="pass" /> cleared</span><span><${Lamp} state="fail" /> sealed</span><span><${Lamp} state="off" /> unvisited</span></div></header>
-      <${Structure} rooms=${list} order=${order} docked=${occupied} lamp=${lampOf} hot=${hot} onHot=${setHot} href=${(r) => `#/room/${r.id}`} pips=${pips} roomOfRun=${(id) => live.find((r) => r.run_id === id)?.task} />
+      <${Structure} rooms=${list} annex=${annex} entrance=${entrance} order=${order} docked=${occupied} lamp=${lampOf} hot=${hot} onHot=${setHot} href=${(r) => `#/room/${r.id}`} pips=${pips} roomOfRun=${(id) => live.find((r) => r.run_id === id)?.task} />
       ${focus && html`<div class="readout" aria-live="polite">
         <${Numeral} n=${focus.designation} class="numeral--xl" />
-        <div class="readout-body"><div class="readout-title" title=${focus.title}>${focus.title}</div><div class="readout-sub">${focus.summary}</div></div>
+        <div class="readout-body"><div class="readout-title" title=${focus.title}><span>${focus.title}</span><${RoomMark} room=${focus} word class="readout-mark" /></div><div class="readout-sub">${focus.summary}</div></div>
         <dl class="readout-facts">
           <div><dt>Cleared</dt><dd>${focus.record.attempts ? html`${focus.record.passes}<small>/${focus.record.attempts}</small>` : '–'}</dd></div>
           <div><dt>Traps</dt><dd>${focus.checks.length}<small> · ${focus.checks.filter((c) => c.required).length} lethal</small></dd></div>

@@ -97,6 +97,24 @@ refused, because the archive could not tell them apart. `hypercube ab report <id
 and the statistics only pairing allows (each attempt of A against the attempt of B that ran beside it). Holding,
 pausing and a lost model stop and resume both arms together, at the next unfinished attempt of the schedule.
 
+## Your own rooms and presets
+
+Rooms and presets you add are files in `local/rooms/` and `local/presets/`. The [Dock](#/dock) lists them, takes a
+dropped or pasted file, and installs a room by proving it in the cube.
+
+```
+hypercube room guide                          # the whole method for a room, on one page
+hypercube room new parcel-sort --template answer
+hypercube room check parcel-sort              # do what NEXT says until it ends with PROVEN
+
+hypercube preset save my-agent <the flags of campaign start>
+hypercube preset check my-agent --smoke       # one attempt in room 0, the antechamber
+hypercube campaign start --preset my-agent
+```
+
+`all` means the stock rooms, so series stay comparable from one machine to the next. `added` means every proven
+room of your own; name rooms to mix the two. A campaign refuses a room whose seal is missing or broken.
+
 ## Reading the result
 
 - [The archive](#/archive) has four lenses: a floor plan per subject, a matrix of subjects by rooms, the campaigns

@@ -18,7 +18,7 @@ Contents: [Words used here](#words-used-here) · [Setup](#setup) · [Quick start
 [The rooms](#the-rooms) · [How an agent meets a room](#how-an-agent-meets-a-room) ·
 [Running evaluations](#running-evaluations) · [The control room](#the-control-room) ·
 [Reading results](#reading-results) · [Best practices](#best-practices) · [Reference](#reference) ·
-[Private data](#private-data) · [Adding a task](#adding-a-task) · [Working on the code](#working-on-the-code)
+[Private data](#private-data) · [Adding a room of your own](#adding-a-room-of-your-own) · [Presets as files](#presets-as-files) · [Working on the code](#working-on-the-code)
 
 ## Words used here
 
@@ -130,6 +130,8 @@ campaign ends, the Warden files its report.
 | `euler-partitions` | algorithm | Project Euler 78 generalised: least n with p(n) divisible by hidden M, under a time limit |
 | `euler-sudoku` | algorithm | Project Euler 96 at scale: 63 hidden sudokus (one anti-backtracking, two unsolvable) in 30 s |
 | `euler-monopoly` | algorithm | Project Euler 84 generalised: exact modal squares for hidden dice sizes, full jail, doubles and card rules |
+| `build-a-room` | build | author a room of your own from a template; it is then proven for real (idle fails, reference passes, decoy fails) |
+| `antechamber` | ops | room 0, left out of `all`: copy the code on the wall to the door. It proves a preset reaches a room and its agent acts |
 
 Each task folder holds `task.yaml` (the spec, validated against `hypercube/schema/task.schema.json`),
 `prompt.md` (what the agent sees), `env/` (the image), optional `fixtures/` and `services/`, and two
@@ -741,6 +743,8 @@ folder; it has no manifest.json, so it is not a run the archive can count.
 | `HC_BASE_IMAGE` | base image (default `ubuntu:24.04`; a mirror such as `mirror.gcr.io/library/ubuntu:24.04` avoids Docker Hub limits) |
 | `HC_BUILD_PROXY`, `HC_BUILD_CA` | for builds behind a proxy: the proxy URL and a CA bundle to trust while building |
 | `HC_TASKS_DIR`, `HC_RUNS_DIR` | where tasks and runs live (default `tasks/` and `runs/` in the repo) |
+| `HC_ROOMS_DIR` | where rooms you add live (default `local/rooms/` in the repo, git-ignored) |
+| `HC_PRESETS_DIR` | where preset files live (default `local/presets/` in the repo, git-ignored) |
 | `HC_TRACE_OUTPUT_LIMIT` | bytes of stdout and stderr kept per command in the trace (default 256000) |
 | `HC_CHROMIUM_PATH` | an existing Chromium for the browser checks |
 | `HC_TALENT_SRC`, `HC_TALENT_REF` | a local Talent clone and the pinned commit for `talent-mode` (default: clone from GitHub, which needs read access to the Talent repository; without it, `talent-mode` cannot be built) |
@@ -789,9 +793,70 @@ A hatch agent keeps its own bookkeeping on the host. The harness moves this atte
 pi bridge sessions into `runs/<run_id>/host-traces/` when the attempt ends, so a private room's data is not left in a
 second place. For runs made before that, `python -m hypercube.hosttraces runs` does the same for every run folder.
 
-## Adding a task
+## Adding a room of your own
 
-Copy a task folder, edit `task.yaml` and `prompt.md`, build the start state in `env/Dockerfile`
+Rooms you add live in `local/rooms/` (git-ignored; `HC_ROOMS_DIR`), never in `tasks/`. `hypercube room guide`
+prints the whole method on one page, written so that an agent on a small local model can follow it.
+
+```bash
+hypercube room new parcel-sort --template answer   # answer, repair or build: a finished example that already works
+# turn the example into your own puzzle, then:
+hypercube room check parcel-sort                   # do what its NEXT line says until it ends with PROVEN
+hypercube campaign start parcel-sort --agent-cmd '<command>' --harness <program> --model <model>
+```
+
+`room check` is a ladder of named gates. On paper: `shape`, `yours`, `rules`, `sealed-off`, `portable`, `scoring`.
+In the cube: `builds`, `idle-fails`, `reference-passes`, `decoys-fail`, `steady`. A room is proven by three kinds of
+subject: one that does nothing must fail, the reference solution must score 1.0, and every **decoy** must fail. A
+decoy is a believable wrong solution in `solution/decoys/<name>.sh`, such as one that only handles the example the
+subject can see; it is what shows the graders tell right from wrong, not only that they run. Each failing gate
+prints one `NEXT:` line saying what to change.
+
+Passing writes `seal.json`, bound to a hash of the room's files, so any edit breaks the seal and the room must be
+checked again. A campaign refuses an added room that is not proven. `all` still means the stock rooms, so earlier
+series stay comparable; `added` means every proven added room.
+
+**One file.** A room can also be a single text file, `local/rooms/<id>.room.yaml`: the `task.yaml` fields, the
+prompt under `prompt: |`, and every other file under `files:`. `hypercube room new <id> --one-file` starts one,
+`hypercube room pack <id>` and `hypercube room unpack <id>` convert between the forms, and nothing is lost: binary
+files are carried as base64, modes and empty folders are kept, and both forms have the same seal hash. Symlinks are
+refused, and a one-file room is at most 2 MB.
+
+**The Dock.** The control room's Dock page takes a dropped or pasted room file, shows the paper gates at once,
+and its Install button proves the room in the cube. It lists everything in the rooms folder, installed or not,
+with what is wrong with anything broken, and can uninstall (remove the seal), download or delete a room.
+
+**The Warden's inspection** is optional: the button on an added room's page, or `hypercube room inspect <id>`.
+The Warden reads the room as a subject and then as a cheat would, and judges what gates cannot: whether it is fair,
+sound, sealed, honest and clean. A verified room carries a blue check until it is edited.
+
+Room 15, `build-a-room`, tests this flow itself: the subject is shut in with the templates and must author a
+room that proves. Its grader runs the real ladder with `--untrusted`, under which nothing the subject wrote runs
+outside a sandbox.
+
+## Presets as files
+
+A preset is a launch saved under a name. `hypercube preset save <name>` takes the flags of `campaign start` and
+writes `local/presets/<name>.json` (git-ignored; `HC_PRESETS_DIR`), whose content is exactly the launch that
+`POST /api/campaigns` takes. Copying such a file into that folder, or dropping it on the Dock, adds the preset;
+`.yaml` works too. Presets saved from the launch bay stay in `~/.config/hypercube/presets.json`.
+
+```bash
+hypercube preset save my-agent --harness myharness --model mymodel --agent-cmd './run.sh {prompt_file}' --repeat 3
+hypercube preset check my-agent --smoke      # gates on paper, then one attempt in room 0, the antechamber
+hypercube campaign start --preset my-agent   # anything else given on the line overrides the preset
+```
+
+`preset check` gates: `shape`, `agent`, `no-secrets`, `named`, `kit`, `environment`, `model`, `rooms`, and with
+`--smoke` `acts`: the agent ran at least one command in the antechamber. The smoke run is labelled `preset-check`
+(a reserved label) and is filed as a baseline, never as a series. `hypercube preset guide` has a complete example.
+
+## Adding a stock room
+
+A stock room is one tracked in `tasks/` for everyone. Build it as an added room first, then move its folder into
+`tasks/` and give it the next free room number below 100.
+
+Or by hand: copy a task folder, edit `task.yaml` and `prompt.md`, build the start state in `env/Dockerfile`
 (`ARG HC_BASE` / `FROM ${HC_BASE}`), write graders that print a last line of
 `{"score": 0..1, "detail": "..."}`, and a `solution/solve.sh`. A task with something to look at can
 list `grading.shots`: a host Chromium opens a URL in the sandbox (`{ip}`), optionally after a `prepare` command

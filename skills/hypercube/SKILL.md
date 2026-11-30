@@ -155,6 +155,47 @@ hypercube campaign start all --harness locallad --model bonsai-2.5 --setup in-ro
 
 The first run after an update rebuilds room images once, which is slow.
 
+## Adding a room or a preset of your own
+
+Both are files the owner's machine keeps to itself (`local/` is git-ignored), and both work the same way: start
+from something that passes, run `check`, and do what its one `NEXT:` line says until the last line is the verdict.
+
+**A room.** `hypercube room guide` is the whole method in one page; read it first.
+
+```
+hypercube room new parcel-sort --template answer     # or repair, build; add --one-file for a single .room.yaml
+# make it your own puzzle: prompt.md, fixtures/, grader/, solution/solve.sh, solution/decoys/<name>.sh, task.yaml
+hypercube room check parcel-sort                      # repeat until: PROVEN  parcel-sort  seal <hash>
+```
+
+- A room is proven by three subjects: one that does nothing must fail, the reference (`solution/solve.sh`) must
+  score 1.0, and every decoy (a believable wrong solution in `solution/decoys/`) must fail, the same way each time.
+- PROVEN writes a seal bound to a hash of the room's files. Any edit breaks it: check again. Campaigns refuse an
+  added room that is not proven.
+- `all` means the stock rooms, as always, so series stay comparable. `added` means every proven added room. Name
+  rooms to mix: `hypercube campaign start all parcel-sort ...`.
+- A room can be one text file, `local/rooms/<id>.room.yaml` (`room pack` and `room unpack` convert, nothing is
+  lost). It can be dropped on the control room's Dock page, where Install proves it.
+- Optional: `hypercube room inspect <id> --wait` asks the Warden whether the room is fair, sound, sealed, honest
+  and clean. A verified room carries the blue check until it is edited. This spends Claude tokens: ask the owner
+  first unless they asked for it.
+
+**A preset** is the launch you would type, saved under a name.
+
+```
+hypercube preset save my-agent --harness myharness --model mymodel --setup in-room \
+  --agent console --agent-kit myharness --agent-cmd 'myharness-room {prompt_file}' --repeat 3
+hypercube preset check my-agent --smoke               # CHECKED on paper, PROVEN once it acted in room 0
+hypercube campaign start --preset my-agent --notes "what changed"
+```
+
+- The file is `local/presets/<name>.json` (or `.yaml`; `HC_PRESETS_DIR`): exactly the JSON `POST /api/campaigns`
+  takes. Copying such a file into that folder, or dropping it on the Dock, adds the preset. `hypercube preset guide`
+  has a complete example.
+- Never put a key in a preset. `agent.env` holds names; the values live in the control room's environment.
+- `--smoke` runs one attempt in the antechamber (room 0, left out of `all`): it proves the launch reaches a room
+  and the agent gets to act. It is filed as a baseline, never as a series.
+
 ## Diagnostics, for debugging a harness
 
 All off by default; `run` and `campaign start` take the same ones.
@@ -225,7 +266,7 @@ disagree, so it is current as of the repo's main.
 - `hypercube build [tasks]`: builds room images.
 - `hypercube validate [tasks]`: proves each room (noop fails, reference scores 1.0). `--keep`, `--repeat` (N runs of each agent per room; prints a per-check stability table and exits 1 when a check's result differs between identical runs: a flaky grader).
 - `hypercube run <tasks>`: one or more attempts outside a campaign. `--agent` (noop, reference, command, openai-tools, console), `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--model`, `--api-key`, `--max-steps`, `--timeout` (minutes), `--repeat`, `--label`, `--max-commands`, `--cpus`, `--memory`, `--parallel`, `--shuffle`, `--campaign` (set by the control room), `--model-server` (the model server to watch; `off` to not watch), `--resume` (with `--campaign`: only the attempts it has no graded run for; set by the control room), `--keep`; console: `--agent-kit`, `--agent-dir` (a local harness folder with bin/, mounted read-only at /opt/agent instead of a kit: a development run, `comparable: false`, left out of every total; exclusive with `--agent-kit`), `--agent-allow`, `--agent-relay`, `--agent-env`, `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`, `--model-log`, `--budget-exempt-tag`, `--attempt` (with `--repeat N`: only attempt I of each room; set by the control room for experiments).
-- `hypercube campaign start [tasks|all]`: queue a series. `--harness`, `--model`, `--setup`, `--label`, `--notes`, `--agent` (command, console, openai-tools, noop, reference), `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--max-steps`, `--repeat`, `--parallel`, `--shuffle`, `--timeout`, `--max-commands`, `--no-report`, `--wait`, `--url`, `--model-server`, `--model-restart` (a command that restarts the model server; run at most twice); console: `--agent-kit`, `--agent-dir` (refused: a campaign is a series meant to be compared, so use a kit), `--agent-allow`, `--agent-relay`, `--agent-env` (name only), `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`, `--model-log`.
+- `hypercube campaign start [tasks|all]`: queue a series. `--harness`, `--model`, `--setup`, `--label`, `--notes`, `--agent` (command, console, openai-tools, noop, reference), `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--max-steps`, `--repeat`, `--parallel`, `--shuffle`, `--timeout`, `--max-commands`, `--no-report`, `--wait`, `--url`, `--model-server`, `--model-restart` (a command that restarts the model server; run at most twice), `--preset` (start from a saved preset; anything else given overrides it); console: `--agent-kit`, `--agent-dir` (refused: a campaign is a series meant to be compared, so use a kit), `--agent-allow`, `--agent-relay`, `--agent-env` (name only), `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`, `--model-log`.
 - `hypercube campaign list`: every campaign, newest first. `--url`.
 - `hypercube campaign status <id>`: one campaign. `--url`.
 - `hypercube ab start [tasks|all]`: queue a paired A/B experiment, two arms run interleaved (the two arms back to back for each room and attempt, A first on odd attempts and B first on even ones). `--notes` (the hypothesis; required), per arm `--a-cmd`, `--b-cmd`, `--a-setup`, `--b-setup` (the word that tells the arms apart, e.g. `main` and `pr-218`), `--a-notes`, `--b-notes`, `--a-harness`, `--b-harness`, `--a-model`, `--b-model`; shared: `--harness`, `--model`, `--setup`, `--agent`, `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--max-steps`, `--repeat` (default 3), `--parallel` (default 1), `--order` (listed, shuffled), `--seed`, `--timeout`, `--max-commands`, `--no-report`, `--wait`, `--url`, `--model-server`, `--model-restart`, `--model-log`; console: `--agent-kit`, `--agent-allow`, `--agent-relay`, `--agent-env`, `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`.
@@ -233,6 +274,20 @@ disagree, so it is current as of the repo's main.
 - `hypercube ab status <id>`: one experiment, its arms' campaigns and its schedule. `--url`.
 - `hypercube ab report <id>`: the paired result: per arm figures, the archive's Compare verdicts, an exact McNemar test on paired pass/fail and a seeded paired bootstrap interval on the score difference. `--url`.
 - `hypercube ab stop <id>`: stop both arms. `--url`.
+- `hypercube room templates`: the room templates (`answer`, `repair`, `build`), one line each.
+- `hypercube room new <id>`: a new added room from a template, already working. `--template` (default answer), `--title`, `--one-file` (write `<id>.room.yaml` instead of a folder).
+- `hypercube room check <id>`: the proving ladder: gates on paper, then in the cube (builds, idle-fails, reference-passes, decoys-fail, steady). Prints one `NEXT:` line; exit 0 only when PROVEN (or PASSES ON PAPER with `--static` or without Docker). `--static` (paper gates only, no seal), `--repeat` (rounds in the cube, default 2), `--json`, `--untrusted` (for a room a subject wrote: nothing of it may run outside a sandbox).
+- `hypercube room list`: every room with its number, origin and state (stock, draft, seal broken, proven, verified), and anything in the rooms folder that is broken. `--json`.
+- `hypercube room guide [template]`: the short authoring guide.
+- `hypercube room pack <id>`: a folder room as one text file, to stdout. `--output` (write it to a file).
+- `hypercube room unpack <id>`: a one-file room turned into a folder.
+- `hypercube room inspect <id>`: ask the Warden, through the control room, to inspect a proven room; `verified` gives it the blue check. Exit 0 only for verified. `--wait`, `--url`.
+- `hypercube preset save <name> [tasks]`: save a launch under a name as `local/presets/<name>.json`; it takes the flags of `campaign start`: `--preset` (start from another preset), `--harness`, `--model`, `--setup`, `--label`, `--notes`, `--agent`, `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--max-steps`, `--repeat`, `--parallel`, `--shuffle`, `--timeout`, `--max-commands`, `--no-report`, `--model-server`, `--model-restart`; console: `--agent-kit`, `--agent-dir` (refused, as for a campaign), `--agent-allow`, `--agent-relay`, `--agent-env` (name only), `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`, `--model-log`.
+- `hypercube preset list`: every preset (file, saved in the launch bay, live) with its state. `--json`.
+- `hypercube preset show <name>`: the preset's launch as JSON, which is also what its file holds.
+- `hypercube preset check <name>`: the preset ladder (shape, agent, no-secrets, named, kit, environment, model, rooms); one `NEXT:` line; ends CHECKED. `--smoke` (also one attempt in room 0, the antechamber, through the control room: PROVEN when the agent ran at least one command), `--json`, `--url`.
+- `hypercube preset delete <name>`: remove a preset.
+- `hypercube preset guide`: the short guide to presets, with a complete example file.
 - `hypercube pause`: hold the cube (the running campaign starts no new attempt; the hold survives restarts). `--now` (cut the attempts under way off; they run again on resume), `--wait` (until nothing is under way), `--url`.
 - `hypercube resume`: release the cube; a paused campaign carries on from its next unfinished attempt. `--url`.
 - `hypercube report`: results across runs. `--by` (task, agent), `--label`, `--spread`, `--format` (text, md, json, csv), `--baselines`, `--recompute`, `--runs`, `--html` (an interactive page), `--versus`, `--title`, `--no-redact`.

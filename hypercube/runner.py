@@ -113,7 +113,9 @@ def ensure_image(context: Path, name: str, base: str, log_dir: Path | None = Non
             dk.build(context, tag, {"HC_BASE": base}, log_path=(log_dir / f"build-{name}.log") if log_dir else None)
         return tag
     with dk.staged_context(context) as staged:
-        p = subprocess.run(["bash", "prepare.sh"], cwd=staged, capture_output=True, text=True)
+        # It is told where this suite is, so a room can carry the suite's own code (tasks/build-a-room does).
+        env = {**os.environ, "HC_PACKAGE_DIR": str(PACKAGE_DIR), "HC_TASKS_DIR": str(settings.tasks_dir)}
+        p = subprocess.run(["bash", "prepare.sh"], cwd=staged, capture_output=True, text=True, env=env)
         if p.returncode != 0:
             raise dk.DockerError(f"{name}: prepare.sh failed: {p.stderr[-2000:]}")
         tag = f"hypercube/{name}:{dk.hash_tree(Path(staged), extra=base)}"
@@ -229,10 +231,12 @@ def console_observe() -> dict:
 def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | None = None,
         timeout_minutes: float | None = None, label: str | None = None, quiet: bool = False,
         campaign: str | None = None, max_commands: int | None = None, cpus: float | None = None,
-        memory: str | None = None, diagnostics: Diagnostics | None = None, repeat: tuple[int, int] | None = None) -> dict:
+        memory: str | None = None, diagnostics: Diagnostics | None = None, repeat: tuple[int, int] | None = None,
+        shots: bool = True) -> dict:
     """`campaign` ties the run to one launch from the control room. `max_commands`, `cpus` and `memory` override
     the task's own limits for this run (the manifest records what was used). `diagnostics` turns on the opt-in
-    harness-debugging records; `repeat` is (index, of) when the run is one of several of the same task."""
+    harness-debugging records; `repeat` is (index, of) when the run is one of several of the same task. `shots=False`
+    takes no pictures: a page served by a room a subject under test wrote must not be opened in a browser here."""
     diag = diagnostics or Diagnostics()
     if task.status != "ready":
         raise RuntimeError(f"task {task.id} is a {task.status}; it cannot run yet")
@@ -388,7 +392,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         if task.grading.get("shots"):
             say("screenshots")
             live.set("shots")
-        taken = shotsmod.take(task, sb, run_dir, GRADER_MOUNT, before=before)
+        taken = shotsmod.take(task, sb, run_dir, GRADER_MOUNT, before=before) if shots else []
         if taken:
             manifest["shots"] = taken
             phases["shots"] = time.time() - t

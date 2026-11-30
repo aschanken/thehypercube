@@ -73,16 +73,34 @@ class NoopAdapter(Adapter):
 
 
 class ReferenceAdapter(Adapter):
-    """Runs the hidden solution through the same logged exec path an agent uses."""
+    """Runs the hidden solution through the same logged exec path an agent uses. `script` is the path inside
+    solution/ to run (solve.sh by default; a decoy is solution/decoys/<name>.sh, see DecoyAdapter)."""
     name = "reference"
+
+    def __init__(self, script: str = "solve.sh"):
+        self.script = script
 
     def run(self, ctx):
         ctx.sb.copy_in(ctx.task.solution_dir, "/hc/solution", actor="reference")
         timeout = max(10, ctx.deadline - time.time())
-        res = ctx.sb.exec("bash /hc/solution/solve.sh", cwd="/workspace", actor="reference", timeout=timeout)
+        res = ctx.sb.exec(f"bash /hc/solution/{shlex.quote(self.script)}", cwd="/workspace", actor="reference",
+                          timeout=timeout)
         ctx.sb.exec("rm -rf /hc/solution", actor="harness", log=False)
         return {"status": "done" if res.ok else "error", "exit_code": res.exit_code,
                 "tail": (res.stdout[-2000:] + res.stderr[-2000:])}
+
+
+class DecoyAdapter(ReferenceAdapter):
+    """A wrong solution the room must catch: solution/decoys/<name>.sh, run exactly as the reference is. A room is
+    proven only when every decoy fails (`hypercube room check`). A baseline, like noop and reference: never a subject."""
+    name = "decoy"
+
+    def __init__(self, decoy: str):
+        super().__init__(f"decoys/{decoy}.sh")
+        self.decoy = decoy
+
+    def describe(self):
+        return {"adapter": self.name, "decoy": self.decoy}
 
 
 class CommandAdapter(Adapter):
