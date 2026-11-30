@@ -307,6 +307,7 @@ class Store:
         return mask({"available": True, "mode": meta["mode"], "cols": meta["cols"], "rows": meta["rows"],
                      "live": bool(s["live"]) and ended is None, "duration": round((ended - meta["started"]) if ended else t, 3),
                      "lead": round(meta["started"] - start, 3), "markers": markers, "capped": bool(meta.get("capped")),
+                     "quiet": meta.get("mode") == "recorded" and not meta.get("bytes"),
                      "bytes": cast.stat().st_size, "url": f"/api/runs/{run_id}/console.cast"})
 
     def console_cast(self, run_id: str) -> str:
