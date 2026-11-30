@@ -99,8 +99,11 @@ class Grader:
         self._raw: dict = {}
 
     def host_env(self) -> dict[str, str]:
+        # HC_PYTHON and HC_PACKAGE_ROOT: the interpreter running this suite and the folder its package sits in, for a
+        # host check that runs the suite itself (tasks/build-a-room proves the room its subject wrote).
         return {**os.environ, "HC_SANDBOX_IP": self.sb.ip or "", "HC_CONTAINER": self.sb.name,
                 "HC_RUN_DIR": str(self.run_dir), "HC_TASK_DIR": str(self.task.root),
+                "HC_PYTHON": sys.executable, "HC_PACKAGE_ROOT": str(Path(__file__).resolve().parent.parent),
                 "NO_PROXY": "*", "no_proxy": "*"}
 
     def run_all(self) -> list[CheckResult]:

@@ -16,6 +16,7 @@ import io
 import itertools
 import json
 import os
+import posixpath
 import re
 import shutil
 import sys
@@ -47,6 +48,8 @@ GENERIC = {"solve", "prompt", "truth", "task", "test", "tests", "check", "sample
            "decoys", "hidden", "examples"}
 UNTRUSTED_MINUTES = 5         # --untrusted: each proof run's time limit
 UNTRUSTED_BYTES = 5 * 1024 * 1024
+UNTRUSTED_DECOYS = 3           # --untrusted: at most this many decoys, so a proof's time stays bounded
+UNTRUSTED_CHECK_SECONDS = 120  # --untrusted: the longest a check may run
 STANDARD_DOCKERFILE = onefile.STANDARD_DOCKERFILE
 PAPER = ("shape", "yours", "rules", "sealed-off", "portable", "scoring")
 CUBE = ("builds", "idle-fails", "reference-passes", "decoys-fail", "steady")
@@ -389,6 +392,10 @@ def gather(root: Path, origin: str, untrusted: bool = False) -> Room:
     if untrusted and links:
         room.load_error = f"{links[0]} is a symbolic link; a room holds plain files only"
         return room
+    hazard = onefile.yaml_hazard(raw, "task.yaml", max_aliases=0) if untrusted and raw is not None else None
+    if hazard:   # read before anything walks the spec: a YAML bomb must not cost the host its time
+        room.spec, room.load_error = None, hazard
+        return room
     try:
         room.task = taskmod.load(root, origin=origin)
     except taskmod.TaskError as e:
@@ -494,6 +501,16 @@ def gate_yours(room: Room) -> Gate:
     return _fail(g, "; ".join(problems), "; then ".join(parts) + how)
 
 
+def _example_checks(spec: dict) -> set[str]:
+    """The ids of the checks of the template a room grew from, as shipped."""
+    tpl = templates().get(spec.get("template")) if isinstance(spec.get("template"), str) else None
+    try:
+        shipped = yaml.safe_load((tpl["dir"] / "task.yaml").read_text()) if tpl else None
+    except (OSError, yaml.YAMLError):
+        return set()
+    return {c.get("id") for c in _checks(shipped)} if isinstance(shipped, dict) else set()
+
+
 def gate_rules(room: Room) -> Gate:
     g = Gate("rules", "paper")
     if room.spec is None:
@@ -508,11 +525,19 @@ def gate_rules(room: Room) -> Gate:
                      f'give check "{untitled[0]}" a title in task.yaml: a few words on what it checks')
     if missing:
         names = ", ".join(f'"{m}"' for m in missing)
+        # A check the example came with, whose rule is gone from the prompt, is often a check of the example's puzzle:
+        # copying its rule back would pass here and fail in the cube, so say that too.
+        stale = [m for m in missing if m in _example_checks(room.spec)]
+        also = ""
+        if stale:
+            them = ", ".join(f'"{m}"' for m in stale)
+            also = (f"; if check{'s' if len(stale) > 1 else ''} {them} still check{'' if len(stale) > 1 else 's'} the "
+                    "example's puzzle, rewrite it in task.yaml for yours (its id, title, args and rule) or remove it")
         return _fail(g, f'check "{missing[0]}": its rule is not a sentence in prompt.md{_more(missing)}',
-                     (f'copy the rule of check {names} into prompt.md word for word, or change the rule to a sentence '
-                      "that is there") if len(missing) == 1 else
-                     (f"copy the rules of checks {names} into prompt.md word for word, or change each rule to a sentence "
-                      "that is there"))
+                     ((f'copy the rule of check {names} into prompt.md word for word, or change the rule to a sentence '
+                       "that is there") if len(missing) == 1 else
+                      (f"copy the rules of checks {names} into prompt.md word for word, or change each rule to a sentence "
+                       "that is there")) + also)
     if not any(c.get("rule") for c in checks):
         first = checks[0].get("id") if checks else None
         return _fail(g, "no check carries a rule", (f'give check "{first}" a `rule:`: ' if first else "give a check a `rule:`: ")
@@ -682,23 +707,22 @@ def gate_contained(room: Room) -> Gate:
     net = spec.get("network") if isinstance(spec.get("network"), dict) else {}
     if net.get("mode", "offline") != "offline" or net.get("allow"):
         return _fail(g, "the room is not offline", "set `network: {mode: offline}` in task.yaml")
-    res = spec.get("resources") if isinstance(spec.get("resources"), dict) else {}
-    if (res.get("cpus") or 0) > 2 or (res.get("pids") or 0) > 1024 or _megabytes(res.get("memory")) > 2048:
-        return _fail(g, "the room asks for more than 2 CPUs, 2g of memory or 1024 processes",
-                     "remove `resources` from task.yaml (the defaults are enough)")
+    if "resources" in spec:   # to Docker a zero or negative limit is no limit at all, so none is taken from here
+        return _fail(g, "task.yaml sets `resources`", "remove `resources` from task.yaml (the defaults are enough)")
     watch = spec.get("watch") if isinstance(spec.get("watch"), list) else []
-    if any(not str(w).startswith("/workspace") for w in watch):
+    if any(posixpath.normpath(str(w)) != "/workspace" and not posixpath.normpath(str(w)).startswith("/workspace/")
+           for w in watch):
         return _fail(g, "`watch` looks outside /workspace", "remove `watch` from task.yaml, or keep it under /workspace")
+    for c in _checks(spec):
+        t = c.get("timeout", 300 if c.get("type") == "pytest" else 120)
+        if not isinstance(t, (int, float)) or t > UNTRUSTED_CHECK_SECONDS:
+            return _fail(g, f'check "{c.get("id")}" may run for {t} seconds; the limit is {UNTRUSTED_CHECK_SECONDS}',
+                         f'set `timeout: {UNTRUSTED_CHECK_SECONDS}` or less on check "{c.get("id")}"')
+    if len(room.decoys()) > UNTRUSTED_DECOYS:
+        return _fail(g, f"the room has {len(room.decoys())} decoys; the limit is {UNTRUSTED_DECOYS}",
+                     f"keep at most {UNTRUSTED_DECOYS} decoys in solution/decoys/: the most believable ones")
     g.detail = "nothing in it runs outside a sandbox"
     return g
-
-
-def _megabytes(v) -> float:
-    m = re.match(r"^(\d+(?:\.\d+)?)([kmgKMG]?)", str(v or ""))
-    if not m:
-        return 0
-    n, unit = float(m.group(1)), m.group(2).lower()
-    return n / 1024 if unit == "k" else n * 1024 if unit == "g" else n if unit == "m" else n / 1024 / 1024
 
 
 # ---------------- the cube ----------------
@@ -952,7 +976,10 @@ def check(name: str, *, static: bool = False, repeat: int = 2, untrusted: bool =
         out.cube = "not tried" if static else "unavailable"
         out.static, out.exit = True, 0
         out.verdict = f"PASSES ON PAPER: {room.id}, all {on_paper} gates on paper. The cube was not tried."
-        if problem:
+        if problem and os.environ.get("HC_CUBE_LATER"):   # a place with no Docker whose rooms are proven afterwards
+            out.note = "there is no Docker here, so only the gates on paper were checked: the cube is tried after you finish"
+            out.next = "nothing more: the room passes on paper"
+        elif problem:
             out.note = (f"the cube cannot be tried here (docker: {_first_line(problem)}): only the gates on paper were "
                         "checked")
             out.next = f"prove it in the cube on a machine with Docker: hypercube room check {room.id}"
@@ -991,7 +1018,8 @@ def _cube(room: Room, out: Outcome, repeat: int, untrusted: bool, start_hash: st
     def round_(i):
         for who, make in subjects:
             note(f"run {i} of {repeat}: the {who} subject" if not who.startswith("decoy") else f"run {i} of {repeat}: {who}")
-            runs[who].append(runner.run(task, make(), label=LABEL, quiet=True, timeout_minutes=timeout))
+            runs[who].append(runner.run(task, make(), label=LABEL, quiet=True, timeout_minutes=timeout,
+                                        shots=not untrusted))
 
     round_(1)
     decoys = {who[len("decoy "):]: v for who, v in runs.items() if who.startswith("decoy ")}

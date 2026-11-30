@@ -61,6 +61,32 @@ def plain_yaml_error(e: yaml.YAMLError, what: str) -> str:
 
 
 # ---------------- reading ----------------
+MAX_ALIASES = 20      # YAML aliases (*name) a one-file room may use: enough for a shared value, too few for a bomb
+MAX_DEPTH = 32        # how deep lists and mappings may nest
+
+
+def yaml_hazard(text: str, what: str = "the file", max_aliases: int = MAX_ALIASES) -> str | None:
+    """A plain reason when YAML text could cost a reader far more than its size (a "billion laughs" of aliases, or
+    nesting deep enough to exhaust Python's stack), else None. It only scans events: nothing is built."""
+    aliases = depth = 0
+    try:
+        for ev in yaml.parse(text, Loader=yaml.SafeLoader):
+            if isinstance(ev, yaml.AliasEvent):
+                aliases += 1
+                if aliases > max_aliases:
+                    return (f"{what} uses YAML aliases (*name)" + (f" more than {max_aliases} times" if max_aliases else "")
+                            + ": write each value out in full")
+            elif isinstance(ev, (yaml.MappingStartEvent, yaml.SequenceStartEvent)):
+                depth += 1
+                if depth > MAX_DEPTH:
+                    return f"{what} nests lists and mappings more than {MAX_DEPTH} deep: flatten it"
+            elif isinstance(ev, (yaml.MappingEndEvent, yaml.SequenceEndEvent)):
+                depth -= 1
+    except yaml.YAMLError:
+        return None   # not YAML at all: the loader says why, in its own words
+    return None
+
+
 def _clean_path(rel, where: str) -> str:
     if not isinstance(rel, str) or not rel.strip():
         raise OneFileError(f"{where}: a path must be text, such as grader/check.py")
@@ -133,6 +159,9 @@ def parse(text: str, name: str = "the file") -> dict:
     """{"task_yaml": str, "spec": dict, "files": {rel: (bytes, mode)}, "dirs": [rel]} or OneFileError."""
     if len(text.encode()) > MAX_BYTES:
         raise OneFileError(f"{name} is over {MAX_BYTES // (1024 * 1024)} MB: keep a room this big as a folder")
+    hazard = yaml_hazard(text, name)
+    if hazard:
+        raise OneFileError(hazard)
     try:
         doc = yaml.safe_load(text)
     except yaml.YAMLError as e:

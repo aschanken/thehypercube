@@ -2,7 +2,7 @@
 
 A room is a folder. prompt.md is the task. fixtures/ holds what the subject starts with. task.yaml and grader/
 grade it. solution/solve.sh solves it. solution/decoys/ holds a wrong solution that must fail. Added rooms live in
-local/rooms/ (or HC_ROOMS_DIR) and are never tracked by git.
+local/rooms/ (or HC_ROOMS_DIR; `hypercube room new` prints the folder) and are never tracked by git.
 
 Do the steps in order. After every command, do what its NEXT line says, and nothing else.
 
@@ -23,7 +23,8 @@ Do the steps in order. After every command, do what its NEXT line says, and noth
    - task.yaml: the title, a one-line summary, and the checks. Each check has a `title` and a `rule`. The rule
      is one sentence copied word for word from prompt.md.
 5. Run `hypercube room check <id>` again. Fix what the FAIL line names, the way the NEXT line says.
-6. Repeat step 5 until the last line says PROVEN.
+6. Repeat step 5 until the last line says PROVEN. Where there is no Docker it says PASSES ON PAPER instead:
+   that is as far as it goes there.
 
 Rules that always hold:
 - Leave env/Dockerfile as it is. Files for the subject go in fixtures/.
