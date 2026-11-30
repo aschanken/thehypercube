@@ -33,6 +33,7 @@ from .forecast import forecast
 from .live import RunFeed
 from .operator import Operators, sdk_brain
 from . import presets as presetsmod
+from . import room_routes
 from .presets import Presets
 from .reports import Reports, key_for
 from .store import NotFound, Store, mask
@@ -646,6 +647,8 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
         html = await bg(export_html, template.read_text(encoding="utf-8"), await bg(reports.export_images, report))
         name = re.sub(r"[^A-Za-z0-9._-]", "-", f"hypercube-report-{report.get('label')}-{key}") + ".html"
         return HTMLResponse(html, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    room_routes.register(app, store, campaigns)   # the Dock's rooms: add, prove, inspect, uninstall, delete
 
     # ---------------- the interface ----------------
     @app.get("/{path:path}")

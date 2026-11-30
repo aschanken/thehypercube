@@ -597,7 +597,7 @@ class Store:
                 continue  # a broken task must not take the interface down; `hypercube list` reports it
         self.room_problems: list[dict] = []
         tasks += taskmod.added(self.rooms_dir, {t.id for t in tasks}, self.room_problems)   # broken ones: `room list`
-        self._rooms = roomsmod.numbers(tasks)   # unnumbered rooms take the gaps: stock from 1, added from 101
+        self._rooms = roomsmod.numbers(tasks, self.rooms_dir)   # unnumbered: stock from 1; added keep a number from 101
         tasks.sort(key=lambda t: (self._rooms[t.id], t.id))
         self._tasks = ((sig, added_sig), tasks)
         return tasks

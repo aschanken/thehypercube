@@ -276,6 +276,7 @@ class Campaigns:
         self.model_probe = lambda url: inference.probe(url, timeout=3)   # tests replace it
         self._model_seen: dict[str, tuple[float, bool, str]] = {}
         self._restarters: dict[str, subprocess.Popen] = {}
+        self.busy = lambda: None   # why something else has the cube (a room's proof, control/proof.py): nothing starts
 
     # ---------------- storage ----------------
     def _path(self, cid: str) -> Path:
@@ -482,8 +483,9 @@ class Campaigns:
                 "running": running,
                 "paused": [c["id"] for c in sorted(cs, key=lambda c: c["created"]) if c["status"] == "paused"],
                 "queued": sum(1 for c in cs if c["status"] == "queued"),
+                "busy": self.busy(),   # a room's proof has the cube: queued campaigns wait for it
                 # nothing is under way: the control room, and the machine, can go down without cutting anything off
-                "quiet": not running}
+                "quiet": not running and not self.busy()}
 
     def hold(self) -> dict:
         with self._lock:
@@ -606,7 +608,7 @@ class Campaigns:
                 if c["status"] != "paused":
                     pausing.pause_file(self.store.runs_dir, c["id"]).unlink(missing_ok=True)
                 self._save(c)
-            if not any(c["status"] == "running" for c in cs) and not self._hold():
+            if not any(c["status"] == "running" for c in cs) and not self._hold() and not self.busy():
                 # a paused campaign picks up again before anything queued after it
                 waiting = sorted((c for c in cs if c["status"] == "paused"), key=lambda c: c["created"]) + \
                     sorted((c for c in cs if c["status"] == "queued"), key=lambda c: c["created"])

@@ -61,6 +61,24 @@ def plain_yaml_error(e: yaml.YAMLError, what: str) -> str:
 
 
 # ---------------- reading ----------------
+MAX_NODES = 100_000
+
+
+def _nodes(doc, limit: int = MAX_NODES) -> int:
+    """How many values `doc` holds once its aliases are followed, counting no further than just past `limit` (an
+    alias repeats a block, so a small text can unfold into a huge tree)."""
+    n, todo = 0, [doc]
+    while todo and n <= limit:
+        x = todo.pop()
+        n += 1
+        if isinstance(x, dict):
+            todo.extend(x.keys())
+            todo.extend(x.values())
+        elif isinstance(x, list):
+            todo.extend(x)
+    return n
+
+
 def _clean_path(rel, where: str) -> str:
     if not isinstance(rel, str) or not rel.strip():
         raise OneFileError(f"{where}: a path must be text, such as grader/check.py")
@@ -139,6 +157,9 @@ def parse(text: str, name: str = "the file") -> dict:
         raise OneFileError(plain_yaml_error(e, name)) from None
     if not isinstance(doc, dict):
         raise OneFileError(f"{name}: the top level must be `key: value` lines (id: ..., title: ..., prompt: |, files:)")
+    if _nodes(doc) > MAX_NODES:
+        raise OneFileError(f"{name} unfolds into more than {MAX_NODES} values: a YAML alias (*name) repeats a block; write "
+                           "each value out instead")
     tyaml = task_yaml_text(text, bool(doc.get("task_yaml_no_final_newline")))
     try:
         spec = yaml.safe_load(tyaml)
@@ -166,6 +187,9 @@ def parse(text: str, name: str = "the file") -> dict:
                                                                           if rel == "task.yaml" else
                                                                           ": write it as prompt: |" if rel == "prompt.md" else ""))
         files[rel] = _file_bytes(rel, value)
+    if sum(len(data) for data, _ in files.values()) > MAX_BYTES:   # only aliases (*name) make the files outgrow the text
+        raise OneFileError(f"{name}: its files add up to more than {MAX_BYTES // (1024 * 1024)} MB: a YAML alias (*name) "
+                           "repeats a file; write each file out instead")
     files.setdefault("env/Dockerfile", (STANDARD_DOCKERFILE.encode(), 0o644))
     dirs = doc.get("dirs") or []
     if not isinstance(dirs, list):
