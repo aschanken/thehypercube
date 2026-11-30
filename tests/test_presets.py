@@ -450,3 +450,13 @@ def test_guide_is_short_and_has_a_whole_example(capsys):
     assert len(text.splitlines()) <= 55
     example = text.split("```json", 1)[1].split("```", 1)[0]
     assert pf.parse(example)["agent"]["adapter"] == "console"
+
+
+def test_writes_the_walls_counted_with_a_command_still_count_as_acting(tmp_path):
+    from hypercube import presetfiles
+    (tmp_path / "trace.jsonl").write_text("")
+    (tmp_path / "manifest.json").write_text(json.dumps({"agent_result": {"files_watched": {"by_commands": 3, "reported": 1}}}))
+    got = presetfiles.actions_of(tmp_path)
+    assert got["commands"] == 0 and got["writes"] == 4 and got["total"] == 4
+    (tmp_path / "manifest.json").write_text("{not json")
+    assert presetfiles.actions_of(tmp_path)["total"] == 0

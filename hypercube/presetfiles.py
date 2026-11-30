@@ -319,8 +319,16 @@ def actions_of(run_dir: Path) -> dict:
                     counts[e["kind"]] += 1
     except OSError:
         pass
-    return {"commands": counts["exec.end"], "writes": counts["file.write"], "reads": counts["file.read"],
-            "total": sum(counts.values())}
+    # Console mode's walls count a write made beside a running command with that command and do not emit it; an
+    # agent that works only through its own file tools would otherwise look idle. The manifest keeps those counts.
+    unlisted = 0
+    try:
+        watched = (json.loads((run_dir / "manifest.json").read_text()).get("agent_result") or {}).get("files_watched") or {}
+        unlisted = sum(int(watched.get(k) or 0) for k in ("by_commands", "reported") if isinstance(watched.get(k), (int, float)))
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    return {"commands": counts["exec.end"], "writes": counts["file.write"] + unlisted, "reads": counts["file.read"],
+            "total": sum(counts.values()) + unlisted}
 
 
 def smoke_verdict(runs_dir: Path, campaign: str) -> dict | None:
