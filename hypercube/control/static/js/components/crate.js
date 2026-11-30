@@ -67,7 +67,9 @@ export function Ladder({ out }) {
   </div>`;
 }
 
-export const Next = ({ text }) => html`<p class="next"><b>Next</b><span>${text}</span></p>`;
+// `code` in a server's words (a NEXT line, the Warden's findings) is drawn as code; there is no other markdown in them
+export const codeSpans = (text) => String(text || '').split(/`([^`]+)`/).map((x, i) => (i % 2 ? html`<code>${x}</code>` : x));
+export const Next = ({ text }) => html`<p class="next"><b>Next</b><span>${codeSpans(text)}</span></p>`;
 
 // Ask first, in the house style: what will happen in one sentence, the act in red, and the way back.
 export const Confirm = ({ say, act, keep = 'Keep it', busy, onYes, onNo }) => html`<div class="confirm crate-confirm" role="group">
@@ -93,7 +95,8 @@ export function Crate({ row, kind = 'room', onChanged, onInstalled }) {
   const [job, setJob] = useState(row.job && ACTIVE.includes(row.job.state) ? row.job : null), [last, setLast] = useState(null);
   const [shown, setShown] = useState(() => row.job?.gates?.length || 0), [sure, setSure] = useState(null);
   const act = useAct(), el = useRef(), left = useRef(false);
-  const active = !!job && (ACTIVE.includes(job.state) || shown < (job.gates || []).length);
+  const active = !!job && (ACTIVE.includes(job.state) || shown < (job.gates || []).length || job.state === 'done');
+  const sealed = job?.state === 'done' && shown >= (job.gates || []).length;
   // the last proof, when it did not prove: why, and what to change
   useEffect(() => { if (!id || stray) return; api.proof(kind, id).then((j) => { if (ACTIVE.includes(j.state)) { setShown(j.gates?.length || 0); setJob(j); } else if (j.state === 'failed') setLast(j); }).catch(() => {}); }, [id]);
   // follow a proof under way
@@ -123,29 +126,31 @@ export function Crate({ row, kind = 'room', onChanged, onInstalled }) {
   const by = new Map(paper.map((g) => [g.id, g])); revealed.forEach((g) => by.set(g.id, g));
   const gates = [...by.values()], fails = gates.filter((g) => gateWord(g) === 'fail');
   const paperOk = row.paper ? row.paper.ok : !fails.length;
-  const working = workingOn(job), word = job ? (job.state === 'working' ? 'installing' : job.state) : row.state;
+  const working = workingOn(job), word = sealed ? 'proven' : job ? (job.state === 'working' || job.state === 'done' ? 'installing' : job.state) : row.state;
   const nPaper = paper.filter((g) => gateWord(g) === 'ok').length;
-  const say = row.broken && !job ? html`<span class="is-bad">${row.broken}</span>`
+  const next = job ? null : !paperOk ? row.paper?.next || row.next || null : last?.next || null;
+  const say = row.broken && !job ? html`<span class="is-bad">${next ? 'It cannot be read as a room.' : codeSpans(row.broken)}</span>`
     : job?.state === 'queued' ? `Queued to install${job.waiting_for ? `: ${job.waiting_for}` : ': next in line'}.`
     : job?.state === 'waiting' ? `Waiting to install: ${job.waiting_for || 'the cube is busy'}.`
-    : job ? html`<span class="is-live">${job.doing ? `In the cube: ${job.doing}` : 'In the cube'}</span>`
+    : sealed ? html`<span class="is-live">Proven, seal <b>${job.seal}</b>. Into the cube.</span>`
+    : job?.state === 'done' ? html`<span class="is-live">The gates in the cube report.</span>`
+    : job ? html`<span class="is-live">${job.doing ? `In the cube: ${job.doing}` : 'In the cube: starting'}</span>`
     : last ? html`Did not install ${ago(last.ended)}${fails.find((g) => g.stage === 'cube' || CUBE.includes(g.id)) ? html`: <b>${fails.find((g) => g.stage === 'cube' || CUBE.includes(g.id)).id}</b> failed` : last.note ? `: ${last.note}` : ''}.`
     : paper.length ? `On paper ${nPaper} of ${paper.length} pass.${paperOk ? ' Not tried in the cube yet.' : ''}` : '';
-  const next = job ? null : !paperOk ? row.paper?.next || row.next || null : last?.next || null;
   const changed = row.state === 'changed';
 
   if (stray) {
     return html`<article class="crate crate--stray" ref=${el}>
       <header class="crate-head"><span class="crate-kind">${row.form === 'folder' ? 'Folder' : 'File'}</span><span class="crate-state">not a room</span></header>
       <h3 class="crate-file">${row.name}</h3>
-      <p class="crate-why">${row.broken}</p>
+      <p class="crate-why">${codeSpans(row.broken)}</p>
       <p class="crate-path"><code>${row.source}</code></p>
     </article>`;
   }
   return html`<article class=${cx('crate', `crate--${kind}`, active && 'is-installing', job?.state === 'working' && 'is-working', row.broken && 'is-broken', changed && 'is-changed', fails.length && !job && 'has-fail')} ref=${el} data-crate=${id}>
     <header class="crate-head">
       <span class="crate-kind">${kind === 'room' ? `Room · ${PLACE[row.form] || row.form}` : 'Agent'}</span>
-      <span class=${cx('crate-state', changed && 'is-seam')}>${active && job.state === 'working' ? html`<${Lamp} state="live" pulse />` : ''}${changed && !job ? 'changed since it was installed' : word}</span>
+      <span class=${cx('crate-state', changed && 'is-seam')}>${active && !sealed && job.state !== 'queued' && job.state !== 'waiting' ? html`<${Lamp} state="live" pulse />` : ''}${changed && !job ? 'changed since it was installed' : word}</span>
     </header>
     <div class="crate-id">
       <div class="crate-names"><h3 class="crate-name" title=${id}>${id}</h3>${row.title && html`<p class="crate-title">${row.title}</p>`}</div>
@@ -156,11 +161,11 @@ export function Crate({ row, kind = 'room', onChanged, onInstalled }) {
     <${Fail} text=${act.err} />
     ${sure === 'delete' ? html`<${Confirm} say=${html`Delete <b>${fileOf(row)}</b>? It is removed from the ${kind === 'room' ? 'rooms' : 'agents'} folder for good.`} act="Delete" busy=${act.busy} onYes=${del} onNo=${() => setSure(null)} />`
       : html`<footer class="crate-acts">
-        ${!active && html`<${Btn} kind="lamp" icon="arrow" disabled=${act.busy || !!row.broken || !paperOk} onClick=${install} title=${row.broken ? row.broken : !paperOk ? 'Its gates on paper must pass first' : kind === 'room' ? 'Prove it in the cube: build it, then the idle subject, the reference and every decoy' : 'Install it'}>${last ? 'Install again' : 'Install'}<//>`}
-        ${active && html`<span class="crate-busy"><${Lamp} state="live" pulse />${job.state === 'working' ? `${(job.gates || []).filter((g) => g.stage === 'cube').length} of ${CUBE.length} in the cube` : job.state}</span>`}
+        ${!active && html`<${Btn} kind=${row.broken || !paperOk ? undefined : 'lamp'} icon="arrow" disabled=${act.busy || !!row.broken || !paperOk} onClick=${install} title=${row.broken ? row.broken : !paperOk ? 'Its gates on paper must pass first' : kind === 'room' ? 'Prove it in the cube: build it, then the idle subject, the reference and every decoy' : 'Install it'}>${last ? 'Install again' : 'Install'}<//>`}
+        ${active && html`<span class="crate-busy"><${Lamp} state=${sealed ? 'pass' : 'live'} pulse=${!sealed} />${sealed ? 'sealed' : job.state === 'working' || job.state === 'done' ? `${revealed.filter((g) => g.stage === 'cube' || CUBE.includes(g.id)).length} of ${CUBE.length} in the cube` : job.state}</span>`}
         ${kind === 'room' && !row.broken && html`<a class="link crate-read" href=${`#/room/${id}`}>Read it</a>`}
         <span class="crate-tools">
-          <a class="iconbtn" href=${api.fileUrl(kind, id)} download=${`${id}${kind === 'room' ? '.room.yaml' : '.agent.yaml'}`} aria-label=${`Download ${id} as one file`} title="Download as one file"><${Icon} name="down" size=${14} /></a>
+          <a class="iconbtn" href=${api.fileUrl(kind, id)} download=${`${id}${kind === 'room' ? '.room.yaml' : '.agent.yaml'}`} aria-label=${`Download ${id} as one file`} title="Download as one file"><${Icon} name="download" size=${14} /></a>
           <button type="button" class="iconbtn" disabled=${active || act.busy} onClick=${() => setSure('delete')} aria-label=${`Delete ${id}`} title="Delete"><${Icon} name="trash" size=${14} /></button>
         </span>
       </footer>`}
@@ -187,6 +192,9 @@ export function CubeCrate({ row, onChanged, arriving, cellRef }) {
   const failed = insp?.state === 'failed' ? insp.problem : null;
   return html`<article class=${cx('crate crate--cube', arriving && 'is-arriving', p.state === 'verified' && 'is-verified')} ref=${cellRef} data-cube=${id}>
     <div class="cube-cell">
+      <span class="cube-tools">
+        <a class="iconbtn" href=${api.fileUrl('room', id)} download=${`${id}.room.yaml`} aria-label=${`Download ${id} as one file`} title="Download as one file"><${Icon} name="download" size=${14} /></a>
+        <button type="button" class="iconbtn" disabled=${working || act.busy} onClick=${() => setSure('delete')} aria-label=${`Delete ${id}`} title="Delete"><${Icon} name="trash" size=${14} /></button></span>
       <a class="cube-num" href=${`#/room/${id}`} aria-label=${`Room ${row.number}: ${row.title}`}>${row.number}</a>
       <div class="cube-names">
         <h3 class="cube-title"><a href=${`#/room/${id}`}>${row.title || id}</a></h3>
@@ -206,13 +214,9 @@ export function CubeCrate({ row, onChanged, arriving, cellRef }) {
     ${sure === 'uninstall' ? html`<${Confirm} say=${html`Uninstall <b>${id}</b>? Its seal${w ? ' and the Warden\'s verdict are' : ' is'} removed and it goes back on the dock. Its file stays.`} act="Uninstall" busy=${act.busy} onYes=${uninstall} onNo=${() => setSure(null)} />`
       : sure === 'delete' ? html`<${Confirm} say=${html`Delete <b>${fileOf(row)}</b>? The room leaves the cube and its file is removed for good.`} act="Delete" busy=${act.busy} onYes=${del} onNo=${() => setSure(null)} />`
       : html`<footer class="crate-acts">
-        <${Btn} href=${`#/room/${id}`} icon="open">Dossier<//>
+        <${Btn} href=${`#/room/${id}`}>Dossier<//>
         ${!(w?.current && w.verdict === 'verified') && html`<${Btn} disabled=${working || act.busy} onClick=${ask} title="The Warden reads every file and tries to defeat the room on paper">${working ? 'Inspecting' : w?.current ? 'Ask again' : 'Ask the Warden'}<//>`}
-        <span class="crate-tools">
-          <a class="iconbtn" href=${api.fileUrl('room', id)} download=${`${id}.room.yaml`} aria-label=${`Download ${id} as one file`} title="Download as one file"><${Icon} name="down" size=${14} /></a>
-          <button type="button" class="crate-text" disabled=${working || act.busy} onClick=${() => setSure('uninstall')}>Uninstall</button>
-          <button type="button" class="iconbtn" disabled=${working || act.busy} onClick=${() => setSure('delete')} aria-label=${`Delete ${id}`} title="Delete"><${Icon} name="trash" size=${14} /></button>
-        </span>
+        <span class="crate-tools"><button type="button" class="crate-text" disabled=${working || act.busy} onClick=${() => setSure('uninstall')} title="Take it out of the cube: its seal is removed and it goes back on the dock">Uninstall</button></span>
       </footer>`}
   </article>`;
 }

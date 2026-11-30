@@ -8,6 +8,7 @@ import { api, FIXTURES } from '../lib/api.js';
 import { rooms, campaigns, session } from '../lib/store.js';
 import { Plate, Numeral, Icon, Btn, Seg, Switch, Lamp, Chip, Name } from '../components/ui.js';
 import { Loadouts, MODE, PRESET_NAME, specs } from '../components/loadouts.js';
+import { RoomMark, installed } from '../components/marks.js';
 import { usd, compact, ago, plural } from '../lib/fmt.js';
 import { claudeState } from './airlock.js';
 import { play } from '../lib/sound.js';
@@ -133,8 +134,13 @@ function SavePreset({ origin, changed, names, onSave }) {
   </div>`;
 }
 
+// `all` is every stock room that does not opt out (`all: false`); an added room is offered only once it is proven, in
+// its own group with its mark, and only by name. An unproven one is not offered at all: it waits on the Dock.
 export function LaunchView({ query }) {
-  const list = rooms.value;
+  const every = rooms.value;
+  const stock = useMemo(() => every.filter((r) => r.origin !== 'added'), [every]);
+  const added = useMemo(() => every.filter(installed).sort((a, b) => a.room - b.room), [every]);
+  const list = useMemo(() => [...stock, ...added], [stock, added]), inAll = useMemo(() => stock.filter((r) => r.all !== false), [stock]);
   const [form, setForm] = useState(() => { const f = BLANK(); if (query.room) f.tasks = [query.room]; return f; });
   const [latches, setLatches] = useState({}), [problems, setProblems] = useState({}), [forecast, setForecast] = useState(null), [state, setState] = useState('open'), [queued, setQueued] = useState(null), [presets, setPresets] = useState([]), [builtin, setBuiltin] = useState([]);
   const [dirty, setDirty] = useState(false), [sealError, setSealError] = useState(null), [read, setRead] = useState({}), [origin, setOrigin] = useState(null), [naming, setNaming] = useState(null);
@@ -166,9 +172,11 @@ export function LaunchView({ query }) {
     }, i * 380));
     setDirty(true); setProblems(e.problems || {}); if (e.forecast) setForecast(e.forecast);
   };
-  const all = form.tasks[0] === 'all', chosen = all ? list.map((r) => r.id) : form.tasks;
+  const all = form.tasks[0] === 'all', chosen = all ? inAll.map((r) => r.id) : form.tasks;
   useEffect(() => { const t = setTimeout(() => { api.forecast({ tasks: chosen, label: form.label, repeat: form.repeat }).then(setForecast).catch(() => {}); api.validate?.(form).then((v) => { setProblems(v.fields || {}); setRead(v.read || {}); }).catch(() => {}); }, 250); return () => clearTimeout(t); }, [JSON.stringify(form)]);
   const toggle = (id) => set('tasks', chosen.includes(id) ? chosen.filter((x) => x !== id) : list.map((r) => r.id).filter((x) => x === id || chosen.includes(x)));
+  const pick = (r) => html`<button type="button" key=${r.id} class=${cx('roompick-room', chosen.includes(r.id) && 'is-on')} aria-pressed=${String(chosen.includes(r.id))} onClick=${() => toggle(r.id)} title=${r.summary}>
+            <${Numeral} n=${r.designation} /><span class="roompick-title" title=${r.title}>${r.title}</span><span class="roompick-sub">${r.category} · ${r.limits.timeout_minutes} min${r.origin === 'added' ? html` <${RoomMark} room=${r} />` : r.all === false ? ' · not in all' : ''}</span></button>`;
   const sj = form.subject || {}, ad = form.agent.adapter, base = ad === 'reference' || ad === 'noop', dg = form.diagnostics || {};
   const setupLine = (Array.isArray(sj.setup) ? sj.setup.join(', ') : sj.setup) || (read.setup || []).join(', ');
   const filed = form.label || ((sj.harness || read.harness) && (sj.model || read.model) ? [sj.harness || read.harness, sj.model || read.model, setupLine].filter(Boolean).join(' / ') : base ? ad : '');
@@ -195,7 +203,7 @@ export function LaunchView({ query }) {
   return html`<div class="launch">
     <header class="page-head"><div><h1 class="stencil">Launch bay</h1><p class="page-sub">One campaign: a subject, the rooms it enters, and the terms. Nothing starts until you seal it. <a class="link" href="#/guide">How to run series that can be compared</a></p></div>
       ${(dirty || origin) && html`<${Btn} icon="x" onClick=${() => { setForm(BLANK()); setOrigin(null); setLatches({}); setDirty(false); setQueued(null); setSealError(null); setNaming(null); }}>Clear the form<//>`}</header>
-    <${Loadouts} presets=${[...builtin, ...presets]} history=${history} origin=${origin} total=${list.length} toForm=${presetForm} onLoadPreset=${pickPreset} onLoadHistory=${loadHistory} onRename=${renamePreset} onDelete=${deletePreset} />
+    <${Loadouts} presets=${[...builtin, ...presets]} history=${history} origin=${origin} total=${inAll.length} toForm=${presetForm} onLoadPreset=${pickPreset} onLoadHistory=${loadHistory} onRename=${renamePreset} onDelete=${deletePreset} />
     ${live && !live.model && html`<p class="clone-note is-bad" role="alert"><${Icon} name="warn" size=${14} /> The model server at ${live.url} did not say what it serves (${live.detail}), so the subject has no model name yet. Load the preset again once it answers, or name the model by hand.</p>`}
     ${origin?.kind === 'error' && html`<p class="clone-note is-bad" role="alert"><${Icon} name="warn" size=${14} /> That campaign could not be read (${origin.error}). The form is as it was.</p>`}
     <div class="launch-grid">
@@ -246,10 +254,11 @@ export function LaunchView({ query }) {
               <p class="field-note field--wide">If the watched server stops answering, the attempts under way are voided, not failed, and the campaign holds until it answers again.</p></div><//>
         </div>
       <//>`}
-      <${Plate} title=${html`<${Step} n=${base ? 2 : 3}>Rooms<//>`} meta=${`${chosen.length} of ${list.length} chosen`} actions=${html`<span class="chips"><${Chip} on=${all || chosen.length === list.length} onClick=${() => set('tasks', ['all'])}>all<//><${Chip} onClick=${() => set('tasks', [])}>none<//>${CATS.map((c) => html`<${Chip} onClick=${() => set('tasks', list.filter((r) => r.category === c || chosen.includes(r.id)).map((r) => r.id))}>+ ${c}<//>`)}</span>`}>
+      <${Plate} title=${html`<${Step} n=${base ? 2 : 3}>Rooms<//>`} meta=${`${chosen.length} of ${list.length} chosen`} actions=${html`<span class="chips"><${Chip} on=${all || (chosen.length === inAll.length && inAll.every((r) => chosen.includes(r.id)))} onClick=${() => set('tasks', ['all'])} title=${`every stock room in the full run: ${inAll.length}`}>all<//><${Chip} onClick=${() => set('tasks', [])}>none<//>${CATS.map((c) => html`<${Chip} onClick=${() => set('tasks', list.filter((r) => r.category === c || chosen.includes(r.id)).map((r) => r.id))}>+ ${c}<//>`)}</span>`}>
         <${Field} path="tasks" label="Rooms the subject enters" ...${F}>
-          <div class="roompick" id="f-tasks" role="group" aria-label="Rooms">${list.map((r) => html`<button type="button" key=${r.id} class=${cx('roompick-room', chosen.includes(r.id) && 'is-on')} aria-pressed=${String(chosen.includes(r.id))} onClick=${() => toggle(r.id)} title=${r.summary}>
-            <${Numeral} n=${r.designation} /><span class="roompick-title" title=${r.title}>${r.title}</span><span class="roompick-sub">${r.category} · ${r.limits.timeout_minutes} min</span></button>`)}</div><//>
+          <div class="roompick" id="f-tasks" role="group" aria-label="Rooms">${stock.map(pick)}</div>
+          ${added.length > 0 && html`<div class="roompick-group"><span class="label">Added rooms</span><span class="quiet">proven on the <a class="link" href="#/dock">Dock</a>; never part of <b>all</b>, so each is chosen by name</span></div>
+          <div class="roompick roompick--added" role="group" aria-label="Added rooms">${added.map(pick)}</div>`}<//>
       <//>
       <${Plate} title=${html`<${Step} n=${base ? 3 : 4}>Terms<//>`} meta="how many times, and how hard it is watched">
         <div class="fields fields--terms">

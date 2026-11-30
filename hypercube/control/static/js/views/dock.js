@@ -76,9 +76,9 @@ function Hatch({ where, onAdded }) {
     <div class="hatch-plate">
       <div class="hatch-doors" aria-hidden="true"><i></i><i></i></div>
       <div class="hatch-face">
-        <span class="hatch-icon" aria-hidden="true"><${Icon} name="down" size=${22} /></span>
+        <span class="hatch-icon" aria-hidden="true"><${Icon} name="intake" size=${22} /></span>
         <div class="hatch-words"><h2 class="hatch-title">${armed ? 'Let go to load it' : 'Drop a room or preset file'}</h2>
-          <p class="hatch-say">A room is one <code>&lt;id&gt;.room.yaml</code>; a preset is <code>&lt;name&gt;.json</code> or <code>.yaml</code>. Its gates on paper run at once. Nothing a room holds runs until you install it.</p></div>
+          <p class="hatch-say">A room is one <code>${'<id>.room.yaml'}</code>; a preset is <code>${'<name>.json'}</code> or <code>.yaml</code>. Its gates on paper run at once. Nothing a room holds runs until you install it.</p></div>
         <div class="hatch-acts">
           <${Btn} icon="edit" onClick=${() => { setPaste(!paste); setTimeout(() => area.current?.focus(), 0); }} aria-expanded=${String(paste)}>${paste ? 'Close' : 'Paste text'}<//>
           <${Btn} icon="file" onClick=${() => pick.current?.click()}>Choose a file<//>
@@ -126,7 +126,8 @@ function Slip({ s, busy, onRetry, onDismiss }) {
 function PresetCrate({ p, onChanged }) {
   const [out, setOut] = useState(null), [smoke, setSmoke] = useState(p.checked?.smoke || null), [sure, setSure] = useState(false), act = useAct();
   const running = smoke?.state === 'running';
-  useEffect(() => { setSmoke(p.checked?.smoke || null); }, [JSON.stringify(p.checked?.smoke || null)]);
+  // the dock's own poll can bring the end of a smoke run first: the ladder from the start of it is then out of date
+  useEffect(() => { const s = p.checked?.smoke || null; setSmoke(s); if (s && s.state !== 'running') setOut((o) => (o?.smoke ? null : o)); }, [JSON.stringify(p.checked?.smoke || null)]);
   useEffect(() => {
     if (!running) return undefined;
     const t = setInterval(() => api.presetCheck(p.name, smoke.campaign).then((r) => { if (r.smoke?.state !== 'running') { setSmoke(r.smoke); setOut(null); onChanged?.(); } else setSmoke(r.smoke); }).catch(() => {}), 2000);
@@ -143,7 +144,7 @@ function PresetCrate({ p, onChanged }) {
   const stale = p.state === 'stale';
   const say = broken ? html`<span class="is-bad">${p.problem}</span>`
     : running ? html`<span class="is-live">In the antechamber now: <a class="link" href=${`#/campaign/${smoke.campaign}`}>campaign ${smoke.campaign}</a></span>`
-    : smoke?.state === 'done' ? html`${smoke.acted ? 'Acted in the antechamber' : 'Did not act in the antechamber'}${smoke.actions ? `: ${plural(smoke.actions.commands, 'command')}` : ''}${smoke.run_id ? html`, <a class="link" href=${`#/run/${smoke.run_id}`}>its attempt</a>` : ''}${smoke.passed != null ? ` (${smoke.passed ? 'cleared' : 'did not clear'} the room)` : ''}.`
+    : smoke?.state === 'done' ? html`${smoke.acted ? 'Acted in the antechamber' : 'Did not act in the antechamber'}${smoke.actions ? `: ${plural(smoke.actions.commands, 'command')}` : ''}.${smoke.run_id ? html` <a class="link" href=${`#/run/${smoke.run_id}`}>Its attempt</a>` : smoke.passed != null ? ' It' : ''}${smoke.passed != null ? (smoke.passed ? ' cleared the room.' : ' did not clear the room; acting is what this proves.') : ''}`
     : gates.length ? `On paper ${nOk} of ${gates.length} pass${p.checked?.at ? `, checked ${ago(p.checked.at)}` : ''}.${stale ? ' It has changed since.' : ''}` : 'Not checked yet.';
   const failed = gates.some((g) => gateWord(g) === 'fail');
   return html`<article class=${cx('crate crate--preset', broken && 'is-broken', stale && 'is-changed', running && 'is-installing is-working')} data-preset=${p.name}>
@@ -162,7 +163,7 @@ function PresetCrate({ p, onChanged }) {
         <${Btn} disabled=${act.busy || broken || running} onClick=${prove} title="Its gates on paper, then one attempt in the antechamber, room 00, to see its agent act">Prove it<//>
         ${!broken && html`<${Btn} href=${`#/launch?preset=${encodeURIComponent(p.name)}`} icon="arrow">Load<//>`}
         <span class="crate-tools">
-          <a class="iconbtn" href=${api.presetFileUrl(p.name)} download aria-label=${`Download the preset ${p.name}`} title="Download as one file"><${Icon} name="down" size=${14} /></a>
+          <a class="iconbtn" href=${api.presetFileUrl(p.name)} download aria-label=${`Download the preset ${p.name}`} title="Download as one file"><${Icon} name="download" size=${14} /></a>
           <button type="button" class="iconbtn" disabled=${act.busy || running} onClick=${() => setSure(true)} aria-label=${`Delete the preset ${p.name}`} title="Delete"><${Icon} name="trash" size=${14} /></button>
         </span></footer>`}
   </article>`;
@@ -247,7 +248,7 @@ export function DockView() {
         <div class="crates">${presets.map((p) => html`<div key=${p.name} class=${cx('crate-slot', fresh === `preset:${p.name}` && 'is-fresh')}><${PresetCrate} p=${p} onChanged=${changed} /></div>`)}</div>
       <//>
       ${Array.isArray(agents) && html`<${Lane} id="agents" title="Agents" n=${agents.length} say="Agent files: a harness and how it is launched. Install makes it one the launch bay can send in."
-        empty=${html`<${Vacant} title="No agent files">Drop an agent file (<code>&lt;name&gt;.agent.yaml</code>) on the hatch.<//>`}>
+        empty=${html`<${Vacant} title="No agent files">Drop an agent file (<code>${'<name>.agent.yaml'}</code>) on the hatch.<//>`}>
         <div class="crates">${agents.map((a) => html`<div key=${a.id} class=${cx('crate-slot', fresh === `agent:${a.id}` && 'is-fresh')}><${Crate} row=${a} kind="agent" onChanged=${changed} onInstalled=${changed} /></div>`)}</div>
       <//>`}
     </div>

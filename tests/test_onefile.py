@@ -183,7 +183,7 @@ def test_a_new_one_file_room_points_at_the_file(capsys):
     fails = [x for x in out.splitlines() if x.startswith("  FAIL")]
     assert code == 1 and len(fails) == 1 and "yours" in fails[0]
     nxt = [x for x in out.splitlines() if x.startswith("NEXT:")][0]
-    assert "prompt:, files: fixtures/orders.csv, files: grader/truth.json" in nxt and f"(edit {src})" in nxt
+    assert "the text under `prompt`, files: fixtures/orders.csv, files: grader/truth.json" in nxt and f"(edit {src})" in nxt
     assert "one file" in out.splitlines()[0]
 
 

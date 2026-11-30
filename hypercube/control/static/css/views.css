@@ -7,7 +7,12 @@
 .roomrow { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px var(--s-4); border-top: 1px solid var(--seam); transition: background var(--d-latch); }
 .roomrow:hover, .roomrow.is-hot { background: var(--panel-2); box-shadow: inset 3px 0 0 var(--ink); }
 .roomrow.is-live { box-shadow: inset 3px 0 0 var(--lamp); } .roomrow.is-live em { color: var(--lamp); font-style: normal; }
-.roomrow-main { min-width: 0; display: grid; } .roomrow-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-13); } .roomrow-sub { font-size: var(--t-11); color: var(--ink-3); }
+.roomrow-main { min-width: 0; display: grid; } .roomrow-title { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--t-13); }
+.roomrow-title > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .roomrow-mark { flex: none; }
+.roomlist-sep { display: flex; justify-content: space-between; align-items: baseline; padding: 10px var(--s-4) 5px; border-top: 1px solid var(--seam); font: 500 var(--t-11) var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.roomlist-sep .link { text-transform: none; letter-spacing: 0; }
+.roomrow--entrance .numeral { opacity: .75; } .roomrow--annex { box-shadow: inset 2px 0 0 var(--ink-3); }
+.readout-mark { font: 500 var(--t-11) var(--f-mono); text-transform: none; letter-spacing: 0; vertical-align: 3px; margin-left: 8px; } .roomrow-sub { font-size: var(--t-11); color: var(--ink-3); }
 .roomrow-rec { display: flex; align-items: center; gap: 8px; font: 500 var(--t-12) var(--f-mono); }
 .cube-stage { min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: calc(100vh - var(--bar) - 48px); container-type: inline-size; }
 .cube-stage-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s-4); flex-wrap: wrap; }
@@ -15,9 +20,10 @@
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--t-11); color: var(--ink-3); } .legend span { display: inline-flex; align-items: center; gap: 6px; }
 
 /* the structure: CSS 3D. --s is a room's edge, --p the pitch between slots. Three faces per room. */
-.structure { position: relative; min-height: 430px; perspective: 1900px; --s: clamp(44px, 13.5cqw, 132px); --p: calc(var(--s) * 1.36); --rx: -27deg; --ry: -38deg; cursor: grab; touch-action: pan-y; user-select: none; }
+.structure { position: relative; min-height: 430px; perspective: 1900px; --S: clamp(44px, 13.5cqw, 132px); --s: var(--S); --se: calc(var(--S) * .6); --p: calc(var(--s) * 1.36); --rx: -27deg; --ry: -38deg; cursor: grab; touch-action: pan-y; user-select: none; }
 .structure.is-held { cursor: grabbing; }
-.structure-stage { position: absolute; left: 47%; top: 50%; transform-style: preserve-3d; transform: rotateX(var(--rx)) rotateY(var(--ry)); }
+.structure-stage { position: absolute; left: 47%; top: 50%; transform-style: preserve-3d; transform: rotateX(var(--rx)) rotateY(var(--ry)) translateX(calc(var(--annex, 0) * var(--p) * .62)); }
+.structure.has-annex { --S: clamp(40px, 11.5cqw, 120px); }
 .structure-spin { transform-style: preserve-3d; animation: sway 22s ease-in-out infinite alternate; }
 .structure.is-held .structure-spin { animation-play-state: paused; }
 @keyframes sway { from { transform: rotateY(-3.5deg); } to { transform: rotateY(3.5deg); } }
@@ -48,6 +54,24 @@
 .bay { width: var(--s); height: var(--s); left: calc(var(--s) / -2); top: calc(var(--s) / -2); transform: translate3d(var(--tx), calc(var(--ty) + var(--s) / 2 + 3px), var(--tz)) rotateX(90deg); border: 1px dashed #2f383e; pointer-events: none; }
 .bay--dock { border: 1px solid color-mix(in srgb, var(--lamp) 45%, transparent); background: repeating-linear-gradient(45deg, transparent 0 6px, color-mix(in srgb, var(--lamp) 12%, transparent) 6px 7px); }
 .rail { pointer-events: none; border: 0 solid #39434a; }
+/* the annex: a later addition bolted onto the left flank. Its rooms are bare plate with a row of rivets along the top
+   edge; they stand on their own deck, held to the structure by two girders. */
+.room3d--annex .face { background: #1b2125; border-color: #55626a; }
+.room3d--annex .face--front { box-shadow: inset 0 calc(var(--s) * .07) 0 #262e33, inset 0 calc(var(--s) * .075) 0 #55626a; padding-top: 16%; }
+.room3d--annex .face--top { background: repeating-linear-gradient(90deg, #232b30 0 calc(var(--s) * .12), #20272c calc(var(--s) * .12) calc(var(--s) * .125)); }
+.room3d--annex .face b { font-size: calc(var(--s) * .34); letter-spacing: -.02em; } .room3d--annex .face--top b { font-size: calc(var(--s) * .3); }
+.annex-deck, .annex-beam { position: absolute; transform-style: preserve-3d; pointer-events: none; }
+.annex-deck { width: calc(var(--s) * 1.24); height: calc(var(--p) * 2 + var(--s) * 1.24); left: calc(var(--s) * -.62); top: calc((var(--p) * 2 + var(--s) * 1.24) / -2);
+  transform: translate3d(calc((var(--x) - 1) * var(--p)), calc(var(--p) * .5 + var(--s) / 2 + 4px), calc(var(--p) * -.25)) rotateX(90deg);
+  border: 1px solid #3a454c; background: repeating-linear-gradient(0deg, transparent 0 calc(var(--p) - 1px), #2c353b calc(var(--p) - 1px) var(--p)), #0f1316; }
+.annex-beam { width: calc(var(--x) * var(--p) * -1); height: calc(var(--s) * .16); left: 0; top: calc(var(--s) * -.08); border: 2px solid #4a565d; background: repeating-linear-gradient(90deg, #2a3237 0 6px, #4a565d 6px 8px);
+  transform: translate3d(calc((var(--x) - 1) * var(--p)), calc(var(--p) * .5 + var(--s) / 2 + 5px), calc((var(--z) - 1.25) * var(--p))) rotateX(90deg); }
+/* room 00, the antechamber: the small room at the front corner where a subject comes in; not one of the traps */
+.room3d--entrance { --s: var(--se); transform: translate3d(var(--tx), calc(var(--ty) + (var(--S) - var(--se)) / 2 - var(--lift, 0px)), var(--tz)); }
+.room3d--entrance .face { background: #14191c; border-color: #4a565d; } .room3d--entrance .face--front { padding: 10%; } .room3d--entrance .face b { font-size: calc(var(--s) * .42); color: #aab3b1; }
+.room3d--entrance .face-cat { font-size: calc(var(--s) * .12); letter-spacing: .08em; }
+.bay--entrance { width: calc(var(--se) * 1.3); height: calc(var(--se) * 1.3); left: calc(var(--se) * -.65); top: calc(var(--se) * -.65); border: 1px solid #39434a;
+  background: repeating-linear-gradient(45deg, transparent 0 5px, #232b30 5px 6px); transform: translate3d(var(--tx), calc(var(--ty) + var(--S) / 2 + 3px), var(--tz)) rotateX(90deg); }
 .rail--x { width: calc(var(--p) * 2 + var(--s) * 1.3); height: calc(var(--s) * .56); left: calc(var(--p) * -1 - var(--s) * .65); top: calc(var(--s) * -.28); border-top-width: 3px; border-bottom-width: 3px; transform: translate3d(0, calc(var(--ty) + var(--s) / 2 + 5px), var(--tz)) rotateX(90deg); }
 .rail--z { --y: 1; width: calc(var(--s) * .56); height: calc(var(--p) * 1.1); left: calc(var(--s) * -.28); top: calc(var(--p) * -.55); border-left-width: 3px; border-right-width: 3px; border-color: color-mix(in srgb, var(--lamp) 40%, #39434a); transform: translate3d(var(--tx), calc(var(--ty) + var(--s) / 2 + 5px), calc(1.3 * var(--p))) rotateX(90deg); }
 
@@ -317,7 +341,7 @@
   .run-lower { grid-template-columns: minmax(0, 1fr); } .launch-grid { grid-template-columns: minmax(0, 1fr); } .launch-side { position: static; height: auto; } .intercom { height: 380px; }
 }
 @media (max-width: 720px) {
-  .cube-view { grid-template-columns: minmax(0, 1fr); } .cube-stage { min-height: 0; grid-row: 1; } .structure { min-height: 330px; --s: clamp(40px, 13.5cqw, 64px); }
+  .cube-view { grid-template-columns: minmax(0, 1fr); } .cube-stage { min-height: 0; grid-row: 1; } .structure { min-height: 330px; --S: clamp(40px, 13.5cqw, 64px); } .structure.has-annex { --S: clamp(34px, 11cqw, 56px); }
   .structure-stage { left: 46%; top: 55%; }
   .legend { display: none; }
   .run-head { grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3); align-items: start; } .run-head > .run-back { display: none; } .run-head .numeral--xl { font-size: 44px; } .run-id h1 { font-size: var(--t-20); text-wrap: wrap; }

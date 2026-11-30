@@ -501,3 +501,37 @@ def test_a_pasted_room_cannot_unfold_into_more_than_it_holds(dock):
     r = c.post("/api/rooms", json={"text": nest + "prompt: |\n  x\n"})
     assert r.status_code == 422 and "alias" in r.json()["error"]
     assert not list(settings.rooms_dir.glob("*.room.yaml"))
+
+
+# ---------------- what the interface reads: decoys by name, marks, the Dock page ----------------
+def test_a_rooms_standing_names_its_decoys_and_the_proof_runs_they_failed_in(dock):
+    c, _ = dock
+    assert c.post("/api/rooms", json={"text": GUIDE_ROOM}).status_code == 201
+    root = settings.rooms_dir / onefile.UNPACKED / "add-the-column"
+    names = sorted(p.stem for p in (root / "solution" / "decoys").glob("*.sh"))
+    assert names
+    # unproven: the decoys by name, and no runs
+    prov = c.get("/api/tasks/add-the-column").json()["provenance"]
+    assert prov["state"] == "draft" and prov["decoys"] == [{"name": n, "runs": []} for n in names]
+    # proven: each with the runs its seal records
+    seal("add-the-column", {"idle": ["r-idle"], "reference": ["r-ref"], "decoys": {names[0]: ["r-d1", "r-d2"]}})
+    prov = c.get("/api/tasks/add-the-column").json()["provenance"]
+    assert prov["state"] == "proven" and prov["decoys"][0] == {"name": names[0], "runs": ["r-d1", "r-d2"]}
+    # a stock room has none, and the key is there all the same
+    assert c.get("/api/tasks/calc-web").json()["provenance"]["decoys"] == []
+
+
+def test_the_dock_page_its_marks_and_the_verified_token_are_wired_in():
+    static = PACKAGE_DIR / "control" / "static"
+    app = (static / "js" / "app.js").read_text()
+    assert "DockView" in app and "/^\\/dock$/" in app and "'#/dock'" in app
+    assert 'href="css/dock.css"' in (static / "index.html").read_text()
+    tokens = (static / "css" / "tokens.css").read_text()
+    assert tokens.count("--verified:") == 2    # the machine world and the room world
+    # the solid blue is the verified mark's alone: no other rule paints with it
+    for css in static.glob("css/*.css"):
+        for line in css.read_text().splitlines():
+            if "var(--verified)" in line:
+                assert ".xmark" in line, (css.name, line)
+    for page in ("views/cube.js", "views/room.js", "views/launch.js", "components/loadouts.js", "views/dock.js"):
+        assert "marks.js" in (static / "js" / page).read_text(), page

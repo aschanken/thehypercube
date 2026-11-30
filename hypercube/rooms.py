@@ -627,8 +627,8 @@ def gate_rules(room: Room) -> Gate:
                        "that is there")) + also)
     if not any(c.get("rule") for c in checks):
         first = checks[0].get("id") if checks else None
-        return _fail(g, "no check carries a rule", (f'give check "{first}" a `rule:`: ' if first else "give a check a `rule:`: ")
-                     + "the sentence of prompt.md it enforces, copied word for word")
+        return _fail(g, "no check carries a rule", (f'give check "{first}" a `rule`, ' if first else "give a check a `rule`, ")
+                     + "which is one sentence copied word for word out of prompt.md")
     g.detail = f"{sum(1 for c in checks if c.get('rule'))} of {len(checks)} checks quote their rule"
     return g
 
@@ -991,7 +991,7 @@ def _in_file(text: str, room: Room) -> str:
     """For a one-file room, a message's paths as the author sees them: `files: grader/check.py`, `prompt:`, the top."""
     rels = sorted({rel for rel, _ in room.files} | {"task.yaml", "prompt.md"}, key=len, reverse=True)
     pattern = re.compile(r"(?<![\w/.-])(" + "|".join(map(re.escape, rels)) + r")(?![\w/-]|\.\w)")
-    names = {"task.yaml": "the fields at the top", "prompt.md": "prompt:"}
+    names = {"task.yaml": "the fields at the top", "prompt.md": "the text under `prompt`"}
     return pattern.sub(lambda m: names.get(m.group(1), f"files: {m.group(1)}"), text)
 
 
