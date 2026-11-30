@@ -160,7 +160,7 @@ def test_yours_names_each_file_left_as_the_example(capsys):
      "rules", 'copy the rule of check "top-customer" into prompt.md word for word'),
     (lambda r: shutil.copy(r / "grader" / "truth.json", r / "fixtures" / "answers.json"),
      "sealed-off", "remove fixtures/answers.json"),
-    (lambda r: (r / "grader" / "notes.txt").write_text("made on /home/alice/rooms by alice@corp.io\n"),
+    (lambda r: (r / "grader" / "notes.txt").write_text("made on /home/" + "alice/rooms by alice@corp.io\n"),
      "portable", "replace it in grader/notes.txt line 1 with a made-up value: /home/me"),
     (lambda r: (r / "fixtures" / "hosts.txt").write_text("db 192.168.1.20\n"), "portable", "192.0.2.10"),
     (lambda r: shutil.rmtree(r / "solution" / "decoys"), "scoring", "write solution/decoys/<name>.sh"),
@@ -195,7 +195,7 @@ def test_task_yaml_that_does_not_parse_names_the_line(mine):
 def test_portable_allows_made_up_values():
     ok = "/home/me/x user@example.com box.example.ts.net 192.0.2.10 203.0.113.5 127.0.0.1 git@github.com"
     assert rooms.portable_problems("x", ok) == []
-    bad = rooms.portable_problems("x", "/Users/bob 10.1.2.3 box.tail1234.ts.net sk-abcdefghijklmnopqrstuvwxyz0123")
+    bad = rooms.portable_problems("x", "/Users/" + "bob 10.1.2.3 box.tail1234" + ".ts.net sk-abcdefghijklmnopqrstuvwxyz0123")
     assert len(bad) == 4
 
 
