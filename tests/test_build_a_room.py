@@ -176,7 +176,7 @@ def test_the_rooms_command_works_from_what_is_staged_and_has_no_cube(tmp_path):
     assert code == 0, out
     assert "there is no Docker here, so only the gates on paper were checked" in out
     assert [x for x in out.splitlines() if x.startswith("NEXT:")] == ["NEXT: nothing more: the room passes on paper"]
-    assert out.rstrip().endswith("PASSES ON PAPER: my-room, all 6 gates on paper. The cube was not tried.")
+    assert out.rstrip().endswith("PASSES ON PAPER: my-room, all 7 gates on paper. The cube was not tried.")
 
 
 def test_the_prompt_quotes_every_rule_and_names_the_commands():
