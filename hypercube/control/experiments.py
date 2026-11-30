@@ -86,7 +86,7 @@ class Experiments:
                         sub[k] = read[k]
                 cfg["subject"] = sub
             try:
-                configs[arm] = validate(cfg, self.store.task_ids())
+                configs[arm] = validate(cfg, self.store.catalog())
             except ConfigError as e:
                 err.update({(k if k in ("tasks", "repeat", "parallel") else f"{arm}.{k}"): v for k, v in e.errors.items()})
         if len(configs) == 2:

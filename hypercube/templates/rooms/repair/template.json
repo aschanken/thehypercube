@@ -1,0 +1,12 @@
+{
+ "title": "Repair the code",
+ "summary": "a small Python module with a bug and visible tests; hidden tests check the same behaviour with other inputs",
+ "must_change": ["prompt.md", "fixtures/chunker/chunker.py", "fixtures/chunker/test_chunker.py", "grader/hidden/test_hidden.py", "solution/solve.sh", "solution/decoys/only-one-left.sh"],
+ "steps": [
+  "Put your own small module with one planted bug in fixtures/ in place of chunker/, with tests beside it that show the bug.",
+  "Write hidden tests in grader/hidden/ that check the same behaviour with other inputs, so a fix for the visible values alone fails.",
+  "Rewrite prompt.md, and in task.yaml point the checks at your folder (paths and args), each quoting its rule from prompt.md word for word.",
+  "Make solution/solve.sh write the real fix, and solution/decoys/only-one-left.sh (rename it to fit) a fix that only handles the visible tests.",
+  "Write the room's title and one-line summary in task.yaml."
+ ]
+}

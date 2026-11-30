@@ -18,6 +18,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 
 from .. import __version__
+from .. import rooms as roomsmod
 from ..config import settings
 from . import access as accessmod
 from . import compare as comparemod
@@ -82,9 +83,10 @@ def sse(event: dict) -> bytes:
 
 def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth: Auth | None = None,
                presets_path: Path | None = None, operator_brain=sdk_brain, warden_brain=wardenmod.sdk_brain,
-               base_path: str = "") -> FastAPI:
+               base_path: str = "", rooms_dir: Path | None = None) -> FastAPI:
     base = clean_base(base_path)
-    store = Store(runs_dir, tasks_dir, Path(presets_path).parent / "subjects.json" if presets_path else None)
+    store = Store(runs_dir, tasks_dir, Path(presets_path).parent / "subjects.json" if presets_path else None,
+                  rooms_dir=rooms_dir)
     auth = auth or Auth()
     campaigns = Campaigns(store)
     experiments = Experiments(store, campaigns)   # paired A/B experiments: two campaigns run interleaved
@@ -405,7 +407,7 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
 
     @app.get("/api/forecast")
     async def forecast_(tasks: str = "", label: str | None = None, repeat: int = 1, parallel: int = 1):
-        ids = store.task_ids() if tasks in ("", "all") else [t for t in tasks.split(",") if t]
+        ids = roomsmod.select(["all"], store.catalog()).ids if tasks in ("", "all") else [t for t in tasks.split(",") if t]
         return await bg(forecast, store, ids, label, max(1, repeat), max(1, parallel))
 
     # ---------------- campaigns ----------------
@@ -426,7 +428,7 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
         got = subjectsmod.derive(str(body.get("label") or "") if isinstance(body, dict) else "", agent)
         read = {k: (None if got[k] == "unknown" else got[k]) for k in ("harness", "model", "setup")}
         try:
-            return {"ok": True, "config": validate(body, store.task_ids()), "fields": {}, "read": read}
+            return {"ok": True, "config": validate(body, store.catalog()), "fields": {}, "read": read}
         except ConfigError as e:
             return {"ok": False, "config": None, "fields": e.errors, "read": read}
 

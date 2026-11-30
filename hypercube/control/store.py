@@ -19,6 +19,7 @@ from pathlib import Path
 
 from .. import html_report
 from .. import metrics as metricsmod
+from .. import rooms as roomsmod
 from .. import task as taskmod
 from ..config import settings
 from ..report import short_agent
@@ -101,10 +102,12 @@ def subject_of(label, agent: dict | None) -> str:
 
 
 class Store:
-    def __init__(self, runs_dir: Path | None = None, tasks_dir: Path | None = None, names_path: Path | None = None):
+    def __init__(self, runs_dir: Path | None = None, tasks_dir: Path | None = None, names_path: Path | None = None,
+                 rooms_dir: Path | None = None):
         self.names = subjectsmod.Names(names_path)
         self.runs_dir = Path(runs_dir or settings.runs_dir)
         self.tasks_dir = Path(tasks_dir or settings.tasks_dir)
+        self.rooms_dir = Path(rooms_dir or settings.rooms_dir)   # added rooms (hypercube/rooms.py), never tracked
         self._runs: dict[str, tuple[tuple, dict]] = {}
         self._tasks: tuple[tuple, list[taskmod.Task]] | None = None
         self._tapes: dict[str, tuple[tuple, dict]] = {}   # finished runs' tapes, by the trace they were read from
@@ -579,20 +582,24 @@ class Store:
 
     # ---------------- tasks ----------------
     def _load_tasks(self) -> list[taskmod.Task]:
+        from .. import onefile
         sig = tuple(sorted((p.parent.name, p.stat().st_mtime_ns) for p in self.tasks_dir.glob("*/task.yaml")))
-        if self._tasks and self._tasks[0] == sig:
+        added_sig = tuple(sorted((str(p.relative_to(self.rooms_dir)), p.stat().st_mtime_ns)
+                                 for pat in ("*/task.yaml", "*" + onefile.SUFFIX) for p in self.rooms_dir.glob(pat))) \
+            if self.rooms_dir.is_dir() else ()
+        if self._tasks and self._tasks[0] == (sig, added_sig):
             return self._tasks[1]
         tasks = []
         for name, _ in sig:
             try:
-                tasks.append(taskmod.load(self.tasks_dir / name))
+                tasks.append(taskmod.load(self.tasks_dir / name, origin="stock"))
             except taskmod.TaskError:
                 continue  # a broken task must not take the interface down; `hypercube list` reports it
-        taken = {t.spec.get("room") for t in tasks}
-        spare = (n for n in range(1, len(tasks) * 2 + 2) if n not in taken)
-        self._rooms = {t.id: t.spec.get("room") or next(spare) for t in tasks}   # unnumbered rooms take the gaps, in id order
-        tasks.sort(key=lambda t: self._rooms[t.id])
-        self._tasks = (sig, tasks)
+        self.room_problems: list[dict] = []
+        tasks += taskmod.added(self.rooms_dir, {t.id for t in tasks}, self.room_problems)   # broken ones: `room list`
+        self._rooms = roomsmod.numbers(tasks)   # unnumbered rooms take the gaps: stock from 1, added from 101
+        tasks.sort(key=lambda t: (self._rooms[t.id], t.id))
+        self._tasks = ((sig, added_sig), tasks)
         return tasks
 
     def room(self, task_id: str | None) -> int | None:
@@ -612,7 +619,8 @@ class Store:
             by.setdefault(r["subject"], []).append(r)
         occupied = [r for r in runs if r["task"] == t.id and r["live"]]
         return {
-            "id": t.id, "room": self.room(t.id), "title": t.spec["title"], "summary": t.spec.get("summary"), "category": t.spec["category"],
+            "id": t.id, "room": self.room(t.id), "origin": t.origin, "template": t.template, "all": t.in_all,
+            "form": t.form, "provenance": roomsmod.state(t), "title": t.spec["title"], "summary": t.spec.get("summary"), "category": t.spec["category"],
             "difficulty": t.spec["difficulty"], "tags": t.spec.get("tags") or [], "status": t.status, "version": t.version,
             "limits": t.limits, "resources": t.resources, "network": t.network,
             "pass_threshold": t.grading["pass_threshold"], "restart": bool(t.grading["restart"]),
@@ -654,6 +662,10 @@ class Store:
 
     def task_ids(self) -> list[str]:
         return [t.id for t in self._load_tasks() if t.status == "ready"]
+
+    def catalog(self) -> "roomsmod.Catalog":
+        """What `all`, `added` and room names choose from (hypercube/rooms.py `select`), with each added room's proof."""
+        return roomsmod.Catalog.from_tasks(self._load_tasks())
 
 
 def _subject_report(label: str) -> str | None:

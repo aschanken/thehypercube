@@ -14,10 +14,23 @@ from . import task as taskmod
 from .config import settings
 
 
-def _tasks(names: list[str]) -> list[taskmod.Task]:
-    if not names or names == ["all"]:
-        return taskmod.discover()
-    return [taskmod.load(n) for n in names]
+def _tasks(names: list[str], note_unproven: bool = False) -> list[taskmod.Task]:
+    """Rooms by name or selector (`all`, `added`; hypercube/rooms.py `select`, shared with campaigns). By hand an added
+    room that is not proven may run; `note_unproven` says so on stderr. A name that is no room's is tried as a folder."""
+    from . import rooms
+    found = {t.id: t for t in taskmod.discover()}
+    sel = rooms.select(names or ["all"], rooms.Catalog.from_tasks(list(found.values())), allow_unproven=True)
+    if sel.empty_added:
+        print('note: `added` names no proven room yet (see "hypercube room list")', file=sys.stderr)
+    if note_unproven:
+        for i in sel.unproven:
+            print(f'note: {i} is an added room that is not proven yet ("hypercube room check {i}"); running it by hand anyway',
+                  file=sys.stderr)
+    picked = {i: found[i] for i in sel.ids}
+    for n in sel.unknown:   # unready rooms by name, and folders
+        t = found.get(n) or taskmod.load(n)
+        picked.setdefault(t.id, t)
+    return list(picked.values())
 
 
 def cmd_list(a):
@@ -183,7 +196,7 @@ def cmd_run(a):
     from . import pausing
 
     jobs = []
-    for t in _tasks(a.tasks):
+    for t in _tasks(a.tasks, note_unproven=True):
         if t.status != "ready":
             print(f"skip {t.id} ({t.status})")
             continue
@@ -611,6 +624,8 @@ def build_parser():
     p = argparse.ArgumentParser(prog="hypercube", description="Sandboxed, fully logged agent evaluation suite")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="list tasks").set_defaults(fn=cmd_list)
+    from . import rooms
+    rooms.register(sub)
     dc = sub.add_parser("doctor", help="check docker, images and optional tools")
     dc.add_argument("--security", action="store_true",
                     help="instead, try the sandbox's guarantees from inside throwaway rooms (no route out offline, the proxy's "

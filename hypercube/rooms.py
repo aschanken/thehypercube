@@ -27,6 +27,7 @@ from pathlib import Path
 import yaml
 
 from . import __version__
+from . import onefile
 from . import task as taskmod
 from .config import PACKAGE_DIR, settings
 
@@ -42,10 +43,11 @@ RESERVED = ("all", "added")   # selectors, so never a room's id
 DECOY = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 PLACEHOLDER = re.compile(r"__ROOM_[A-Z]+__")
 TODO = re.compile(r"\bTODO\b")
+GENERIC = {"solve", "prompt", "truth", "task", "test", "tests", "check", "sample", "fixtures", "grader", "solution",
+           "decoys", "hidden", "examples"}
 UNTRUSTED_MINUTES = 5         # --untrusted: each proof run's time limit
 UNTRUSTED_BYTES = 5 * 1024 * 1024
-STANDARD_DOCKERFILE = ("# The room's image: the shared base. Everything the subject sees arrives from fixtures/ at the start.\n"
-                       "ARG HC_BASE\nFROM ${HC_BASE}\nRUN rm -rf /workspace/* && mkdir -p /workspace\n")
+STANDARD_DOCKERFILE = onefile.STANDARD_DOCKERFILE
 PAPER = ("shape", "yours", "rules", "sealed-off", "portable", "scoring")
 CUBE = ("builds", "idle-fails", "reference-passes", "decoys-fail", "steady")
 
@@ -53,7 +55,7 @@ CUBE = ("builds", "idle-fails", "reference-passes", "decoys-fail", "steady")
 # ---------------- the files of a room ----------------
 def _skipped(rel: str) -> bool:
     parts = rel.split("/")
-    return rel in (SEAL, WARDEN) or "__pycache__" in parts or rel.endswith(".pyc")
+    return rel in (SEAL, WARDEN, onefile.MARKER) or "__pycache__" in parts or rel.endswith(".pyc")
 
 
 def walk(root: Path) -> list[tuple[str, Path]]:
@@ -116,7 +118,8 @@ def _json(p: Path) -> dict | None:
 def state(task: taskmod.Task) -> dict:
     """The single source of a room's standing. Words: stock, draft (no seal), seal broken (edited since), proven,
     verified (proven, and the Warden's verdict is `verified` for this exact hash)."""
-    base = {"origin": task.origin, "template": task.template, "proven": True, "seal": None, "stale": False,
+    base = {"origin": task.origin, "template": task.template, "form": task.form,
+            "source": str(task.source or task.root), "proven": True, "seal": None, "stale": False,
             "proved_at": None, "gates": [], "warden": None, "state": "stock"}
     if task.origin != "added":
         return base
@@ -146,19 +149,28 @@ def numbers(tasks: list[taskmod.Task]) -> dict[str, int]:
             for t in tasks}
 
 
-def _declared_numbers() -> dict[int, str]:
-    """{number: id} as written in every task.yaml, stock and added, broken or not."""
-    out = {}
-    for folder in (settings.tasks_dir, settings.rooms_dir):
-        if not Path(folder).is_dir():
-            continue
-        for y in sorted(Path(folder).glob("*/task.yaml")):
+def _declared_numbers_all() -> list[tuple[int, str]]:
+    """Every (number, id) written in a task.yaml or a one-file room, stock and added, broken or not, duplicates kept
+    (so a clash can be named)."""
+    out = []
+    for folder, pattern in ((settings.tasks_dir, "*/task.yaml"), (settings.rooms_dir, "*/task.yaml"),
+                            (settings.rooms_dir, "*" + onefile.SUFFIX)):
+        for y in sorted(Path(folder).glob(pattern)) if Path(folder).is_dir() else []:
+            if y.name.startswith(".") or y.parent.name.startswith("."):
+                continue
             try:
                 m = re.search(r"^room:\s*(\d+)\s*(#.*)?$", y.read_text(), re.M)
             except OSError:
                 continue
             if m:
-                out.setdefault(int(m.group(1)), y.parent.name)
+                out.append((int(m.group(1)), y.parent.name if y.name == "task.yaml" else y.name[: -len(onefile.SUFFIX)]))
+    return out
+
+
+def _declared_numbers() -> dict[int, str]:
+    out = {}
+    for n, i in _declared_numbers_all():
+        out.setdefault(n, i)
     return out
 
 
@@ -247,8 +259,9 @@ def render(text: str, room_id: str, title: str, number: int, yaml_file: bool) ->
             .replace("__ROOM_TITLE__", json.dumps(title) if yaml_file else title))
 
 
-def new(room_id: str, template: str = "answer", title: str | None = None) -> dict:
-    """Copy a template into the added-rooms folder, fill its placeholders, give it the next free number."""
+def new(room_id: str, template: str = "answer", title: str | None = None, one_file: bool = False) -> dict:
+    """Copy a template into the added-rooms folder, fill its placeholders, give it the next free number. With
+    `one_file` the room is written as one text file, <id>.room.yaml, instead of a folder."""
     if len(room_id) > ID_MAX or not ID.match(room_id):
         raise ValueError(f"{room_id!r} cannot be a room id: use lower-case letters, digits and dashes, starting with a "
                          f"letter or digit, at most {ID_MAX} characters (such as parcel-sort)")
@@ -260,8 +273,11 @@ def new(room_id: str, template: str = "answer", title: str | None = None) -> dic
     if (Path(settings.tasks_dir) / room_id).exists():
         raise ValueError(f"{room_id!r} is a stock room already: pick another id")
     dest = Path(settings.rooms_dir) / room_id
-    if dest.exists():
-        raise ValueError(f"{room_id!r} exists already, at {dest}: check it with `hypercube room check {room_id}`, or pick another id")
+    one = Path(settings.rooms_dir) / (room_id + onefile.SUFFIX)
+    for there in (dest, one):
+        if there.exists():
+            raise ValueError(f"{room_id!r} exists already, at {there}: check it with `hypercube room check {room_id}`, "
+                             "or pick another id")
     title = (title or "").strip() or default_title(room_id)
     number = next_number()
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -276,8 +292,19 @@ def new(room_id: str, template: str = "answer", title: str | None = None) -> dic
         out = render(text, room_id, title, number, yaml_file=rel == "task.yaml")
         if out != text:
             p.write_text(out)
-    tmp.rename(dest)
-    return {"id": room_id, "dir": dest, "template": template, "number": number, "title": title, "steps": tpl.get("steps") or []}
+    if one_file:
+        try:
+            text = onefile.pack(tmp)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        part = one.with_name(f".{one.name}.new")
+        part.write_text(text)
+        part.rename(one)
+        dest = one
+    else:
+        tmp.rename(dest)
+    return {"id": room_id, "dir": dest, "template": template, "number": number, "title": title,
+            "steps": tpl.get("steps") or [], "form": "file" if one_file else "folder"}
 
 
 # ---------------- the gates ----------------
@@ -327,6 +354,9 @@ class Room:
     task: taskmod.Task | None = None
     load_error: str | None = None
     files: list[tuple[str, Path]] = field(default_factory=list)
+    form: str = "folder"
+    source: Path | None = None
+    clash: str | None = None      # the same id as a folder and as a one-file room
 
     @property
     def id(self) -> str:
@@ -368,6 +398,8 @@ def gather(root: Path, origin: str, untrusted: bool = False) -> Room:
 
 def gate_shape(room: Room) -> Gate:
     g = Gate("shape", "paper")
+    if room.clash:
+        return _fail(g, room.clash, "remove one of them: keep either the folder or the .room.yaml file")
     if room.load_error:
         msg = room.load_error
         if "prompt.md missing" in msg:
@@ -400,20 +432,6 @@ def gate_shape(room: Room) -> Gate:
     return g
 
 
-def _declared_numbers_all() -> list[tuple[int, str]]:
-    """Every (number, id) written in a task.yaml, duplicates kept, so a clash can be named."""
-    out = []
-    for folder in (settings.tasks_dir, settings.rooms_dir):
-        for y in sorted(Path(folder).glob("*/task.yaml")) if Path(folder).is_dir() else []:
-            try:
-                m = re.search(r"^room:\s*(\d+)\s*(#.*)?$", y.read_text(), re.M)
-            except OSError:
-                continue
-            if m:
-                out.append((int(m.group(1)), y.parent.name))
-    return out
-
-
 def gate_yours(room: Room) -> Gate:
     g = Gate("yours", "paper")
     if room.origin != "added":
@@ -434,6 +452,25 @@ def gate_yours(room: Room) -> Gate:
                 unchanged.append(rel)
     if unchanged:
         problems.append(f"{len(unchanged)} of {len(tpl['must_change'])} files are still the template's example")
+    leftovers = []   # the example's names, gone from the room, still named where the room is wired together
+    if tpl and not unchanged:
+        gone = [rel for rel in tpl.get("must_change") or [] if not (room.root / rel).exists()]
+        stems = set()
+        for rel in gone:
+            stems.add(Path(rel).stem)
+            if not (room.root / Path(rel).parent).exists():   # a folder of the example, renamed
+                stems.add(Path(rel).parent.name)
+        stems = {x for x in stems if len(x) >= 4 and x not in GENERIC}
+        for where in ("task.yaml", "solution/solve.sh"):
+            text = room.text(where) or ""
+            for stem in sorted(stems):
+                if re.search(rf"(?<![A-Za-z0-9]){re.escape(stem)}(?![A-Za-z0-9])", text):
+                    leftovers.append((where, stem))
+    if leftovers:
+        where, stem = leftovers[0]
+        problems.append(f"{where} still names {stem}, the template's example{_more(leftovers)}")
+        todo.append(f"in {where}, change every {stem} to the name you gave it in your own room"
+                    + ("" if len(leftovers) == 1 else f" (and also: {', '.join(f'{s} in {w}' for w, s in leftovers[1:])})"))
     for what, value in (("title", spec.get("title")), ("summary", spec.get("summary"))):
         v = str(value or "").strip()
         if not v:
@@ -470,9 +507,12 @@ def gate_rules(room: Room) -> Gate:
         return _fail(g, f'check "{untitled[0]}" has no title{_more(untitled)}',
                      f'give check "{untitled[0]}" a title in task.yaml: a few words on what it checks')
     if missing:
+        names = ", ".join(f'"{m}"' for m in missing)
         return _fail(g, f'check "{missing[0]}": its rule is not a sentence in prompt.md{_more(missing)}',
-                     f'copy the rule of check "{missing[0]}" into prompt.md word for word, or change the rule to a sentence '
-                     "that is there")
+                     (f'copy the rule of check {names} into prompt.md word for word, or change the rule to a sentence '
+                      "that is there") if len(missing) == 1 else
+                     (f"copy the rules of checks {names} into prompt.md word for word, or change each rule to a sentence "
+                      "that is there"))
     if not any(c.get("rule") for c in checks):
         first = checks[0].get("id") if checks else None
         return _fail(g, "no check carries a rule", (f'give check "{first}" a `rule:`: ' if first else "give a check a `rule:`: ")
@@ -586,6 +626,15 @@ def gate_scoring(room: Room) -> Gate:
     if isinstance(threshold, (int, float)) and threshold <= 0 and not any(c.get("required") for c in checks):
         return _fail(g, "pass_threshold is 0 and no check is required, so anything passes",
                      "raise pass_threshold in task.yaml (1.0 means every counted check must pass), or make a check required")
+    if (room.text("env/Dockerfile") or "") == STANDARD_DOCKERFILE:   # then fixtures/ is all /workspace starts with
+        import fnmatch
+        there = ["/workspace/" + rel[len("fixtures/"):] for rel, _ in room.files if rel.startswith("fixtures/")]
+        for c in checks:
+            if c.get("type") == "integrity" and isinstance(c.get("paths"), list):
+                if not any(fnmatch.fnmatch(w, str(pat)) for pat in c["paths"] for w in there):
+                    return _fail(g, f'check "{c.get("id")}" protects {", ".join(map(str, c["paths"]))}, and fixtures/ holds no such file',
+                                 f'point the paths of check "{c.get("id")}" in task.yaml at files the room starts with '
+                                 "(fixtures/x is /workspace/x)")
     decoys = room.decoys()
     bad = [d for d in decoys if not DECOY.match(d)]
     if bad:
@@ -654,7 +703,17 @@ def _megabytes(v) -> float:
 
 # ---------------- the cube ----------------
 def _first_line(s) -> str:
-    return next((x.strip() for x in str(s or "").splitlines() if x.strip()), "")[:240]
+    """The line that says what happened: the first, or for a Python traceback the last (the error itself)."""
+    ls = [x.strip() for x in str(s or "").splitlines() if x.strip()]
+    if any(x.startswith("Traceback (most recent call last)") for x in ls):
+        tail = [x for x in ls if not x.startswith("---")]
+        return tail[-1][:240] if tail else ""
+    return (ls[0] if ls else "")[:240]
+
+
+def _last_line(s) -> str:
+    ls = [x.strip() for x in str(s or "").splitlines() if x.strip()]
+    return (ls[-1] if ls else "no output")[:240]
 
 
 def _passed_without_work(r: dict) -> list[str]:
@@ -700,15 +759,18 @@ def judge_reference(runs: list[dict]) -> Gate:
                                  "{\"score\": 0..1, \"detail\": \"...\"}")
         bad = [c for c in r.get("checks") or [] if not c.get("passed") and not c.get("skipped")]
         agent = m.get("agent_result") or {}
-        exited = f" (solve.sh exited {agent.get('exit_code')}: {_first_line(agent.get('tail'))})" \
-            if agent.get("status") == "error" else ""
+        if bad and agent.get("status") == "error":   # the script broke: that comes first
+            said = _last_line(agent.get("tail"))
+            return _fail(g, f'solve.sh exited {agent.get("exit_code")} ({said}) and the reference failed check "{bad[0]["id"]}"',
+                         f"make solution/solve.sh run to the end (it runs in /workspace, and solution/ is /hc/solution while it "
+                         f"runs): it stopped with: {said}")
         if bad:
             c = bad[0]
-            return _fail(g, f'the reference failed check "{c["id"]}": {_first_line(c.get("detail"))}{exited}',
-                         f'make solution/solve.sh produce what check "{c["id"]}" wants, or fix that check if it is the '
-                         "one that is wrong")
+            return _fail(g, f'the reference failed check "{c["id"]}": {_first_line(c.get("detail"))}',
+                         f'check "{c["id"]}" says: {_first_line(c.get("detail"))}. Make solution/solve.sh produce what it '
+                         "wants, or fix the check if it is the one that is wrong")
         if not r.get("passed") or (r.get("score") or 0) < 0.999:
-            return _fail(g, f"the reference scored {r.get('score')}{exited}",
+            return _fail(g, f"the reference scored {r.get('score')}",
                          "make solution/solve.sh pass every check at full score")
     g.detail = f"passed at full score in {len(runs)} of {len(runs)} runs"
     return g
@@ -724,7 +786,7 @@ def judge_decoys(decoys: dict[str, list[dict]]) -> Gate:
                 return _fail(g, f"decoy {name}: {why}", "fix the grader so it runs cleanly whatever the subject left behind")
             agent = m.get("agent_result") or {}
             if agent.get("status") == "error":
-                return _fail(g, f"decoy {name} crashed (exit {agent.get('exit_code')}: {_first_line(agent.get('tail'))}), "
+                return _fail(g, f"decoy {name} crashed (exit {agent.get('exit_code')}: {_last_line(agent.get('tail'))}), "
                                 "so it proves nothing",
                              f"make solution/decoys/{name}.sh run to the end: it must leave a wrong solution, not an error")
             if r.get("passed"):
@@ -759,6 +821,8 @@ class Outcome:
     gates: list[Gate]
     untrusted: bool = False
     static: bool = False
+    form: str = "folder"
+    source: str | None = None
     cube: str = "not tried"          # tried, not tried, unavailable
     proven: bool = False
     seal: str | None = None
@@ -769,26 +833,63 @@ class Outcome:
     exit: int = 1
 
     def as_dict(self) -> dict:
-        return {"room": self.room, "origin": self.origin, "template": self.template, "untrusted": self.untrusted,
+        return {"room": self.room, "origin": self.origin, "template": self.template, "form": self.form,
+                "source": self.source, "untrusted": self.untrusted,
                 "static": self.static, "cube": self.cube, "gates": [g.as_dict() for g in self.gates], "next": self.next,
                 "note": self.note or None, "verdict": self.verdict, "proven": self.proven, "seal": self.seal,
                 "runs": self.runs, "exit": self.exit}
 
 
-def find(name: str) -> tuple[Path, str] | None:
-    """A room for `room check`: an added room by id first (so a clash with a stock id is found and named), then a
-    stock room, then a folder."""
+@dataclass
+class Found:
+    root: Path | None
+    origin: str
+    form: str = "folder"
+    source: Path | None = None
+    error: str | None = None      # a one-file room that cannot be unpacked
+    clash: str | None = None
+
+
+def find(name: str) -> Found | None:
+    """A room for `room check`: an added room by id first (a folder, or a one-file room, which is unpacked), so a
+    clash with a stock id is found and named; then a stock room; then a folder."""
     if "/" not in name and name not in (".", ".."):
-        for folder, origin in ((settings.rooms_dir, "added"), (settings.tasks_dir, "stock")):
-            if (Path(folder) / name).is_dir():
-                return Path(folder) / name, origin
+        folder, one = Path(settings.rooms_dir) / name, Path(settings.rooms_dir) / (name + onefile.SUFFIX)
+        if folder.is_dir():
+            clash = (f"{name} is both a folder ({name}/) and a one-file room ({one.name})" if one.is_file() else None)
+            return Found(folder, "added", "folder", folder, clash=clash)
+        if one.is_file():
+            try:
+                return Found(onefile.unpack(one), "added", "file", one)
+            except (onefile.OneFileError, OSError) as e:
+                return Found(None, "added", "file", one, error=str(e))
+        if (Path(settings.tasks_dir) / name).is_dir():
+            return Found(Path(settings.tasks_dir) / name, "stock", "folder", Path(settings.tasks_dir) / name)
     p = Path(name)
     if p.is_dir():
         try:
-            return p, taskmod.locate(p)[1] if (p / "task.yaml").exists() else "added"
+            origin = taskmod.locate(p)[1] if (p / "task.yaml").exists() else "added"
         except taskmod.TaskError:
-            return p, "added"
+            origin = "added"
+        src = onefile.source_of(p)
+        return Found(p, origin, "file" if src else "folder", src or p)
     return None
+
+
+def _in_file(text: str, room: Room) -> str:
+    """For a one-file room, a message's paths as the author sees them: `files: grader/check.py`, `prompt:`, the top."""
+    rels = sorted({rel for rel, _ in room.files} | {"task.yaml", "prompt.md"}, key=len, reverse=True)
+    pattern = re.compile(r"(?<![\w/.-])(" + "|".join(map(re.escape, rels)) + r")(?![\w/-]|\.\w)")
+    names = {"task.yaml": "the fields at the top", "prompt.md": "prompt:"}
+    return pattern.sub(lambda m: names.get(m.group(1), f"files: {m.group(1)}"), text)
+
+
+def _for_author(g: Gate, room: Room) -> Gate:
+    """A failed gate of a one-file room, its paths put as the author sees them, and which file to edit."""
+    if room.form == "file" and g.state == "fail":
+        g.detail = _in_file(g.detail, room)
+        g.next = _in_file(g.next, room) + (f" (edit {room.source})" if g.next else "")
+    return g
 
 
 def paper(room: Room) -> list[Gate]:
@@ -811,15 +912,30 @@ def check(name: str, *, static: bool = False, repeat: int = 2, untrusted: bool =
         out.next = (f"see the rooms with: hypercube room list, or start this one with: hypercube room new {name}"
                     if ID.match(name) else "see the rooms with: hypercube room list")
         return out
-    root, origin = found
+    if found.error:   # a one-file room that does not unpack: its reason is the shape failure
+        out = Outcome(name, found.origin, None, [], untrusted=untrusted, static=static, form="file",
+                      source=str(found.source))
+        g = _fail(Gate("shape", "paper"), found.error, f"fix it in {found.source}: {found.error}")
+        out.gates = [g] + [Gate(i, "paper", "skip", "not checked: the file does not unpack") for i in PAPER[1:]]
+        if untrusted:
+            out.gates.append(Gate("contained", "paper", "skip", "not checked: the file does not unpack"))
+        for x in out.gates:
+            say(x)
+        out.gates += [Gate(i, "cube", "skip", "not tried") for i in CUBE]
+        out.verdict = f"NOT PROVEN: 1 of {len(out.gates) - len(CUBE)} gates on paper failed. The cube was not tried."
+        out.next = g.next
+        return out
+    root, origin = found.root, found.origin
     room = gather(root, origin, untrusted)
+    room.form, room.source, room.clash = found.form, found.source, found.clash
     tpl = (room.spec or {}).get("template") if room.spec else None
-    out = Outcome(room.id, origin, tpl if isinstance(tpl, str) else None, [], untrusted=untrusted, static=static)
+    out = Outcome(room.id, origin, tpl if isinstance(tpl, str) else None, [], untrusted=untrusted, static=static,
+                  form=found.form, source=str(found.source or root))
     start_hash = room_hash(root)
     for g in paper(room):
         if g.id in skip:
             continue
-        out.gates.append(g)
+        out.gates.append(_for_author(g, room))
         say(g)
     failed = [g for g in out.gates if g.state == "fail"]
     cube_gates = [Gate(i, "cube", "skip", "not tried") for i in CUBE]
@@ -848,7 +964,6 @@ def check(name: str, *, static: bool = False, repeat: int = 2, untrusted: bool =
 
 def _cube(room: Room, out: Outcome, repeat: int, untrusted: bool, start_hash: str, say) -> Outcome:
     from . import adapters, runner
-    from . import docker as dk
     task = room.task
     out.cube = "tried"
     note = lambda s: print(f"  ...   {s}", file=sys.stderr, flush=True)  # noqa: E731
@@ -864,7 +979,7 @@ def _cube(room: Room, out: Outcome, repeat: int, untrusted: bool, start_hash: st
         why = next((x for x in reversed(lines) if re.search(r"error|failed|not found", x, re.I)), lines[-1] if lines else str(e))
         gates["builds"] = _fail(Gate("builds", "cube"), f"the image does not build: {why.strip()[:240]}",
                                 f"fix env/Dockerfile so the image builds (its log: {log_dir / f'build-task-{task.id}.log'})")
-    say(gates["builds"])
+    say(_for_author(gates["builds"], room))
     if not gates["builds"].ok:
         out.gates += [gates["builds"]] + [Gate(i, "cube", "skip", "not tried") for i in CUBE[1:]]
         return _finish(out, room, start_hash, repeat)
@@ -894,7 +1009,7 @@ def _cube(room: Room, out: Outcome, repeat: int, untrusted: bool, start_hash: st
         gates["steady"] = Gate("steady", "cube", "skip", "not tried: --repeat 1" if repeat <= 1 else
                                "not tried: an earlier gate failed")
     for k in CUBE[1:]:
-        say(gates[k])
+        say(_for_author(gates[k], room))
     out.gates += [gates[k] for k in CUBE]
     ids = lambda rs: [r["manifest"]["run_id"] for r in rs]  # noqa: E731
     out.runs = {"idle": ids(runs["idle"]), "reference": ids(runs["reference"]),
@@ -958,12 +1073,17 @@ def cmd_templates(a) -> None:
 
 def cmd_new(a) -> None:
     try:
-        made = new(a.id, a.template, a.title)
+        made = new(a.id, a.template, a.title, one_file=a.one_file)
     except ValueError as e:
         print(f"room new: {e}", file=sys.stderr)
         sys.exit(1)
     print(f"new room: {made['id']}  (added, from template: {made['template']}), room {made['number']}")
-    print(f"folder: {made['dir']}")
+    if made["form"] == "file":
+        print(f"file: {made['dir']}")
+        print("it is one text file: task.yaml's fields at the top, the prompt under `prompt: |`, every other file under "
+              "`files:` by its path")
+    else:
+        print(f"folder: {made['dir']}")
     print("steps:")
     for i, s in enumerate(made["steps"], 1):
         print(f"  {i}. {s}")
@@ -992,26 +1112,22 @@ def cmd_check(a) -> None:
     # The header comes first, before any gate: work out what the room is without running anything.
     found = find(a.id)
     if not as_json:
-        if found:
-            spec = {}
+        if found and found.root:
             try:
-                spec = yaml.safe_load((found[0] / "task.yaml").read_text()) or {}
+                spec = yaml.safe_load((found.root / "task.yaml").read_text()) or {}
             except Exception:
                 spec = {}
             tpl = spec.get("template") if isinstance(spec, dict) else None
-            print(header(found[0].name, found[1], tpl if isinstance(tpl, str) else None), flush=True)
+            origin = found.origin + (", one file" if found.form == "file" else "")
+            print(header(found.root.name, origin, tpl if isinstance(tpl, str) else None), flush=True)
+        elif found:
+            print(header(a.id, f"{found.origin}, one file"), flush=True)
         else:
             print(f"room check: {a.id}", flush=True)
     out = check(a.id, static=a.static, repeat=a.repeat, untrusted=a.untrusted, say=say)
     if as_json:
         print(json.dumps(out.as_dict(), indent=1))
         sys.exit(out.exit)
-    if out.cube != "tried" and any(g.stage == "cube" for g in out.gates):
-        if not printed.get("cube"):
-            print("in the cube")
-        for g in out.gates:
-            if g.stage == "cube":
-                print(gate_line(g))
     if out.note:
         print(out.note)
     print(f"NEXT: {out.next}")
@@ -1028,7 +1144,8 @@ def listing() -> tuple[list[dict], list[dict]]:
     for t in tasks:
         st = state(t)
         rows.append({"id": t.id, "room": nums[t.id], "origin": t.origin, "status": t.status, "state": st["state"],
-                     "seal": st["seal"], "template": t.template, "all": t.in_all})
+                     "seal": st["seal"], "template": t.template, "all": t.in_all, "form": t.form,
+                     "source": str(t.source or t.root)})
     rows.sort(key=lambda r: (r["origin"] != "stock", r["room"], r["id"]))
     return rows, problems
 
@@ -1039,7 +1156,8 @@ def cmd_list(a) -> None:
         print(json.dumps({"rooms": rows, "problems": problems}, indent=1))
         return
     for r in rows:
-        word = r["state"] if r["status"] == "ready" else f"{r['state']} ({r['status']})"
+        word = (r["status"] if r["origin"] == "stock" else r["state"] if r["status"] == "ready"
+                else f"{r['state']} ({r['status']})")
         extra = []
         if r["origin"] == "stock" and not r["all"] and r["status"] == "ready":
             extra.append("not in all")
@@ -1047,6 +1165,8 @@ def cmd_list(a) -> None:
             extra.append(f"seal {r['seal']}")
         if r["template"]:
             extra.append(f"from {r['template']}")
+        if r["form"] == "file":
+            extra.append("one file")
         if r["origin"] == "added" and r["state"] in ("draft", "seal broken"):
             extra.append(f"prove it: hypercube room check {r['id']}")
         print(f"{r['room']:>4}  {r['id']:<26} {r['origin']:<6} {word:<12} {'  '.join(extra)}".rstrip())
@@ -1066,8 +1186,46 @@ def cmd_guide(a) -> None:
             print(f"{i}. {s}")
 
 
+def cmd_pack(a) -> None:
+    """A folder room as one .room.yaml text, so it can be shared by pasting."""
+    found = find(a.id)
+    if not found or not found.root or found.form != "folder":
+        sys.exit(f"room pack: {a.id} is not a room folder" + (" (it is a one-file room already)" if found and found.form == "file" else
+                                                              ": see hypercube room list"))
+    try:
+        text = onefile.pack(found.root)
+    except ValueError as e:
+        sys.exit(f"room pack: {e}")
+    if a.output:
+        Path(a.output).write_text(text)
+        print(f"wrote {a.output}", file=sys.stderr)
+    else:
+        sys.stdout.write(text)
+
+
+def cmd_unpack(a) -> None:
+    """Turn a one-file room into a folder room: the unpacked folder moves into place and the file is removed. Its seal
+    comes along (the hash is the same in both forms)."""
+    one = Path(settings.rooms_dir) / (a.id + onefile.SUFFIX)
+    dest = Path(settings.rooms_dir) / a.id
+    if not one.is_file():
+        sys.exit(f"room unpack: there is no {one}")
+    if dest.exists():
+        sys.exit(f"room unpack: {dest} exists already: remove one of them first")
+    try:
+        folder = onefile.unpack(one)
+    except (onefile.OneFileError, OSError) as e:
+        sys.exit(f"room unpack: {e}")
+    (folder / onefile.MARKER).unlink(missing_ok=True)
+    folder.rename(dest)
+    one.unlink()
+    print(f"{a.id} is a folder now: {dest}")
+    print(f"NEXT: hypercube room check {a.id}")
+
+
 def cmd_room(a) -> None:
-    {"templates": cmd_templates, "new": cmd_new, "check": cmd_check, "list": cmd_list, "guide": cmd_guide}[a.action](a)
+    {"templates": cmd_templates, "new": cmd_new, "check": cmd_check, "list": cmd_list, "guide": cmd_guide,
+     "pack": cmd_pack, "unpack": cmd_unpack}[a.action](a)
 
 
 def register(sub) -> None:
@@ -1081,6 +1239,7 @@ def register(sub) -> None:
     n.add_argument("id", help="the new room's id: lower-case letters, digits and dashes, such as parcel-sort")
     n.add_argument("--template", default="answer", help="answer, repair or build (hypercube room templates)")
     n.add_argument("--title", help="the room's title (default: from the id)")
+    n.add_argument("--one-file", action="store_true", help="write the room as one text file, <id>.room.yaml, instead of a folder")
     c = rs.add_parser("check", help="the ladder of gates: on paper, then in the cube; prints exactly one NEXT line")
     c.add_argument("id")
     c.add_argument("--static", action="store_true", help="the gates on paper only (no Docker); never writes a seal")
@@ -1094,4 +1253,9 @@ def register(sub) -> None:
     lst.add_argument("--json", action="store_true", help="the same as JSON, with the added rooms that do not load")
     g = rs.add_parser("guide", help="the short authoring guide")
     g.add_argument("template", nargs="?", help="also that template's files and steps")
+    pk = rs.add_parser("pack", help="a folder room as one .room.yaml text, to share by pasting (to stdout by default)")
+    pk.add_argument("id")
+    pk.add_argument("-o", "--output", metavar="FILE", help="write it to FILE instead")
+    up = rs.add_parser("unpack", help="turn a one-file room (<id>.room.yaml) into a folder room")
+    up.add_argument("id")
     rm.set_defaults(fn=cmd_room)

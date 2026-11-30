@@ -21,4 +21,4 @@ hypercube = "hypercube.cli:main"
 include = ["hypercube*"]
 
 [tool.setuptools.package-data]
-hypercube = ["images/**/*", "schema/*.json", "reportkit/*.html", "control/static/**/*"]
+hypercube = ["images/**/*", "templates/**/*", "schema/*.json", "reportkit/*.html", "control/static/**/*"]
