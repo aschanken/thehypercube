@@ -164,7 +164,9 @@ harness around it.
 1. **A kit.** The room has no agent and maybe no Node. Package one with `hypercube kit npm <package> --name <name>`
    or `hypercube kit dir <folder> --name <name>` (a folder with `bin/<launcher>` and everything it needs, its own
    runtime included). It is mounted read-only, so the agent must keep its state in its working folder or `/tmp`.
-   It must run headless: it sees a real terminal, but nobody is typing.
+   It must run headless: it sees a real terminal, but nobody is typing. Have it print as it goes, since the console
+   shows only what reaches the terminal. pi's kit is in [`kits/pi`](kits/pi/README.md) (`kits/pi/build.sh`); its
+   launcher prints thinking, replies and tool calls as they happen.
 2. **Commands through bash** (`bash -c`, `bash -lc`, a script, or a long-lived interactive bash). Commands run by
    any other shell show up only in the file diff.
 3. **No nested sandbox.** Bubblewrap and similar tools fail in an unprivileged container, and the room already is

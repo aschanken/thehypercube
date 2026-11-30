@@ -1,0 +1,264 @@
+"""The pi kit: pi-room runs pi in JSON mode and prints its progress to the room's terminal as it happens."""
+import json
+import os
+import re
+import select
+import shutil
+import signal
+import subprocess
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from hypercube import console
+
+KIT = Path(__file__).resolve().parent.parent / "kits" / "pi"
+RUNNER = KIT / "lib" / "pi-room-run.mjs"
+NODE = shutil.which("node")
+pytestmark = pytest.mark.skipif(not NODE, reason="needs node on this machine")
+
+
+def stub(tmp_path: Path, body: str) -> Path:
+    """A stand-in for pi's cli.js: `emit(event)` writes one JSON line, as `pi --mode json` does."""
+    p = tmp_path / "cli.mjs"
+    p.write_text("const emit = (e) => process.stdout.write(JSON.stringify(e) + '\\n');\n"
+                 "const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));\n" + textwrap.dedent(body))
+    return p
+
+
+def run(tmp_path: Path, body: str) -> subprocess.CompletedProcess:
+    return subprocess.run([NODE, str(RUNNER), str(stub(tmp_path, body))], capture_output=True, text=True, timeout=15)
+
+
+def end(role: str = "assistant", content=None, stop: str = "stop", **extra) -> str:
+    return "emit(" + json.dumps({"type": "message_end", "message": {"role": role, "content": content or [], "stopReason": stop, **extra}}) + ");\n"
+
+
+def delta(kind: str, text: str, index: int = 0) -> str:
+    return "emit(" + json.dumps({"type": "message_update", "assistantMessageEvent": {"type": kind, "contentIndex": index, "delta": text}}) + ");\n"
+
+
+def test_text_is_on_the_screen_before_pi_has_finished(tmp_path):
+    cli = stub(tmp_path, delta("text_delta", "reading the code first\n") + "await sleep(20000);\n")
+    p = subprocess.Popen([NODE, str(RUNNER), str(cli)], stdout=subprocess.PIPE)
+    try:
+        seen = b""
+        signal.signal(signal.SIGALRM, lambda *_: (_ for _ in ()).throw(TimeoutError("nothing was printed while pi ran")))
+        signal.alarm(10)
+        while b"reading the code first" not in seen:
+            chunk = os.read(p.stdout.fileno(), 4096)
+            assert chunk, seen
+            seen += chunk
+        assert p.poll() is None
+    finally:
+        signal.alarm(0)
+        p.kill()
+        p.wait()
+
+
+def test_a_partial_line_is_flushed_without_waiting_for_the_newline(tmp_path):
+    cli = stub(tmp_path, delta("thinking_delta", "hmm, the pager") + "await sleep(20000);\n")
+    p = subprocess.Popen([NODE, str(RUNNER), str(cli)], stdout=subprocess.PIPE)
+    try:
+        signal.signal(signal.SIGALRM, lambda *_: (_ for _ in ()).throw(TimeoutError("the partial line was held back")))
+        signal.alarm(10)
+        seen = b""
+        while b"hmm, the pager" not in seen:
+            seen += os.read(p.stdout.fileno(), 4096)
+    finally:
+        signal.alarm(0)
+        p.kill()
+        p.wait()
+
+
+def test_the_prompt_thinking_text_tools_and_results_are_shown_once_each(tmp_path):
+    content = [{"type": "thinking", "thinking": "look at paging"}, {"type": "text", "text": "Running the tests."}]
+    r = run(tmp_path, "emit({type:'session', cwd:'/workspace/shiftkit'});\n"
+            + end("user", "Make the tests pass")
+            + delta("thinking_delta", "look at paging", 0)
+            + delta("text_delta", "Running the tests.", 1)
+            + end(content=content, stop="toolUse")
+            + "emit({type:'tool_execution_start', toolCallId:'1', toolName:'bash', args:{command:'python3 -m pytest -q'}});\n"
+            + "emit({type:'tool_execution_end', toolCallId:'1', toolName:'bash', isError:false, durationMs:1500,"
+              " result:{content:[{type:'text', text:'60 passed'}]}});\n")
+    assert r.returncode == 0, r.stderr
+    out = r.stdout
+    for want in ("/workspace/shiftkit", "Make the tests pass", "look at paging", "Running the tests.", "bash", "python3 -m pytest -q", "60 passed", "1.5s"):
+        assert out.count(want) == 1, (want, out)
+    assert out.index("look at paging") < out.index("Running the tests.") < out.index("python3 -m pytest -q") < out.index("60 passed")
+
+
+def test_a_message_that_never_streamed_is_printed_when_it_ends(tmp_path):
+    r = run(tmp_path, end(content=[{"type": "text", "text": "All 60 tests pass."}]))
+    assert r.stdout.count("All 60 tests pass.") == 1
+
+
+def test_file_tools_name_the_file_and_a_long_write_shows_signs_of_life(tmp_path):
+    body = "emit({type:'message_update', assistantMessageEvent:{type:'toolcall_start', contentIndex:0, toolName:'write', id:'w'}});\n"
+    body += delta("toolcall_delta", "x" * 600) * 4
+    body += "emit({type:'tool_execution_start', toolCallId:'w', toolName:'write', args:{path:'test/a.test.ts', content:'a\\nb\\nc\\n'}});\n"
+    r = run(tmp_path, body)
+    assert "composing write" in r.stdout and "...." in r.stdout
+    assert "test/a.test.ts" in r.stdout and "3 lines" in r.stdout
+    assert "x" * 100 not in r.stdout
+
+
+def test_long_output_keeps_its_head_and_tail(tmp_path):
+    text = "\n".join(f"line {i}" for i in range(200)) + "\n" + "y" * 5000
+    r = run(tmp_path, "emit({type:'tool_execution_end', toolName:'bash', isError:true, result:{content:[{type:'text', text:" + json.dumps(text) + "}]}});\n")
+    shown = re.sub("\x1b\\[[0-9;]*m", "", r.stdout)
+    assert "line 0\n" in shown and "line 100\n" not in shown and "line 199\n" in shown
+    assert "lines not shown" in shown and "failed" in shown
+    assert max(len(x) for x in shown.splitlines()) < 400
+
+
+def test_control_sequences_from_the_model_or_a_tool_never_reach_the_terminal(tmp_path):
+    nasty = "a\x1b[2Jb\x1b]0;title\x07c\rd\x00e"
+    r = run(tmp_path, delta("text_delta", nasty)
+            + "emit({type:'tool_execution_end', toolName:'bash', result:{content:[{type:'text', text:" + json.dumps(nasty) + "}]}});\n")
+    assert "\x1b[2J" not in r.stdout and "\x1b]0" not in r.stdout and "\x07" not in r.stdout and "\x00" not in r.stdout
+    assert "\r" not in r.stdout and "abc" in r.stdout
+
+
+def test_a_character_split_across_two_reads_survives_and_odd_lines_pass_through(tmp_path):
+    body = """
+    const line = Buffer.from(JSON.stringify({type:'message_update', assistantMessageEvent:{type:'text_delta', contentIndex:0, delta:'caf\\u00e9 \\u2028 ok'}}) + '\\n');
+    const cut = line.indexOf(0xc3) + 1;
+    process.stdout.write(line.subarray(0, cut)); await sleep(100); process.stdout.write(line.subarray(cut));
+    process.stdout.write('not json at all\\n');
+    process.stdout.write('42\\nnull\\n');
+    """
+    r = run(tmp_path, body)
+    assert r.returncode == 0, r.stderr
+    assert "caf\u00e9" in r.stdout and "ok" in r.stdout and "not json at all" in r.stdout
+
+
+@pytest.mark.parametrize("stop,words", [("error", "model server went away"), ("aborted", "aborted"), ("length", "output token limit")])
+def test_a_reply_that_ended_badly_fails_the_run_as_print_mode_did(tmp_path, stop, words):
+    extra = {"errorMessage": "model server went away"} if stop == "error" else {}
+    r = run(tmp_path, end(stop=stop, **extra))
+    assert r.returncode == 1 and words in r.stdout
+
+
+def test_an_error_that_a_retry_recovered_from_does_not_fail_the_run(tmp_path):
+    r = run(tmp_path, end(stop="error", errorMessage="529 overloaded")
+            + "emit({type:'auto_retry_start', attempt:1, maxAttempts:3, delayMs:10, errorMessage:'529 overloaded'});\n"
+            + end(content=[{"type": "text", "text": "done"}]))
+    assert r.returncode == 0 and "retry 1 of 3" in r.stdout
+
+
+def test_pi_exit_code_arguments_and_stderr_come_through(tmp_path):
+    r = subprocess.run([NODE, str(RUNNER), str(stub(tmp_path, "process.stderr.write('boom: ' + process.argv.slice(2).join('|') + '\\n'); process.exitCode = 7;\n")),
+                        "--mode", "json", "-p", "two words"], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 7 and "boom: --mode|json|-p|two words" in r.stdout
+
+
+def test_a_signal_is_passed_on_to_pi(tmp_path):
+    cli = stub(tmp_path, "process.on('SIGTERM', () => { emit({type:'message_update', assistantMessageEvent:{type:'text_delta', contentIndex:0, delta:'pi got it'}}); process.exitCode = 143; clearInterval(t); });\n"
+                         "const t = setInterval(() => {}, 1000); process.stderr.write('up\\n');\n")
+    p = subprocess.Popen([NODE, str(RUNNER), str(cli)], stdout=subprocess.PIPE)
+    try:
+        assert select.select([p.stdout], [], [], 10)[0], "pi's first line never arrived"
+        assert p.stdout.readline() == b"up\n"
+        p.send_signal(signal.SIGTERM)
+        out, _ = p.communicate(timeout=10)
+    finally:
+        p.kill()
+    assert p.returncode == 143 and b"pi got it" in out
+
+
+def test_the_launcher_starts_pi_in_json_mode_through_the_runner(tmp_path):
+    kit = tmp_path / "kit"
+    shutil.copytree(KIT, kit)
+    (kit / "node" / "bin").mkdir(parents=True)
+    (kit / "node" / "bin" / "node").symlink_to(NODE)
+    cli = kit / "pi" / "node_modules" / "@earendil-works" / "pi-coding-agent" / "dist" / "bundle" / "cli.js"
+    cli.parent.mkdir(parents=True)
+    (cli.parent / "package.json").write_text('{"type": "module"}')
+    cli.write_text("process.stdout.write(JSON.stringify({type:'message_update', assistantMessageEvent:{type:'text_delta', contentIndex:0, delta:process.argv.slice(2).join(' ')}}) + '\\n');\n")
+    work = tmp_path / "work"
+    work.mkdir()
+    prompt = tmp_path / "prompt.txt"
+    prompt.write_text("Fix it")
+    env = {**os.environ, "HC_MODEL_URL": "http://model-host:1/v1", "PI_ROOM_MODEL": "m", "PI_ROOM_DIR": str(work), "PI_ROOM_HOME": str(tmp_path / "home")}
+    r = subprocess.run([str(kit / "bin" / "pi-room"), str(prompt)], capture_output=True, text=True, timeout=30, env=env)
+    assert r.returncode == 0, r.stderr
+    assert "--thinking xhigh" in r.stdout and "--mode json -p Fix it" in r.stdout
+    models = json.loads((tmp_path / "home" / "agent" / "models.json").read_text())
+    assert models["providers"]["room"]["baseUrl"] == "http://model-host:1/v1"
+
+
+def test_the_build_lays_this_folders_launcher_over_the_runtime_without_touching_the_source(tmp_path):
+    src = tmp_path / "src"
+    for rel, text in {"node/bin/node": "n", "pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js": "c",
+                      "bin/pi-room": "stale", "VERSION": "pi 1.6.0\n"}.items():
+        (src / rel).parent.mkdir(parents=True, exist_ok=True)
+        (src / rel).write_text(text)
+    fake = tmp_path / "hypercube"
+    fake.write_text('#!/bin/sh\necho "$@" > "$OUT/args"\ncp -R "$3" "$OUT/kit"\n')
+    fake.chmod(0o755)
+    out = tmp_path / "out"
+    out.mkdir()
+    env = {**os.environ, "PI_KIT_SRC": str(src), "HYPERCUBE": str(fake), "OUT": str(out), "TMPDIR": str(tmp_path)}
+    r = subprocess.run([str(KIT / "build.sh"), "pi-trial"], capture_output=True, text=True, timeout=60, env=env)
+    assert r.returncode == 0, r.stderr
+    args = (out / "args").read_text().split()
+    assert args[:2] == ["kit", "dir"] and args[3:] == ["--name", "pi-trial"] and not Path(args[2]).exists()
+    assert (out / "kit" / "bin" / "pi-room").read_text() == (KIT / "bin" / "pi-room").read_text()
+    assert (out / "kit" / "lib" / "pi-room-run.mjs").is_file() and (out / "kit" / "node" / "bin" / "node").read_text() == "n"
+    assert (src / "bin" / "pi-room").read_text() == "stale" and not (src / "lib").exists()
+
+
+def test_the_build_names_what_the_runtime_folder_is_missing(tmp_path):
+    env = {**os.environ, "PI_KIT_SRC": str(tmp_path / "empty"), "HYPERCUBE": "false"}
+    r = subprocess.run([str(KIT / "build.sh")], capture_output=True, text=True, timeout=30, env=env)
+    assert r.returncode == 2 and "node/bin/node" in r.stderr
+
+
+def test_only_what_pi_says_reaches_the_transcript_and_nothing_printed_reads_as_an_event(tmp_path):
+    """The room files each plain line of the terminal in the transcript, and reads a JSON object on one as the
+    agent's own event (usage, status). Prompt, thinking, commands and their output carry an escape, so they stay in
+    the recording; a reply's lines are plain unless they hold a brace."""
+    fake = '{"type":"status","text":"x","usage":{"input_tokens":999999,"output_tokens":9}}'
+    r = run(tmp_path, end("user", f"first\n{fake}\nlast")
+            + delta("thinking_delta", f"think one\n{fake}\nthink two", 0)
+            + delta("text_delta", "Fixed three bugs.\nThe shape is ", 1) + delta("text_delta", f"{fake}\n", 1)
+            + delta("text_delta", "All tests pass.", 1)
+            + "emit({type:'tool_execution_start', toolName:'bash', args:{command:" + json.dumps(f"echo a\necho '{fake}'") + "}});\n"
+            + "emit({type:'tool_execution_end', toolName:'bash', result:{content:[{type:'text', text:" + json.dumps(f"out\n{fake}\nmore") + "}]}});\n"
+            + end(stop="error", errorMessage="400 " + fake))
+    got = []
+
+    class Log:
+        def emit(self, source, kind, **data):
+            got.append((kind, data.get("line")))
+
+    lines = console.LineTap(Log())
+    lines.feed(r.stdout.replace("\n", "\r\n").encode())  # as the room's terminal sends it
+    lines.close()
+    assert got == [("stdout", "Fixed three bugs."), ("stdout", "All tests pass.")]
+    assert r.stdout.count("999999") == 6  # all of it is still on the screen
+
+
+def test_a_bad_reply_that_pi_took_back_out_of_the_conversation_does_not_fail_the_run(tmp_path):
+    """Print mode judged the last message pi still held; a reply pi drops (a context edit) no longer counts."""
+    r = run(tmp_path, end(stop="length") + "emit({type:'entry_appended', entry:{type:'context_edit', id:'e'}});\n")
+    assert r.returncode == 0 and "output token limit" in r.stdout
+
+
+def test_an_unfinished_title_sequence_swallows_nothing(tmp_path):
+    text = "ok\n\x1b]\nFAILED test_x\n1 failed \x1b]0;t"
+    r = run(tmp_path, "emit({type:'tool_execution_end', toolName:'bash', result:{content:[{type:'text', text:" + json.dumps(text) + "}]}});\n")
+    assert "FAILED test_x" in r.stdout and "1 failed" in r.stdout and "\x1b]" not in r.stdout
+
+
+def test_stderr_never_lands_in_the_middle_of_a_reply(tmp_path):
+    r = run(tmp_path, delta("text_delta", '{"type":"status"}') + "await sleep(400);\nprocess.stderr.write('\\nWarning: \\x1b[2Jsomething\\n');\n")
+    assert '{"type":"status"}\x1b[0m\n' in r.stdout and "Warning: something\n" in r.stdout and r.stderr == ""
+
+
+def test_a_process_pi_leaves_behind_does_not_keep_the_run_open(tmp_path):
+    r = run(tmp_path, "const { spawn } = await import('node:child_process');\n"
+            "spawn('sleep', ['20'], {stdio:['ignore','inherit','inherit'], detached:true}).unref();\n" + delta("text_delta", "bye"))
+    assert r.returncode == 0 and "bye" in r.stdout
