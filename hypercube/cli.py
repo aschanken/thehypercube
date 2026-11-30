@@ -421,11 +421,13 @@ def cmd_campaign(a):
         for rid in c.get("run_ids") or []:
             print("  ", rid)
         return
+    from . import presetcheck
+    a._given = presetcheck.fill(a)   # the flags' defaults, and which flags were really given (they override --preset)
     if a.agent_dir:
         sys.exit("--agent-dir is for trying a harness by hand: the folder on disk can change between attempts, so a campaign, "
                  "which is a series meant to be compared, would compare different harnesses under one label. Package the "
                  "harness with `hypercube kit dir <folder>` and use --agent-kit.")
-    cfg = _launch_config(a)
+    cfg = presetcheck.launch_config(a, _launch_config)
     c = _control("/api/campaigns", cfg, url=a.url)
     import os
     base = (a.url or os.environ.get("HC_CONTROL_URL") or "http://127.0.0.1:7480").rstrip("/")
@@ -739,6 +741,8 @@ def build_parser():
     for x in cps.choices.values():
         x.add_argument("--url", help="the control room's address (default http://127.0.0.1:7480, or HC_CONTROL_URL)")
     cp.set_defaults(fn=cmd_campaign)
+    from . import presetcheck
+    presetcheck.register(sub, st, _launch_config)   # `hypercube preset ...`, and --preset on `campaign start`
     ab = sub.add_parser("ab", help="a paired A/B experiment: two arms run interleaved, compared pair by pair",
                         description="Two campaigns, one per arm, run as one: room by room and attempt by attempt, A's "
                                     "attempt i and B's run back to back, so the machine's state falls on both alike. "
