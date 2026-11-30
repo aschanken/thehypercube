@@ -156,10 +156,25 @@ class Presets:
         entry["agent"].pop("api_key", None)  # keys live in the environment, never in this file
         entry["saved"] = time.time()
         data = self._all()
+        # `checked` (hypercube preset check) is never written by a client: the stamp kept is the one on file, which
+        # is bound to the hash of the config it checked, so a changed config makes it stale by itself
+        if isinstance(data.get(name), dict) and isinstance(data[name].get("checked"), dict):
+            entry["checked"] = data[name]["checked"]
         data[name] = entry
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(data, indent=1))
         return {"name": name, **entry}
+
+    def set_checked(self, name: str, stamp: dict | None) -> None:
+        """Write (or, with None, remove) the check stamp of a saved preset (hypercube/presetfiles.py)."""
+        data = self._all()
+        if name not in data:
+            raise KeyError(name)
+        if stamp is None:
+            data[name].pop("checked", None)
+        else:
+            data[name]["checked"] = stamp
+        self.path.write_text(json.dumps(data, indent=1))
 
     def delete(self, name: str) -> None:
         data = self._all()

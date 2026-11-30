@@ -203,7 +203,9 @@ def test_api_reads_and_replay_stream(client):
     c, auth = client
     c.post("/api/login", json={"key": auth.key})
     tasks = c.get("/api/tasks").json()
-    assert len(tasks) >= 14 and [t["room"] for t in tasks] == sorted({t["room"] for t in tasks}) and tasks[0]["id"] == "calc-web"
+    assert len(tasks) >= 14 and [t["room"] for t in tasks] == sorted({t["room"] for t in tasks}) and tasks[1]["id"] == "calc-web"
+    # room 0, the antechamber, comes first, and `all` leaves it out
+    assert (tasks[0]["id"], tasks[0]["room"], tasks[0]["all"], tasks[0]["origin"]) == ("antechamber", 0, False, "stock")
     fix = next(t for t in tasks if t["id"] == "fix-failing-tests")
     assert fix["record"]["check_stats"]["visible-tests"] == {"attempts": 1, "passed": 1} and fix["record"]["best"]["run_id"]
     assert c.get("/api/tapes", params={"ids": "fix-failing-tests-command-1,nope"}).json().keys() == {"fix-failing-tests-command-1"}

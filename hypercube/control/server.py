@@ -32,7 +32,8 @@ from .experiments import Experiments
 from .forecast import forecast
 from .live import RunFeed
 from .operator import Operators, sdk_brain
-from . import presets as presetsmod
+from . import preset_routes
+from . import room_routes
 from .presets import Presets
 from .reports import Reports, key_for
 from .store import NotFound, Store, mask
@@ -120,6 +121,7 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
                             and c["progress"]["done"] and not c.get("reported"):
                         await asyncio.to_thread(campaigns.mark, c["id"], reported=time.time())
                         start_report(c["id"])
+                await asyncio.to_thread(finish_smokes)   # a preset's smoke run that ended completes its stamp
             except Exception:  # never let one bad folder stop the clock
                 pass
             await asyncio.sleep(2.0)
@@ -475,24 +477,8 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     async def hold_resume():
         return await bg(campaigns.resume)
 
-    # ---------------- presets ----------------
-    @app.get("/api/presets")
-    async def preset_list():
-        archive = [{"label": x["label"], "agent": x["agent"], "runs": x["runs"], "last": x["last"]}
-                   for x in await bg(store.labels) if not x["baseline"]]
-        return {"saved": presets.list(), "builtin": await bg(presetsmod.builtin), "archive": archive}
-
-    @app.put("/api/presets/{name}")
-    async def preset_put(name: str, request: Request):
-        try:
-            return presets.put(name, await request.json())
-        except ValueError as e:
-            return JSONResponse({"error": str(e)}, status_code=422)
-
-    @app.delete("/api/presets/{name}")
-    async def preset_delete(name: str):
-        presets.delete(name)
-        return {"deleted": name}
+    # ---------------- presets (hypercube/control/preset_routes.py) ----------------
+    finish_smokes = preset_routes.register(app, presets=presets, store=store, campaigns=campaigns)
 
     # ---------------- streams ----------------
     def stream(gen):
@@ -646,6 +632,8 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
         html = await bg(export_html, template.read_text(encoding="utf-8"), await bg(reports.export_images, report))
         name = re.sub(r"[^A-Za-z0-9._-]", "-", f"hypercube-report-{report.get('label')}-{key}") + ".html"
         return HTMLResponse(html, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    room_routes.register(app, store, campaigns)   # the Dock's rooms: add, prove, inspect, uninstall, delete
 
     # ---------------- the interface ----------------
     @app.get("/{path:path}")

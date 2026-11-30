@@ -11,6 +11,7 @@ Stock rooms (tasks/) are proven by definition. Added rooms live in local/rooms/ 
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import itertools
@@ -142,14 +143,82 @@ def state(task: taskmod.Task) -> dict:
 
 
 # ---------------- numbers ----------------
-def numbers(tasks: list[taskmod.Task]) -> dict[str, int]:
-    """Each room's number: `room:` in its task.yaml, else the first free one (stock rooms from 1, added from 101),
-    in the order given."""
-    taken = {t.spec.get("room") for t in tasks if t.spec.get("room") is not None}
-    free = {"stock": (n for n in itertools.count(1) if n not in taken),
-            "added": (n for n in itertools.count(FIRST_ADDED) if n not in taken)}
-    return {t.id: t.spec["room"] if t.spec.get("room") is not None else next(free["added" if t.origin == "added" else "stock"])
-            for t in tasks}
+NUMBERS = ".numbers.json"     # in the added-rooms folder: {id: number} for added rooms with no `room:` of their own
+
+
+def recorded_numbers(rooms_dir: Path | None = None) -> dict[str, int]:
+    """The numbers given to added rooms that do not name one: kept so a pasted room keeps its number for good."""
+    got = _json(Path(rooms_dir or settings.rooms_dir) / NUMBERS) or {}
+    return {k: v for k, v in got.items() if isinstance(k, str) and ID.match(k) and isinstance(v, int)
+            and not isinstance(v, bool) and v >= FIRST_ADDED}
+
+
+class _NumbersLock:
+    """A lock on the numbers file across processes (the control room and the CLI may both number rooms)."""
+
+    def __init__(self, folder: Path):
+        self.path, self.fh = folder / ".numbers.lock", None
+
+    def __enter__(self):
+        try:
+            import fcntl
+            self.fh = open(self.path, "a")
+            fcntl.flock(self.fh, fcntl.LOCK_EX)
+        except (OSError, ImportError):
+            self.fh = None   # a folder that cannot be written: numbers are given, just not kept
+        return self
+
+    def __exit__(self, *exc):
+        if self.fh:
+            self.fh.close()
+
+
+def _write_numbers(folder: Path, rec: dict[str, int]) -> None:
+    try:
+        tmp = folder / f".numbers.json.tmp-{os.getpid()}"
+        tmp.write_text(json.dumps(dict(sorted(rec.items())), indent=1) + "\n")
+        tmp.replace(folder / NUMBERS)
+    except OSError:
+        pass
+
+
+def release_number(room_id: str, rooms_dir: Path | None = None) -> None:
+    """Free a deleted room's kept number."""
+    folder = Path(rooms_dir or settings.rooms_dir)
+    if not folder.is_dir():
+        return
+    with _NumbersLock(folder):
+        rec = recorded_numbers(folder)
+        if rec.pop(room_id, None) is not None:
+            _write_numbers(folder, rec)
+
+
+def numbers(tasks: list[taskmod.Task], rooms_dir: Path | None = None) -> dict[str, int]:
+    """Each room's number: `room:` in its task.yaml, else for a stock room the first free one from 1, and for an added
+    room the number it was given the first time it was seen (kept in <rooms_dir>/.numbers.json), else the first free
+    one from 101, which is then kept. A kept number is freed only when its room is deleted; `room:` always wins."""
+    explicit = {t.id: t.spec["room"] for t in tasks if t.spec.get("room") is not None}
+    taken = set(explicit.values())
+    out: dict[str, int] = {}
+    loose = [t for t in tasks if t.origin == "added" and t.id not in explicit]
+    folder = Path(rooms_dir or settings.rooms_dir)
+    if loose:
+        with _NumbersLock(folder) if folder.is_dir() else contextlib.nullcontext():
+            rec = recorded_numbers(folder)
+            kept = dict(rec)
+            for t in loose:   # first, every room that has a number keeps it (unless a `room:` took it since)
+                n = rec.get(t.id)
+                if n is not None and n not in taken and n not in out.values():
+                    out[t.id] = n
+            reserved = taken | set(rec.values())   # a kept number stays the room's while it exists, loaded or not
+            free = (n for n in itertools.count(FIRST_ADDED) if n not in reserved)
+            for t in loose:
+                if t.id not in out:
+                    out[t.id] = kept[t.id] = next(free)
+            if kept != rec and folder.is_dir():
+                _write_numbers(folder, kept)
+    stock_free = (n for n in itertools.count(1) if n not in taken)
+    return {t.id: explicit[t.id] if t.id in explicit else out[t.id] if t.id in out else next(stock_free) for t in tasks}
 
 
 def _declared_numbers_all() -> list[tuple[int, str]]:
@@ -167,6 +236,11 @@ def _declared_numbers_all() -> list[tuple[int, str]]:
                 continue
             if m:
                 out.append((int(m.group(1)), y.parent.name if y.name == "task.yaml" else y.name[: -len(onefile.SUFFIX)]))
+    named = {i for _, i in out}
+    folder = Path(settings.rooms_dir)
+    for i, n in recorded_numbers(folder).items():   # kept numbers of added rooms that are still there
+        if i not in named and ((folder / i).is_dir() or (folder / (i + onefile.SUFFIX)).is_file()):
+            out.append((n, i))
     return out
 
 
@@ -178,7 +252,7 @@ def _declared_numbers() -> dict[int, str]:
 
 
 def next_number() -> int:
-    taken = _declared_numbers()
+    taken = set(_declared_numbers()) | set(recorded_numbers().values())
     return next(n for n in itertools.count(FIRST_ADDED) if n not in taken)
 
 
@@ -1251,9 +1325,14 @@ def cmd_unpack(a) -> None:
     print(f"NEXT: hypercube room check {a.id}")
 
 
+def cmd_inspect(a) -> None:
+    from .control.inspect import cmd_inspect as inspect_room   # goes through the control room's API
+    inspect_room(a)
+
+
 def cmd_room(a) -> None:
     {"templates": cmd_templates, "new": cmd_new, "check": cmd_check, "list": cmd_list, "guide": cmd_guide,
-     "pack": cmd_pack, "unpack": cmd_unpack}[a.action](a)
+     "pack": cmd_pack, "unpack": cmd_unpack, "inspect": cmd_inspect}[a.action](a)
 
 
 def register(sub) -> None:
@@ -1286,4 +1365,9 @@ def register(sub) -> None:
     pk.add_argument("-o", "--output", metavar="FILE", help="write it to FILE instead")
     up = rs.add_parser("unpack", help="turn a one-file room (<id>.room.yaml) into a folder room")
     up.add_argument("id")
+    ins = rs.add_parser("inspect", help="ask the Warden to inspect a proven room, through the control room (hypercube serve)")
+    ins.add_argument("id")
+    ins.add_argument("--wait", action="store_true",
+                     help="follow the inspection and print the verdict; exit 0 only when the room is verified")
+    ins.add_argument("--url", help="the control room's address (default http://127.0.0.1:7480, or HC_CONTROL_URL)")
     rm.set_defaults(fn=cmd_room)

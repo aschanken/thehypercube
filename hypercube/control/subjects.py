@@ -30,6 +30,10 @@ from .auth import config_path
 
 BASELINE = {"reference": ("Reference", "the answer key"), "noop": ("Do nothing", "touches nothing"),
             "decoy": ("Decoy", "a wrong solution the room must catch")}
+# A preset's smoke check (`hypercube preset check --smoke`): a real agent, one attempt in the antechamber, filed under
+# this label as a baseline so it is never a subject or a series.
+SMOKE_LABEL = "preset-check"
+SMOKE = ("Preset check", "one attempt in the antechamber")
 KNOWN = ("pi", "claude", "codex", "aider", "gemini", "opencode", "goose", "amp", "cursor-agent", "qwen", "crush", "talent")
 SHELLS = {"sh", "bash", "zsh", "env", "exec", "time", "timeout", "nice", "python", "python3", "node", "npx", "uv", "uvx", "sudo"}
 COUNTER = re.compile(r"^(r\d+|v\d+|\d+|run\d*|try\d*|round\d*)$")
@@ -97,6 +101,8 @@ def derive(label: str | None, agent: dict | None) -> dict:
     if adapter in BASELINE:
         name, what = BASELINE[adapter]
         return {"harness": "baseline", "model": name, "setup": [what], "trial": False, "baseline": True, "guessed": False}
+    if label == SMOKE_LABEL:
+        return {"harness": "baseline", "model": SMOKE[0], "setup": [SMOKE[1]], "trial": False, "baseline": True, "guessed": False}
     tokens = _tokens(str(agent.get("command") or ""))
     harness, setup = _program(tokens) if tokens else (None, [])
     model = _model_flag(tokens) or agent.get("model")
