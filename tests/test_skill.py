@@ -2,7 +2,7 @@
 
 Each command in the CLI has one bullet under "## Command reference" that starts with `hypercube <command>`, and
 names every one of that command's flags; a flag named there must exist. Change a command or a flag, and this test
-says which bullet to update (and the skill copy on Aaron's account then gets the same edit)."""
+says which bullet to update (and any copy of the skill kept outside the repo then gets the same edit)."""
 import argparse
 import re
 from pathlib import Path

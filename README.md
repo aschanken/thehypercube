@@ -165,8 +165,8 @@ harness around it.
    or `hypercube kit dir <folder> --name <name>` (a folder with `bin/<launcher>` and everything it needs, its own
    runtime included). It is mounted read-only, so the agent must keep its state in its working folder or `/tmp`.
    It must run headless: it sees a real terminal, but nobody is typing. Have it print as it goes, since the console
-   shows only what reaches the terminal. pi's kit is in [`kits/pi`](kits/pi/README.md) (`kits/pi/build.sh`); its
-   launcher prints thinking, replies and tool calls as they happen.
+   shows only what reaches the terminal. pi's kit is in [`kits/pi`](kits/pi/README.md) (`kits/pi/fetch.sh`, then
+   `kits/pi/build.sh`); its launcher prints thinking, replies and tool calls as they happen.
 2. **Commands through bash** (`bash -c`, `bash -lc`, a script, or a long-lived interactive bash). Commands run by
    any other shell show up only in the file diff.
 3. **No nested sandbox.** Bubblewrap and similar tools fail in an unprivileged container, and the room already is
@@ -213,9 +213,9 @@ The CLI's own transcripts on the host are moved into the run folder when the att
 not compare cleanly.
 
 ```bash
-hypercube campaign start all --harness locallad --model bonsai-2.5 --setup in-room \
-  --agent console --agent-kit locallad --agent-cmd 'locallad-room {prompt_file}' \
-  --model-log http://127.0.0.1:8091 --repeat 3 --notes "the one thing this series changes"
+hypercube campaign start all --harness pi --model qwen3-8b --setup in-room \
+  --agent console --agent-kit pi --agent-cmd 'pi-room {prompt_file}' \
+  --model-log http://127.0.0.1:8080 --repeat 3 --notes "the one thing this series changes"
 
 hypercube campaign list
 hypercube campaign status <id>
@@ -715,7 +715,24 @@ folder; it has no manifest.json, so it is not a run the archive can count.
 | `HC_AGENT_API_KEY` | the API key for `--agent openai-tools` when `--api-key` is not given |
 | `HC_REDACT` | extra strings, comma-separated, that HTML reports mask |
 | `HC_KIT_SYNC_<KIT>` | a shell command that refreshes a console kit (`HC_KIT_SYNC_MY_KIT` for kit `my-kit`), run when a run, campaign or experiment starts, until it has succeeded once for that series, and never after an attempt is graded; if it fails, nothing starts. Series that share a kit share its latest build |
-| `HC_TALENT_MODEL_URL`, `HC_TALENT_URL` | the model server the built-in "on Talent's model" presets use: named outright, or asked of a Talent server (default `http://127.0.0.1:7420`); otherwise `http://127.0.0.1:8091` |
+| `HC_LIVE_PRESETS` | the file of this machine's [live presets](#live-presets) (default `~/.config/hypercube/live-presets.json`) |
+
+## Live presets
+
+A live preset is a launch in the room that the control room's launch bay offers on whatever model your server has
+loaded at that moment. They are yours, not the repository's: define them in `~/.config/hypercube/live-presets.json`,
+starting from [docs/examples/live-presets.json](docs/examples/live-presets.json).
+
+```bash
+mkdir -p ~/.config/hypercube && cp docs/examples/live-presets.json ~/.config/hypercube/
+```
+
+Each entry of `presets` needs `name`, `harness`, `kit`, `command` and `model_server` (the recording pass-through's
+upstream, such as a llama.cpp server). Optional: `setup` (default `in-room`), `diagnostics` (`checkpoints`, `phases`,
+`grader_detail`, true or false) and `follow`, the address of a settings document
+`{"settings": {"endpoint": {"baseUrl": ...}}}` from an application whose local endpoint should be used instead of
+`model_server`. A bad entry is skipped, and the control room's log says why. The file is read each time the presets
+are listed, so a change needs no restart.
 
 ## Private data
 

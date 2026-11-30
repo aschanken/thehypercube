@@ -11,11 +11,11 @@ def _setup(tmp_path):
     mine = claude / "projects" / hosttraces.encode(home.resolve())
     mine.mkdir(parents=True)
     (mine / "s.jsonl").write_text("{}\n")
-    other = claude / "projects" / "-home-ais-elsewhere"
+    other = claude / "projects" / "-home-me-elsewhere"
     other.mkdir()
     sess.mkdir()
     (sess / "a.json").write_text(f'{{"cwd": "{home.resolve()}"}}')
-    (sess / "b.json").write_text('{"cwd": "/home/ais/elsewhere"}')
+    (sess / "b.json").write_text('{"cwd": "/home/me/elsewhere"}')
     return run, claude, sess, mine, other
 
 
@@ -36,5 +36,5 @@ def test_sweep_and_missing_folders(tmp_path):
 
 
 def test_encode_matches_claude_code():
-    assert hosttraces.encode(Path("/home/ais/thehypercube/runs/x_y-1/agent-home")) == \
-        "-home-ais-thehypercube-runs-x-y-1-agent-home"
+    assert hosttraces.encode(Path("/home/me/thehypercube/runs/x_y-1/agent-home")) == \
+        "-home-me-thehypercube-runs-x-y-1-agent-home"

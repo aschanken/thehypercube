@@ -1,6 +1,8 @@
 """The pi kit: pi-room runs pi in JSON mode and prints its progress to the room's terminal as it happens."""
+import hashlib
 import json
 import os
+import platform
 import re
 import select
 import shutil
@@ -262,3 +264,76 @@ def test_a_process_pi_leaves_behind_does_not_keep_the_run_open(tmp_path):
     r = run(tmp_path, "const { spawn } = await import('node:child_process');\n"
             "spawn('sleep', ['20'], {stdio:['ignore','inherit','inherit'], detached:true}).unref();\n" + delta("text_delta", "bye"))
     assert r.returncode == 0 and "bye" in r.stdout
+
+
+# ---------------- fetching the runtime ----------------
+def test_every_package_the_lockfile_names_comes_from_the_registry_with_a_checksum():
+    packages = json.loads((KIT / "runtime" / "package-lock.json").read_text())["packages"]
+    agent = packages["node_modules/@earendil-works/pi-coding-agent"]
+    assert agent["version"] == json.loads((KIT / "runtime" / "package.json").read_text())["dependencies"]["@earendil-works/pi-coding-agent"]
+    bad = [k for k, v in packages.items() if k and not (v.get("resolved", "").startswith("https://registry.npmjs.org/")
+                                                        and v.get("integrity", "").startswith("sha512-"))]
+    assert not bad
+
+
+def fake_node_release(tmp_path: Path) -> tuple[str, str]:
+    """A stand-in Node archive whose `npm` records how it was run and lays down pi's entry point."""
+    top = tmp_path / "release" / "node-v0-linux-x64"
+    (top / "bin").mkdir(parents=True)
+    (top / "bin" / "node").write_text("#!/bin/sh\necho v0\n")
+    (top / "bin" / "npm").write_text(
+        '#!/bin/sh\necho "$@" > npm-args\n[ -z "$FAKE_NPM_FAILS" ] || exit 9\n'
+        "d=node_modules/@earendil-works/pi-coding-agent/dist/bundle\nmkdir -p $d && echo c > $d/cli.js\n")
+    for f in ("node", "npm"):
+        (top / "bin" / f).chmod(0o755)
+    archive = tmp_path / "node.tar.xz"
+    subprocess.run(["tar", "-cJf", str(archive), "-C", str(top.parent), top.name], check=True)
+    return archive.as_uri(), hashlib.sha256(archive.read_bytes()).hexdigest()
+
+
+# fetch.sh packages linux x86_64 only, and says so anywhere else
+LINUX_X86 = pytest.mark.skipif((platform.system(), platform.machine()) != ("Linux", "x86_64"), reason="fetch.sh is for linux x86_64")
+
+
+def fetch(tmp_path: Path, **over) -> subprocess.CompletedProcess:
+    url, digest = fake_node_release(tmp_path)
+    lib = tmp_path / "libatomic.so.1"
+    lib.write_text("lib")
+    env = {**os.environ, "PI_KIT_SRC": str(tmp_path / "cache" / "pi"), "PI_KIT_NODE_URL": url,
+           "PI_KIT_NODE_SHA256": digest, "PI_KIT_LIBATOMIC": str(lib), **over}
+    return subprocess.run([str(KIT / "fetch.sh")], capture_output=True, text=True, timeout=60, env=env)
+
+
+def left_in(tmp_path: Path) -> list[str]:
+    return sorted(str(p.relative_to(tmp_path / "cache")) for p in (tmp_path / "cache").glob("**/*"))
+
+
+@LINUX_X86
+def test_fetch_lays_out_the_runtime_the_build_expects(tmp_path):
+    r = fetch(tmp_path)
+    assert r.returncode == 0, r.stderr
+    src = tmp_path / "cache" / "pi"
+    assert (src / "node" / "bin" / "node").is_file() and (src / "node" / "extra-lib" / "libatomic.so.1").read_text() == "lib"
+    assert (src / "pi" / "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js").is_file()
+    assert (src / "pi" / "package-lock.json").read_text() == (KIT / "runtime" / "package-lock.json").read_text()
+    assert (src / "pi" / "npm-args").read_text().split()[:1] == ["ci"] and "--ignore-scripts" in (src / "pi" / "npm-args").read_text()
+    assert (src / "VERSION").read_text().startswith("pi ")
+    assert [p.name for p in (tmp_path / "cache").iterdir()] == ["pi"]      # no staging folder left behind
+
+
+@LINUX_X86
+@pytest.mark.parametrize("over,words", [({"PI_KIT_NODE_SHA256": "0" * 64}, "checksum"), ({"FAKE_NPM_FAILS": "1"}, ""),
+                                        ({"PI_KIT_LIBATOMIC": "/nowhere"}, "libatomic")])
+def test_a_fetch_that_fails_leaves_nothing_behind(tmp_path, over, words):
+    r = fetch(tmp_path, **over)
+    assert r.returncode != 0 and words in r.stderr
+    assert not [p for p in left_in(tmp_path) if p != "pi"]
+
+
+@LINUX_X86
+def test_fetch_never_writes_over_a_runtime_that_is_there(tmp_path):
+    mine = tmp_path / "cache" / "pi" / "node" / "mine"
+    mine.parent.mkdir(parents=True)
+    mine.write_text("keep")
+    r = fetch(tmp_path)
+    assert r.returncode == 2 and "already" in r.stderr and mine.read_text() == "keep"
