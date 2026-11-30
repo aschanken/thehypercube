@@ -370,7 +370,7 @@ def test_the_warden_inspects_a_proven_room_and_its_verdict_is_bound_to_the_hash(
     assert w.room["id"] == "add-the-column" and {f["path"] for f in w.room["files"]} >= {"grader/check.py", "fixtures/numbers.txt"}
     assert next(f for f in w.room["files"] if f["path"] == "fixtures/numbers.txt")["subject_sees"] is True
     assert next(f for f in w.room["files"] if f["path"] == "grader/check.py")["subject_sees"] is False
-    assert "total.txt" in w.grader and w.proof["missing"]
+    assert "total.py" in w.grader and w.proof["missing"]
     errors = [x["content"][0]["text"] for x in w.replies if x.get("is_error")]
     assert len(errors) == 10 and "'..'" in errors[0] and "relative" in errors[1] and "fixtures/numbers.txt" in errors[2]
     assert "not part of the room" in errors[4] and "not one of this room's proof runs" in errors[7]

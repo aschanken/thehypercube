@@ -55,7 +55,7 @@ each text as a block: the key, then `|`, then the text on the next lines, indent
 id: add-the-column
 version: 1
 title: Add up the column
-summary: Add up the numbers in a file, leaving out the void lines, and write the total.
+summary: Write a script that adds up a column of numbers, leaving out the void lines; it is also run on a file it never saw.
 category: data
 difficulty: easy
 limits: {timeout_minutes: 5, max_commands: 30}
@@ -63,32 +63,46 @@ network: {mode: offline}
 grading:
   checks:
     - id: total
-      title: the total of the lines that count
+      title: the script's total, on the example and on a hidden file
       type: command
       script: check.py
       rule: "Lines that end in void do not count."
 prompt: |
   # Add up the column
 
-  `/workspace/numbers.txt` holds one number on each line. Lines that end in void do not count.
-  Write the total of the other lines to `/workspace/total.txt`, as a whole number.
+  `/workspace/numbers.txt` holds one number on each line. Write `/workspace/total.py`, run as
+  `python3 /workspace/total.py FILE`: it prints the total of the numbers in FILE as a whole number.
+  Lines that end in void do not count. It is also run on other files like this one.
 files:
   fixtures/numbers.txt: |
     12
     30 void
     7
     41
+  grader/hidden.txt: |
+    5
+    100 void
+    -3
+    18
   grader/check.py: |
     import json
-    from pathlib import Path
+    import subprocess
 
-    try:
-        got = Path("/workspace/total.txt").read_text().strip()
-    except OSError:
-        got = None
-    print(json.dumps({"score": 1 if got == "60" else 0, "detail": f"total.txt holds {got!r}"}))
+    for path, want in (("/workspace/numbers.txt", "60"), ("/hc/grader/hidden.txt", "20")):
+        try:
+            got = subprocess.run(["python3", "/workspace/total.py", path], capture_output=True, text=True,
+                                 timeout=10).stdout.strip()
+        except subprocess.TimeoutExpired:
+            got = "nothing within 10 seconds"
+        if got != want:
+            print(json.dumps({"score": 0, "detail": f"for {path} it printed {got!r}, not {want}"}))
+            raise SystemExit
+    print(json.dumps({"score": 1, "detail": "the right total for both files"}))
   solution/solve.sh: |
-    awk '$2 != "void" {s += $1} END {print s}' /workspace/numbers.txt > /workspace/total.txt
-  solution/decoys/counts-void-lines.sh: |
-    awk '{s += $1} END {print s}' /workspace/numbers.txt > /workspace/total.txt
+    cat > /workspace/total.py <<'EOF'
+    import sys
+    print(sum(int(line.split()[0]) for line in open(sys.argv[1]) if line.split() and line.split()[-1] != "void"))
+    EOF
+  solution/decoys/only-the-example.sh: |
+    echo 'print(60)' > /workspace/total.py
 ```
