@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import __version__
 from . import docker as dk
+from . import kitid
 from . import metrics as metricsmod
 from . import shots as shotsmod
 from . import snapshot
@@ -199,6 +200,12 @@ def wait_ready(sb: Sandbox, task: Task) -> bool:
     return False
 
 
+def console_observe() -> dict:
+    """How console mode watches the agent (console.OBSERVE), imported only when a console run needs it."""
+    from .console import OBSERVE
+    return OBSERVE
+
+
 def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | None = None,
         timeout_minutes: float | None = None, label: str | None = None, quiet: bool = False,
         campaign: str | None = None, max_commands: int | None = None, cpus: float | None = None,
@@ -227,7 +234,8 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
                 "report": task.spec.get("report") or {},
                 "task": {"id": task.id, "version": task.version, "title": task.spec["title"],
                          "category": task.spec["category"], "difficulty": task.spec["difficulty"]},
-                "sandbox_rev": SANDBOX_REV, "agent": adapter.describe(), **({"mode": "console"} if adapter.name == "console" else {}),
+                "sandbox_rev": SANDBOX_REV, "agent": adapter.describe(),
+                **({"mode": "console", "observe": dict(console_observe())} if adapter.name == "console" else {}),
                 "limits": dict(task.limits), "resources": resources,
                 "network": task.network, "host": {"platform": platform.platform(), "python": platform.python_version()},
                 "started": datetime.now(timezone.utc).isoformat()}
@@ -277,6 +285,14 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         before = snapshot.take(sb, task.watch, "before", run_dir)
         sb.exec(": > /var/log/hc/audit.log; : > /var/log/hc/commands.log", actor="harness", log=False)
         phases["snapshot_before"] = time.time() - t
+        if adapter.name == "console":
+            # which harness this is by content, read before the agent starts so it costs the agent nothing
+            t = time.time()
+            kit = kitid.identity(sb, getattr(adapter, "kit", None), getattr(adapter, "agent_dir", None))
+            if kit:
+                manifest["kit"] = kit
+                trace.emit("harness", "kit.identity", **kit)
+            phases["kit_identity"] = time.time() - t
 
         t = time.time()
         say(f"agent: {adapter.name}")

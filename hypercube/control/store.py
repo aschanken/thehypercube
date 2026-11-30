@@ -174,6 +174,10 @@ class Store:
         # whether its figures can stand beside others', and which of the opt-in diagnostics it left on disk
         s["mode"] = None if s["baseline"] else "in-room" if agent.get("adapter") == "console" else "hatch"
         s["sandbox_rev"] = next((x["sandbox_rev"] for x in (man, live) if x.get("sandbox_rev") is not None), 1)
+        # which build of the harness it ran (by content), and how the room watched it: a series that mixes either
+        # is not one harness watched one way
+        s["kit"] = (man.get("kit") or {}).get("tree")
+        s["observe"] = (man.get("observe") or {}).get("version")
         s["comparable"] = man.get("comparable", True) is not False
         s["task_version"] = task.get("version")
         diag = man.get("diagnostics") or {}
@@ -538,6 +542,8 @@ class Store:
                        **{f: t[f] for f in ("attempts", "passed", "clean", "any", "mean_score", "score_sd")},
                        "mode": subjectsmod.one(r["mode"] for r in ser["runs"]),
                        "sandbox_revs": sorted({r["sandbox_rev"] for r in ser["runs"]}),
+                       "kits": sorted({r["kit"] for r in ser["runs"] if r.get("kit")}),
+                       "observe_versions": sorted({r["observe"] for r in ser["runs"] if r.get("observe") is not None}),
                        "comparable": all(r["comparable"] for r in ser["runs"]),
                        "cost_usd": round(cost, 4) or None,
                        "tokens": sum(r["tokens"] or 0 for r in done) or None,

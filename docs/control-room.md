@@ -415,7 +415,7 @@ used (`in-room`, `hatch`). `report` is the key of the newest subject report file
 series' `report` its campaign's; `null` when there is none.
 
 `Series`: `{id, sid, campaign, label, number, trial, started, started_ts, last_ts, note, runs, live, entered, cleared,
-repeat, attempts, passed, clean, any, mean_score, score_sd, mode, sandbox_revs, comparable, report, cost_usd, tokens, agent_s,
+repeat, attempts, passed, clean, any, mean_score, score_sd, mode, sandbox_revs, kits, observe_versions, comparable, report, cost_usd, tokens, agent_s,
 rooms: {<task>: {n, cleared, best, live, run, attempts: [{run, passed, score, agent_s, failure_class, live,
 comparable}]}}}`.
 
@@ -427,7 +427,9 @@ comparable}]}}}`.
   stopped or lost, and comparable. `clean` is rooms where every such attempt passed (pass^k), `any` rooms where at
   least one did (pass@k). `score_sd` is the sample standard deviation, `null` under two attempts.
 - `mode` is the series' one mode, `null` when it mixes modes or is a baseline; `sandbox_revs` lists the sandbox
-  revisions it ran under; `comparable` is false when any of its runs is not.
+  revisions it ran under; `kits` the content hashes of the harness builds it ran (console runs; more than one
+  means the kit changed during the series) and `observe_versions` the observation profiles it was watched under;
+  `comparable` is false when any of its runs is not.
 - A room's `attempts` lists every attempt there oldest first, live ones (`passed: null`) and not-comparable ones
   included and marked, so they can be shown even though they are not counted.
 
@@ -485,7 +487,8 @@ treatment = series 2 and 3) is `?a=<sid 1>,<sid 4>&b=<sid 2>,<sid 3>`. A sid tha
 
 - `Arm`: `{series: [{sid, key, name, number, note, campaign, started}], subjects: [name], attempts, passed, pass_rate,
   rooms, clean, any, mean_score, score_sd, median_agent_s, mean_commands, fail_rate, tokens, cost_usd, class,
-  classes, modes, sandbox_revs, left_out: {live, not_comparable}}`, over everything the arm ran. `tokens` and
+  classes, modes, sandbox_revs, kits, observe_versions, left_out: {live, not_comparable}}`, over everything the arm
+  ran. `warnings` says so when an arm ran more than one build of its harness, or the arms were watched differently. `tokens` and
   `cost_usd` are totals; `median_agent_s` is over the attempts that passed.
 - `Cell`: `{attempts: [{run, passed, score, agent_s, failure_class}], n, passed, mean_score, median_agent_s}`;
   `median_agent_s` again over the attempts that passed. `score_delta` and `time_delta` are B minus A, `null` when

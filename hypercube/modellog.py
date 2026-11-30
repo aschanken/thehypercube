@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
+import re
 import threading
 import time
 import urllib.parse
@@ -32,6 +33,9 @@ from pathlib import Path
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
        "transfer-encoding", "upgrade", "host", "content-length", "accept-encoding"}
 SECRET_HEADERS = {"authorization", "x-api-key", "api-key", "cookie"}
+# The first sign in a stream that the reply is ending, from where it is held until the call is logged: an OpenAI
+# finish_reason or [DONE], or an Anthropic stop_reason or message_stop.
+FINISH = re.compile(rb'\[DONE\]|"finish_reason"\s*:\s*"|"stop_reason"\s*:\s*"|message_stop')
 
 
 def _usage(u: dict | None) -> dict:
@@ -229,8 +233,12 @@ class ModelRecorder:
             h.end_headers()
             asm = Assembler() if "text/event-stream" in ctype else None
             body = bytearray()
-            # The last chunk is held back until the call is logged, so the agent can't act on a reply (and run
-            # a command) before its model.call event takes its place in the trace.
+            # The end of a reply is held back until the call is logged, so the agent can't act on it (and run a
+            # command) before its model.call event takes its place in the trace. A stream is passed on as it
+            # comes up to its first sign of ending (a finish or stop reason, message_stop, [DONE]), and held from
+            # there; holding every chunk until the next one came would put each token one token late. Any other
+            # body is one reply, useless before its end: the last piece read waits.
+            held, tail = False, b""
             while True:
                 chunk = up.read1(65536) if hasattr(up, "read1") else up.read(65536)
                 if not chunk:
@@ -239,8 +247,16 @@ class ModelRecorder:
                     ttft = time.time() - start
                 if asm:
                     asm.feed(chunk)
-                else:
-                    body += chunk
+                    held = held or FINISH.search(tail + chunk) is not None
+                    tail = chunk[-48:]
+                    if held:
+                        pending = chunk if pending is None else pending + chunk
+                        continue
+                    if not self._send(h, chunk):
+                        error = "the agent disconnected before the response ended"
+                        break
+                    continue
+                body += chunk
                 if pending is not None and not self._send(h, pending):
                     error = "the agent disconnected before the response ended"
                     pending = None

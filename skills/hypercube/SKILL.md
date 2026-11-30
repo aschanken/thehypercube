@@ -171,6 +171,11 @@ All off by default; `run` and `campaign start` take the same ones.
 
 ## Reading results
 
+- Every console run records its kit by content (`kit.tree` in the manifest), and the archive's comparison warns when
+  an arm ran more than one build of its harness. If you rebuild a kit mid-series, say so in the notes, or start a new
+  campaign. `hypercube calibrate room` measures what watching costs on this machine; run it before reading small
+  timing differences between harnesses.
+
 - **Campaign page:** `$BASE/#/campaign/<id>`. The Archive (`#/archive`)
   compares series of a subject, and subjects against each other. To hand someone a comparison, give the address
   `#/archive?a=<series>&b=<series>&cmp=1`: a campaign's series id is its campaign id, several ids joined by commas
@@ -242,6 +247,9 @@ disagree, so it is current as of the repo's main.
 - `hypercube grade <run_dir|container>`: run the graders again and print the table, tearing nothing down: a run folder with `--at`/`--checkpoint` is regrade; a kept container (`run --keep`, `shell --keep`) is graded as it stands now, so a hand fix can be re-checked in seconds (checks it cannot evaluate faithfully are listed). `--out` (save the result there; never into a run folder, never a counted run), `--no-restart`.
 - `hypercube timeline <run_dir>`: when each check first passed and what broke it. `--every`, `--no-refine`, `--parallel`.
 - `hypercube kit <dir|npm> <source>`: package an agent for console mode. `--name`, `--node-image`.
+- `hypercube calibrate recorder`: the model recorder's cost against a direct line, in interleaved pairs. `--upstream` (a real model server; default a stub), `--calls`, `--tokens`, `--pace-ms`, `--json`.
+- `hypercube calibrate room`: a fixed workload in a room, unwatched and watched as console mode watches an agent, step by step. `--rounds`, `--no-checkpoints`, `--keep`, `--json`.
+- `hypercube calibrate runs`: the watchers' own CPU, memory and checkpoint time in console runs on disk. `--runs`, `--json`.
 - `hypercube console <run_dirs>`: reenact a console for a run that had no terminal. `--force`.
 - `hypercube shots [run_ids]`: photograph finished runs that have no pictures, from an exact rebuild. `--task`, `--runs`, `--force`, `--retry`, `--dry-run`.
 - `hypercube serve`: the control room (usually already running as a service; don't start another). `--host`, `--port`, `--runs`, `--base-path`, `--no-auth`, `--new-key`, `--install-service`.

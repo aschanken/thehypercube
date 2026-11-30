@@ -85,3 +85,69 @@ def test_a_reported_zero_cache_is_kept_as_zero():
     assert _usage({"prompt_tokens": 10, "prompt_tokens_details": {"cached_tokens": 0}})["cache_read"] == 0
     assert _usage({"prompt_tokens": 10})["cache_read"] is None
     assert _usage({"input_tokens": 10, "cache_read_input_tokens": 7})["cache_read"] == 7
+
+
+def _gated_stream(gate, sent_finish):
+    """An SSE server that sends one delta, waits for `gate`, then the finish and [DONE]."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.0"
+
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("content-length") or 0))
+            self.send_response(200)
+            self.send_header("content-type", "text/event-stream")
+            self.end_headers()
+            delta = {"choices": [{"index": 0, "delta": {"content": "hel"}, "finish_reason": None}]}
+            self.wfile.write(b"data: " + json.dumps(delta).encode() + b"\n\n")
+            self.wfile.flush()
+            gate.wait(10)
+            end = {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
+            self.wfile.write(b"data: " + json.dumps(end).encode() + b"\n\ndata: [DONE]\n\n")
+            self.wfile.flush()
+            sent_finish.set()
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def test_a_stream_reaches_the_agent_as_it_comes_and_only_its_end_waits_for_the_log(tmp_path):
+    """Each delta is passed on at once (no token held until the next one arrives); the finish is held until the
+    call's model.call event is in the trace, so the agent cannot act on the reply before it is recorded."""
+    import http.client
+    import threading
+    gate, sent_finish = threading.Event(), threading.Event()
+    srv = _gated_stream(gate, sent_finish)
+    trace = EventLog(tmp_path / "trace.jsonl", "r")
+    rec = ModelRecorder(f"http://127.0.0.1:{srv.server_address[1]}", tmp_path, trace)
+    logged_before_end = []
+    real_log = rec._log
+
+    def log(*a, **k):
+        real_log(*a, **k)
+        logged_before_end.append(True)
+    rec._log = log
+    base = rec.start()["HC_MODEL_BASE"]
+    c = http.client.HTTPConnection("127.0.0.1", int(base.rsplit(":", 1)[1]), timeout=3)  # held back = timed out
+    c.request("POST", "/v1/chat/completions", body=b'{"stream": true}', headers={"content-type": "application/json"})
+    r = c.getresponse()
+    first = r.fp.readline()
+    assert b'"hel"' in first and not gate.is_set()          # arrived while the server still held the rest back
+    gate.set()
+    rest = r.read()
+    assert b"[DONE]" in rest and b'"stop"' in rest and logged_before_end == [True]
+    c.close()
+    rec.stop()
+    srv.shutdown()
+    trace.close()
+    calls = [e for e in read_events(tmp_path / "trace.jsonl") if e["kind"] == "model.call"]
+    assert len(calls) == 1 and calls[0]["data"]["status"] == 200
+    line = json.loads((tmp_path / "model.jsonl").read_text().splitlines()[0])
+    assert line["response"]["content"] == "hel" and line["usage"]["out"] == 1
