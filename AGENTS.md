@@ -17,4 +17,6 @@ This repository is public, and someone else must be able to clone it and get it 
 - **Examples use made-up values** (`/home/me`, `box.example.ts.net`).
 - **Before committing**, read `git status` and the diff for anything that only makes sense on your machine. Never
   `git add -f` an ignored file. A commit message or pull request follows the same rule.
-- Some older files still break this rule. Don't copy them; tell the owner when you find one.
+- `tests/test_portable.py` fails on a tracked home folder path or tailnet name. Put your own words (machine names,
+  your name, addresses) one per line in `~/.config/hypercube/private-words.txt` and it fails on those too. It cannot
+  know everything that is yours: the rule still holds where the test is silent.

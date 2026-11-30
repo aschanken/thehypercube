@@ -24,8 +24,8 @@ that it is comparable. A bare `hypercube run` is for trying one room by hand.
   `hypercube/control/static/changelog.json` (the control room shows it beside the logo): raise MINOR for a change
   that adds something, PATCH for a fix, and set the same version in `pyproject.toml` and `hypercube/__init__.py`.
   The entry's title is the PR's title and its `pr` is the PR's number; a test fails when the three disagree.
-- `skills/hypercube/SKILL.md` teaches sessions in other projects to use the suite; Aaron keeps a copy on his
+- `skills/hypercube/SKILL.md` teaches sessions in other projects to use the suite; the owner may keep a copy on their
   account. A change to how the suite is used (a command, a flag, campaigns, console mode, the control room's
   address or API) updates it in the same PR; `tests/test_skill.py` fails when its command reference and the CLI
-  disagree. After such a PR merges, offer Aaron the same change to his account's `hypercube` skill (in a Claude
+  disagree. After such a PR merges, offer the owner the same change to their account's `hypercube` skill (in a Claude
   session, `propose_skills` with kind `improvement` and the edits).

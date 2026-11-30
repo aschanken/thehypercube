@@ -2,6 +2,13 @@
  "scheme": "0.MINOR.PATCH: a merged change that adds something raises MINOR; a fix raises PATCH. One entry per merged pull request, newest first.",
  "entries": [
   {
+   "version": "0.39.0",
+   "date": "2026-11-30",
+   "pr": 57,
+   "kind": "feature",
+   "title": "Live presets come from your own file, the pi kit fetches its runtime, and machine details are kept out"
+  },
+  {
    "version": "0.38.0",
    "date": "2026-11-30",
    "pr": 56,
@@ -307,7 +314,7 @@
    "date": "2026-11-24",
    "pr": 13,
    "kind": "fix",
-   "title": "Control room: follow-ups from the d3sktop install"
+   "title": "Control room: follow-ups from the first real install"
   },
   {
    "version": "0.10.0",

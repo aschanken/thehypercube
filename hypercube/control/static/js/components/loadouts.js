@@ -53,7 +53,7 @@ function PresetCard({ p, form, loaded, total, taken, onLoad, onRename, onDelete 
       ${p.config ? html`<${Rooms} tasks=${form.tasks} repeat=${form.repeat} total=${total} />` : html`<span class="slug-rooms" title="This preset holds a subject only. Loading it leaves the rooms and terms as they are."><em class="slug-only">subject only</em></span>`}
       <span class="slug-go">${loaded ? html`<${Icon} name="check" size=${12} /> in the form` : html`load <${Icon} name="arrow" size=${12} />`}</span>
     </button>
-    ${p.builtin ? html`<span class="slug-tag" title="Built in. Its model is read from the server each time, never stored. Load it and save as new to keep a copy.">built in · live</span>`
+    ${p.builtin ? html`<span class="slug-tag" title="From this machine's live presets file. Its model is read from the server each time, never stored. Load it and save as new to keep a copy.">live</span>`
       : html`<button type="button" class="iconbtn slug-tool" onClick=${() => setEdit(true)} aria-label=${`Rename or delete preset ${p.name}`} title="Rename or delete"><${Icon} name="edit" size=${14} /></button>`}
   </article>`;
 }

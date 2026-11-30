@@ -6,7 +6,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 src="${PI_KIT_SRC:-$HOME/.cache/hypercube/kit-src/pi}"
 for need in node/bin/node pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js; do
-  [ -e "$src/$need" ] || { echo "pi kit: $src/$need is missing (set PI_KIT_SRC; see $here/README.md)" >&2; exit 2; }
+  [ -e "$src/$need" ] || { echo "pi kit: $src/$need is missing (run $here/fetch.sh, or set PI_KIT_SRC)" >&2; exit 2; }
 done
 stage="$(mktemp -d "${TMPDIR:-/tmp}/hc-kit-pi.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
