@@ -11,15 +11,21 @@ pi inside a room: `--agent console --agent-kit pi --agent-cmd 'pi-room {prompt_f
 
 ## Building
 
+From the repository's folder, on linux x86_64 with `curl`, Docker and `libatomic1` installed:
+
 ```bash
+kits/pi/fetch.sh                                        # once: the runtime, about 330 MB unpacked
 HYPERCUBE=.venv/bin/hypercube kits/pi/build.sh          # hypercube/kit-pi:latest
 HYPERCUBE=.venv/bin/hypercube kits/pi/build.sh pi-trial # another name, to try a change beside it
 ```
 
-The runtime is not in the repo. `PI_KIT_SRC` (default `~/.cache/hypercube/kit-src/pi`) holds:
+The runtime is not in the repository. `fetch.sh` puts it in `PI_KIT_SRC` (default
+`~/.cache/hypercube/kit-src/pi`) and never writes over one that is there:
 
-- `node/`: an official nodejs.org linux-x64 build (v26.13.1), plus `node/extra-lib/libatomic.so.1`, which the launcher
-  puts on LD_LIBRARY_PATH;
-- `pi/`: pi 1.6.0's install folder (`package.json`, `package-lock.json`, `node_modules/`), where
-  `pi/node_modules/@earendil-works/pi-coding-agent` is the agent;
-- `VERSION`: one line saying what was packaged.
+- `node/`: the official nodejs.org linux-x64 build, its checksum pinned in `fetch.sh`, plus this machine's
+  `libatomic.so.1` in `node/extra-lib/`, which the launcher puts on `LD_LIBRARY_PATH`;
+- `pi/`: pi, installed with `npm ci --ignore-scripts` from `runtime/package-lock.json`;
+- `VERSION`: one line saying what was fetched.
+
+To move to a newer pi, replace `runtime/package.json` and `runtime/package-lock.json` (every package in the lockfile
+needs its `integrity`), remove the old runtime, fetch and build.

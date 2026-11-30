@@ -1,32 +1,32 @@
 ---
 name: hypercube
-description: Evaluate, benchmark or compare an agent, harness or model with TheHypercube on Aaron's d3sktop. Use it to start a campaign, read its report, or debug a harness with the diagnostics.
+description: Evaluate, benchmark or compare an agent, harness or model with TheHypercube. Use it to start a campaign, read its report, or debug a harness with the diagnostics.
 ---
 
 # Using TheHypercube from another project
 
-TheHypercube is Aaron's eval suite. Each task is a **room** (a sealed Docker sandbox with a broken start state),
+TheHypercube is an eval suite. Each task is a **room** (a sealed Docker sandbox with a broken start state),
 graded by **checks**, with everything the agent does logged under `runs/<run id>/`. A **campaign** is one series:
 one subject, a list of rooms, a number of attempts per room. The **control room** is its web interface. The
 **Warden** writes a report when a campaign ends.
 
-This skill is a copy. The canonical one is `skills/hypercube/SKILL.md` in the repo
-(github.com/aschanken/thehypercube, and the checkout on d3sktop). Where this copy and the repo disagree, the repo
-wins: follow it and tell Aaron about the difference.
+The canonical copy of this skill is `skills/hypercube/SKILL.md` in the repo (github.com/aschanken/thehypercube).
+Where a copy kept elsewhere and the repo disagree, the repo wins: follow it and tell the owner about the difference.
+"The owner" below is the person whose machine runs the suite.
 
 ## Where it lives
 
-- **Machine:** d3sktop (Ubuntu, Docker, Python 3.14). Repo at `/home/ais/thehypercube` with a `.venv`
-  (`cd /home/ais/thehypercube && . .venv/bin/activate`). Runs are in `/home/ais/thehypercube/runs`.
-- **Control room:** https://d3sktop.mammoth-armadillo.ts.net/hypercube/ (tailnet only, no sign-in). On the machine it
-  is the systemd user service `hypercube-control` on `http://127.0.0.1:7480`, which is what the CLI talks to.
-- **Getting there:** a session running on d3sktop runs the commands directly. A cloud session cannot reach the
-  tailnet: start a Remote Control session on d3sktop (folder `/home/ais/thehypercube`, or `/home/ais/ai-agent-bootstrap`
-  if that is the one approved) and do the work there.
-- **Don't change the install.** The TheHypercube project keeps that checkout on main. Don't pull, edit or restart it
-  from another project; if something is broken, tell Aaron what and where.
+- **Which machine, and where:** read `local/machine.md` in the checkout if there is one. It is git-ignored and holds
+  that machine's own notes: its name, the checkout's path, the control room's address and the model server's port. A
+  copy of this skill kept outside the repo may carry those notes itself. With neither, ask the owner.
+- **Defaults:** the checkout has a `.venv` (`. .venv/bin/activate`), runs are in its `runs/`, and the control room is
+  on `http://127.0.0.1:7480`, which is what the CLI talks to (often as the systemd user service `hypercube-control`).
+- **Getting there:** a session running on that machine runs the commands directly. A session elsewhere that cannot
+  reach it needs a session started on the machine, in the folder the owner has approved.
+- **Don't change the install** from another project: don't pull, edit or restart the checkout; if something is broken,
+  tell the owner what and where.
 - Before running anything, read in the repo: `CLAUDE.md`, `hypercube/control/static/guide.md`, and README sections
-  "Console mode" and "Harness diagnostics". Check the version with `git -C /home/ais/thehypercube log -1 --oneline`.
+  "Console mode" and "Harness diagnostics". Check the version with `git log -1 --oneline` in the checkout.
 
 ## Campaign or run?
 
@@ -60,12 +60,11 @@ hypercube campaign status <id>
 
 It prints the campaign id and its page. Name rooms instead of `all` to run a few (`calc-web nginx-proxy`; list them
 with `hypercube list`). `--wait` blocks until it ends. `--no-report` skips the Warden. Campaigns **queue**: one uses
-the machine at a time, so don't start one while another runs unless Aaron asks.
+the machine at a time, so don't start one while another runs unless the owner asks.
 
 The agent command is a template: `{prompt_file}`, `{prompt}`, `{workdir}`, `{bin}` are filled in per attempt.
 
-Over HTTP, from anything on the tailnet (base `https://d3sktop.mammoth-armadillo.ts.net/hypercube`, or
-`http://127.0.0.1:7480` on the machine):
+Over HTTP (`$BASE` is `http://127.0.0.1:7480` on the machine; from elsewhere, the address in the machine's notes):
 
 ```bash
 curl -s -X POST $BASE/api/campaigns -H 'content-type: application/json' -d '{
@@ -75,13 +74,14 @@ curl -s -X POST $BASE/api/campaigns -H 'content-type: application/json' -d '{
 ```
 
 `POST $BASE/api/campaigns/validate` checks a config without starting anything (a bad one is a 422 with `fields`).
-`GET $BASE/api/presets` lists the launches Aaron saved by name in the Launch bay: a `saved[]` entry's `config` is a
+`GET $BASE/api/presets` lists the launches the owner saved by name in the Launch bay: a `saved[]` entry's `config` is a
 whole launch without its note, so adding `notes` and posting it to `/api/campaigns` runs that preset.
 `$BASE/#/launch?preset=<name>` opens the Launch bay with it loaded.
-`GET $BASE/api/presets` also has `builtin[]`: `pi on Talent's model` and `locallad on Talent's model` run in the room on
-whatever model Talent is serving (`served.model`, read live from its server); each `config` is ready to post, with empty `tasks`.
+`GET $BASE/api/presets` also has `builtin[]`: the live presets the machine defines (README, "Live presets"), each on
+whatever model its server is serving (`served.model`, read at that moment); each `config` is ready to post, with empty
+`tasks`.
 `GET $BASE/api/campaigns/<id>` follows one; `POST $BASE/api/campaigns/<id>/stop` stops it. If you stop one, tell
-Aaron you did.
+the owner you did.
 
 ## Is B better than A? An experiment
 
@@ -132,11 +132,11 @@ What in-room needs:
   pass-through; the agent gets `HC_MODEL_URL` (OpenAI base ending `/v1`, reached as `model-host` in the room) and
   `HC_MODEL_BASE`, and every call lands in `model.jsonl`. Or `--agent-relay <port>`: the room reaches
   `http://model-host:<port>/v1` directly, which needs the server listening on an address Docker can reach, not only
-  127.0.0.1. Don't change how a model server listens without asking Aaron. For a commercial API,
+  127.0.0.1. Don't change how a model server listens without asking the owner. For a commercial API,
   `--agent-allow api.anthropic.com` opens that host only, through the logged proxy. Hypercube never starts a model
   server: check it is up first.
 - **Secrets:** `--agent-env NAME`. In a campaign it is a name only; the value must be in the control room's
-  environment (`~/.config/hypercube/control.env`, then a service restart, which is Aaron's call). Values are masked.
+  environment (`~/.config/hypercube/control.env`, then a service restart, which is the owner's call). Values are masked.
 
 Hatch and in-room measure different things: give them different `--setup` values and compare like with like.
 
@@ -144,13 +144,13 @@ Try one room by hand first, then the series:
 
 ```bash
 hypercube run fix-failing-tests --agent console --agent-kit locallad \
-  --agent-cmd '<launcher> {prompt_file}' --model-log http://127.0.0.1:8091 --diagnose --label locallad-inroom-trial
+  --agent-cmd '<launcher> {prompt_file}' --model-log http://127.0.0.1:8080 --diagnose --label locallad-inroom-trial
 hypercube peek runs/<that run>
 # check: console.cast exists, trace has exec.start with observed "wall", commands > 0, model.jsonl has calls
 
 hypercube campaign start all --harness locallad --model bonsai-2.5 --setup in-room \
   --agent console --agent-kit locallad --agent-cmd '<launcher> {prompt_file}' \
-  --model-log http://127.0.0.1:8091 --repeat 3 --notes "LocalLad inside the room"
+  --model-log http://127.0.0.1:8080 --repeat 3 --notes "LocalLad inside the room"
 ```
 
 The first run after an update rebuilds room images once, which is slow.
@@ -171,7 +171,7 @@ All off by default; `run` and `campaign start` take the same ones.
 
 ## Reading results
 
-- **Campaign page:** `https://d3sktop.mammoth-armadillo.ts.net/hypercube/#/campaign/<id>`. The Archive (`#/archive`)
+- **Campaign page:** `$BASE/#/campaign/<id>`. The Archive (`#/archive`)
   compares series of a subject, and subjects against each other. To hand someone a comparison, give the address
   `#/archive?a=<series>&b=<series>&cmp=1`: a campaign's series id is its campaign id, several ids joined by commas
   in one bay are pooled into one arm (control `a=c-1,c-4`, treatment `b=c-2,c-3`), and the page says whether the
@@ -192,13 +192,13 @@ All off by default; `run` and `campaign start` take the same ones.
 
 - Reports and summaries never contain made-up figures. If a number is missing, say it is missing. Pictures are
   real captures only.
-- Private data: `talent-mode` holds Aaron's own code (`private_output`), so its commands and output are never
+- Private data: `talent-mode` holds the owner's private code (`private_output`), so its commands and output are never
   quoted in reports. Real chat logs never go into the repo, a run, an image or a cloud model.
-- Never serve anything of Hypercube's on the root of d3sktop's tailnet host, and never enable Tailscale Funnel.
+- Never serve anything of Hypercube's on the root of the machine's tailnet host, and never enable Tailscale Funnel.
 - Stop a campaign only from its page or the stop API, and say so.
-- A campaign can be `paused`: Aaron held the cube (`hypercube pause`), or the machine went down mid-campaign. Its
+- A campaign can be `paused`: the owner held the cube (`hypercube pause`), or the machine went down mid-campaign. Its
   graded attempts stand and it carries on from the next unfinished one when the cube is released; attempts cut
-  off by the pause are re-run, never scored. Don't release a hold you didn't set (`hypercube resume`): tell Aaron
+  off by the pause are re-run, never scored. Don't release a hold you didn't set (`hypercube resume`): tell the owner
   the cube is held instead. `GET $BASE/api/hold` says whether it is.
 - A campaign is also `paused` (reason `inference`) when its model server stops answering, such as llama.cpp
   crashing. The attempts that lost the model are cut off and never scored, and the campaign carries on by itself
@@ -207,7 +207,7 @@ All off by default; `run` and `campaign start` take the same ones.
   `--model-restart '<command that restarts it>'` (such as `llamactl restart <profile>`) so the control room can
   bring it back by itself, at most twice per campaign. Don't restart a model server by hand mid-campaign without
   saying so.
-- When done, tell Aaron: the campaign id and page, which subject and setup ran, anything that didn't behave as
+- When done, tell the owner: the campaign id and page, which subject and setup ran, anything that didn't behave as
   described here, and anything you changed in your own harness or launcher to make it work.
 
 ## Command reference
@@ -244,4 +244,4 @@ disagree, so it is current as of the repo's main.
 - `hypercube kit <dir|npm> <source>`: package an agent for console mode. `--name`, `--node-image`.
 - `hypercube console <run_dirs>`: reenact a console for a run that had no terminal. `--force`.
 - `hypercube shots [run_ids]`: photograph finished runs that have no pictures, from an exact rebuild. `--task`, `--runs`, `--force`, `--retry`, `--dry-run`.
-- `hypercube serve`: the control room (already running on d3sktop; don't start another). `--host`, `--port`, `--runs`, `--base-path`, `--no-auth`, `--new-key`, `--install-service`.
+- `hypercube serve`: the control room (usually already running as a service; don't start another). `--host`, `--port`, `--runs`, `--base-path`, `--no-auth`, `--new-key`, `--install-service`.

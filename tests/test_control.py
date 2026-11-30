@@ -157,7 +157,7 @@ def test_store_summaries_ghost_and_tape(tmp_path):
 
 
 def test_feed_plays_a_finished_run_to_its_end(tmp_path):
-    make_run(tmp_path, "fix-failing-tests-command-1", email="aaron@private.dev")
+    make_run(tmp_path, "fix-failing-tests-command-1", email="owner@private.dev")
     feed = RunFeed(Store(tmp_path), "fix-failing-tests-command-1")
     assert feed.hello()["ghost"] is None
     events = feed.poll()
@@ -214,24 +214,8 @@ def test_api_reads_and_replay_stream(client):
     assert c.get("/api/labels").json()[0]["label"] == "pi-test"
     assert c.put("/api/presets/pi haiku", json={"label": "pi-haiku", "agent": {"adapter": "command", "api_key": "x"}}).json()["agent"] == {"adapter": "command"}
     assert c.get("/api/presets").json()["saved"][0]["name"] == "pi haiku"
-    # built in: pi and locallad in the room on the model Talent's server has loaded, read live; nothing is made up when it is silent
-    from hypercube.control import presets as presetsmod
-    live_list = presetsmod.builtin(lambda url: ("Qwen3.8_27B/uncensored hauhaucs-aggressive-mtp-and-then-some-more-words", "answers"))
-    live, lad = live_list[0], live_list[1]
-    assert live["builtin"] and live["config"]["agent"] == {"adapter": "console", "command": "pi-room {prompt_file}", "kit": "pi", "size": "120x36"}
-    assert live["config"]["subject"] == {"harness": "pi", "model": "Qwen3.8_27B-uncensored hauhaucs-aggressive-mtp-a", "setup": "in-room"}
-    assert live["config"]["diagnostics"]["model_log"] == live["served"]["url"] == "http://127.0.0.1:8091"
-    assert lad["builtin"] and lad["name"] == "locallad on Talent's model"
-    assert lad["config"]["agent"] == {"adapter": "console", "command": "locallad-room {prompt_file}", "kit": "locallad", "size": "120x36"}
-    assert lad["config"]["subject"] == {"harness": "locallad", "model": "Qwen3.8_27B-uncensored hauhaucs-aggressive-mtp-a", "setup": "in-room"}
-    assert lad["config"]["diagnostics"] == {"checkpoints": True, "phases": True, "grader_detail": True, "model_log": "http://127.0.0.1:8091"}
-    from hypercube.control.campaigns import validate
-    assert validate({**live["config"], "tasks": ["fix-failing-tests"]}, ["fix-failing-tests"])["label"] == "pi-Qwen3.8_27B-uncensored-hauhaucs-aggressive-mtp-a-in-room"
-    assert validate({**lad["config"], "tasks": ["fix-failing-tests"]}, ["fix-failing-tests"])["label"] == "locallad-Qwen3.8_27B-uncensored-hauhaucs-aggressive-mtp-a-in-roo"
-    silent = presetsmod.builtin(lambda url: (None, "ConnectionRefusedError: refused"))[0]
-    assert silent["config"]["subject"]["model"] == "" and silent["served"] == {"url": "http://127.0.0.1:8091", "model": None, "part": None, "detail": "ConnectionRefusedError: refused"}
-    listed = c.get("/api/presets").json()["builtin"]
-    assert [p["name"] for p in listed] == ["pi on Talent's model", "locallad on Talent's model"] and listed[0]["served"]["url"] and listed[1]["served"]["url"]
+    # live presets come from the machine's own file (tests/test_live_presets.py); with none there are none
+    assert c.get("/api/presets").json()["builtin"] == []
     # a preset holds a whole launch: the form as it stood, without any key, and it can be removed again
     whole = {"label": "", "tasks": ["fix-failing-tests"], "repeat": 3, "agent": {"adapter": "console", "command": "pi-room {prompt_file}", "kit": "pi", "api_key": "x"}}
     saved = c.put("/api/presets/in-room pi", json={"config": whole}).json()

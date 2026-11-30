@@ -658,8 +658,8 @@ for r in RUNS:
 out("labels.json", [{**L, "tasks": len(L["tasks"]), "pass_rate": round(L["passes"] / L["runs"], 3), "mean_score": round(L["score"] / L["runs"], 3), "cost_usd": round(L["cost_usd"], 2), "agent_s": round(L["agent_s"])} for L in labels.values()])
 CAMPAIGNS.sort(key=lambda c: c["created"], reverse=True)
 out("campaigns.json", CAMPAIGNS)
-out("session.json", {"signed_in": True, "user": "aaron@example.com", "method": "tailscale", "claude": {"ready": True, "detail": "Claude Code login found for this machine"},
-                     "version": "0.1.0", "runs_dir": "/home/aaron/thehypercube/runs", "now": iso(NOW), "live_run": LIVE["summary"]["run_id"], "report_campaign": "c-20261123-pi-sonnet"})
+out("session.json", {"signed_in": True, "user": "owner@example.com", "method": "tailscale", "claude": {"ready": True, "detail": "Claude Code login found for this machine"},
+                     "version": "0.1.0", "runs_dir": "/home/me/thehypercube/runs", "now": iso(NOW), "live_run": LIVE["summary"]["run_id"], "report_campaign": "c-20261123-pi-sonnet"})
 out("presets.json", {"archive": [], "saved": [{"name": n, "label": n, "agent": {"adapter": "command", "command": SUBJECTS[n]["command"], "raw_prompt": False}, "notes": ""} for n in ("pi-haiku", "pi-sonnet", "pi-deepseek")] +
     [{"name": "lmstudio-local", "label": "qwen-local", "agent": {"adapter": "openai-tools", "endpoint": "http://localhost:1234/v1", "model": "qwen2.5-coder-32b", "api_key_env": "HC_AGENT_API_KEY", "max_steps": 200}, "notes": ""}]})
 
