@@ -748,6 +748,7 @@ folder; it has no manifest.json, so it is not a run the archive can count.
 | `HC_PRESETS_DIR` | where preset files live (default `local/presets/` in the repo, git-ignored) |
 | `HC_AGENTS_DIR` | where your agent files live, and every agent's seal (default `local/agents/` in the repo, git-ignored) |
 | `HC_STOCK_AGENTS_DIR` | where the stock agent files are (default `agents/` in the repo) |
+| `HC_WATCH_OUTSIDE` | `1`: in console mode, the file watcher and the command-log follower run beside the room instead of in it, each in a container of its own in the host's process namespace (`--pid host`; not privileged, no network, read-only) that reaches the room's files through `/proc/<pid>/root`. The room's process list then holds nothing of the suite's, and the watchers' CPU is not charged to it. Recorded as `observe.where: outside`; series watched one way are not pooled with the other. Off by default (checkpoints still run in the room) |
 | `HC_TRACE_OUTPUT_LIMIT` | bytes of stdout and stderr kept per command in the trace (default 256000) |
 | `HC_CHROMIUM_PATH` | an existing Chromium for the browser checks |
 | `HC_TALENT_SRC`, `HC_TALENT_REF` | a local Talent clone and the pinned commit for `talent-mode` (default: clone from GitHub, which needs read access to the Talent repository; without it, `talent-mode` cannot be built) |

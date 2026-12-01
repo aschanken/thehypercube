@@ -44,9 +44,37 @@ KIT_MOUNT = "/opt/agent"
 #   1: the bash hook (BASH_ENV, a DEBUG trap) and the file watcher, log follower and checkpoints inside the room
 #   2: light by default: the per-command trap runs only in a long-lived shell, not inside `bash -c` or a script
 #      (LIGHT_MARK); `hook` in the manifest says which ran, light or deep (--audit-scripts, version 1's hook). Writes
-#      made beside a command are settled against the model log at the end.
+#      made beside a command are settled against the model log at the end. `where: outside` when the watchers ran
+#      beside the room (HC_WATCH_OUTSIDE) rather than in it.
 OBSERVE = {"tier": "hooked", "version": 2}
 LIGHT_MARK = "/etc/hc/light"   # present in the room: audit.sh runs light (images/base/audit.sh)
+# HC_WATCH_OUTSIDE=1: the file watcher and the command-log follower run beside the room, each in a container of its
+# own in the host's process namespace (not privileged, no network, read-only), and reach the room's files through
+# /proc/<pid>/root, so no process of the suite's is in the room's process list or charged to its CPU. Recorded as
+# observe.where: outside. The containers are named after the room with these suffixes, and go with it.
+OUTSIDE_SUFFIXES = ("-walls", "-cmdlog")
+
+
+def watch_outside() -> bool:
+    return os.environ.get("HC_WATCH_OUTSIDE", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def room_root(container: str) -> str:
+    """/proc/<pid>/root of the room's first process, as seen from the host's process namespace."""
+    out = subprocess.run(["docker", "inspect", "-f", "{{.State.Pid}}", container], capture_output=True, text=True,
+                         timeout=30).stdout.strip()
+    if not out.isdigit() or out == "0":
+        raise RuntimeError(f"the room {container} is not running")
+    return f"/proc/{out}/root"
+
+
+def beside(container: str, suffix: str, argv: list[str]) -> list[str]:
+    """`docker run` for a watcher beside the room: the room's own image (so its tools are there), the host's process
+    namespace and nothing else; stdin is kept open, and closing it (or the room going) ends it."""
+    image = subprocess.run(["docker", "inspect", "-f", "{{.Image}}", container], capture_output=True, text=True,
+                           timeout=30).stdout.strip()
+    return ["docker", "run", "--rm", "-i", "--name", container + suffix, "--label", "hypercube=1", "--pid", "host",
+            "--network", "none", "--read-only", "--log-driver", "none", "--entrypoint", argv[0], image, *argv[1:]]
 DEFAULT_SIZE = (120, 36)
 CAST_LIMIT = int(os.environ.get("HC_CONSOLE_LIMIT", 24_000_000))  # bytes of terminal output kept per run
 
@@ -375,12 +403,15 @@ class Session:
 class WallWatch:
     """Follows the room's command log from the host while the agent works."""
 
-    def __init__(self, container: str, log: CommandLog, tripwires: "Tripwires | None" = None):
+    def __init__(self, container: str, log: CommandLog, tripwires: "Tripwires | None" = None, outside: bool = False):
         self.log, self.tripwires = log, tripwires
         self._stopping = False
-        self.proc = subprocess.Popen(
-            ["docker", "exec", "-e", "HC_AUDIT_OFF=1", container, "tail", "-n", "+1", "-F", "-s", "0.2",
-             "/var/log/hc/commands.log"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.name = container + OUTSIDE_SUFFIXES[1] if outside else None
+        tail = ["tail", "-n", "+1", "-F", "-s", "0.2"]
+        argv = (beside(container, OUTSIDE_SUFFIXES[1], [*tail, room_root(container) + "/var/log/hc/commands.log"])
+                if outside else ["docker", "exec", "-e", "HC_AUDIT_OFF=1", container, *tail, "/var/log/hc/commands.log"])
+        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE if outside else subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self._t = threading.Thread(target=self._pump, daemon=True)
         self._t.start()
 
@@ -399,6 +430,8 @@ class WallWatch:
             self.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             self.proc.kill()
+        if self.name:   # tail does not end when its stdin closes: the container beside the room is removed
+            subprocess.run(["docker", "rm", "-f", self.name], capture_output=True, timeout=30)
         self._t.join(timeout=5)
         self.log.close()
 
@@ -518,6 +551,7 @@ class FileWatch:
         self._lock = threading.Lock()
         self._stopping = False
         self._done = threading.Event()
+        self.chroot: str | None = None   # watching from outside: the room's root, /proc/<pid>/root
         self.others: list[tuple] = []    # (write, verdict) for each write not plainly the agent's; settled at the end
         self.verdicts: list[tuple] = []  # (time, path, classes, verdict) per write judged; not recorded, for debugging
         self.info = {"ready": False, "watches": None, "missing": [], "writes_seen": 0, "reported": 0, "by_commands": 0,
@@ -525,14 +559,22 @@ class FileWatch:
                      "processes": None}
 
     def source(self) -> bytes:
-        cfg = {"roots": self.roots, "skip": self.skip, "key": self.key}
+        cfg = {"roots": self.roots, "skip": self.skip, "key": self.key, **({"chroot": self.chroot} if self.chroot else {})}
         body = f"CFG = {cfg!r}\n".encode() + (Path(__file__).with_name("roomwatch.py")).read_bytes()
         return str(len(body)).encode() + b"\n" + body
 
-    def start(self, container: str, ready_timeout: float = 30.0) -> bool:
-        self.proc = subprocess.Popen(["docker", "exec", "-i", "-e", "HC_AUDIT_OFF=1", container, "python3", "-I", "-u",
-                                      "-c", WATCH_LOADER], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.PIPE)
+    def start(self, container: str, ready_timeout: float = 30.0, outside: bool = False) -> bool:
+        py = ["python3", "-I", "-u", "-c", WATCH_LOADER]
+        if outside:
+            try:
+                self.chroot = room_root(container)
+            except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+                self.info["error"] = str(e)
+                return False
+        argv = (beside(container, OUTSIDE_SUFFIXES[0], py) if outside
+                else ["docker", "exec", "-i", "-e", "HC_AUDIT_OFF=1", container, *py])
+        self.info["where"] = "outside" if outside else "room"
+        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             self.proc.stdin.write(self.source())
             self.proc.stdin.flush()   # stdin stays open: closing it is how the watcher is told to stop

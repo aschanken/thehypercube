@@ -232,6 +232,10 @@ All off by default; `run` and `campaign start` take the same ones.
   an arm ran more than one build of its harness. If you rebuild a kit mid-series, say so in the notes, or start a new
   campaign. `hypercube calibrate room` measures what watching costs on this machine; run it before reading small
   timing differences between harnesses.
+- In-room watching is light by default: the shell hook adds no trap inside the agent's commands, and its writes and
+  command output are completed from the model log (`--model-log`). `--audit-scripts` watches deep (every command
+  inside scripts; slows shell loops). `HC_WATCH_OUTSIDE=1` on the machine runs the watchers beside the room instead of
+  in it. Each is recorded in the manifest's `observe`, and series watched differently are not pooled.
 
 - **Campaign page:** `$BASE/#/campaign/<id>`. The Archive (`#/archive`)
   compares series of a subject, and subjects against each other. To hand someone a comparison, give the address

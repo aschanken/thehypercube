@@ -1,4 +1,5 @@
-"""The file watcher that runs inside a console-mode room (console.FileWatch starts it; it is not imported).
+"""The file watcher of a console-mode room (console.FileWatch starts it; it is not imported). It runs inside the room,
+or, with HC_WATCH_OUTSIDE=1, beside it in a container of its own that the room cannot see (CFG["chroot"]).
 
 The host sends this source on stdin to a two-line loader (`python3 -I -u -c ...`: a byte count, then that many
 bytes), after a first line `CFG = {...}` naming the watched paths, the paths to skip and a key; the key is never in
@@ -36,6 +37,16 @@ import sys
 import time
 
 CFG = globals().get("CFG") or {}
+if CFG.get("chroot"):
+    # Watching from outside (HC_WATCH_OUTSIDE): this runs in a container of its own, in the host's process namespace,
+    # where the room cannot see it, and steps into the room's files through /proc/<the room's pid>/root. Inside that
+    # root, /proc is the room's own, so every path and process id below is the room's. Whatever is loaded lazily is
+    # loaded first: after the chroot, an import would read the room's files.
+    import resource
+    hmac.new(b"k", b"", hashlib.sha256).hexdigest()
+    "".encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    os.chroot(CFG["chroot"])
+    os.chdir("/")
 ROOTS = [r.rstrip("/") or "/" for r in CFG.get("roots", ["/workspace"])]
 SKIP = list(CFG.get("skip", [])) + ["*/.git"]
 KEY = bytes.fromhex(CFG.get("key", "00"))
@@ -328,6 +339,8 @@ def beat(now):
     for line in (read("/proc/self/status") or b"").splitlines():
         if line.startswith(b"VmHWM:"):  # the peak resident size so far
             rss = int(line.split()[1])
+    if not rss and CFG.get("chroot"):   # outside, the room's /proc has no `self` for this process
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     say("h", f"{now:.6f}", f"{t.user + t.system:.3f}", rss, len(wds), len(procs), f"{scan_ms:.2f}")
 
 

@@ -180,8 +180,9 @@ class Store:
         # which build of the harness it ran (by content), and how the room watched it: a series that mixes either
         # is not one harness watched one way
         s["kit"] = (man.get("kit") or {}).get("tree")
-        ob = man.get("observe") or {}   # a series watched deep (--audit-scripts) is not pooled with one watched light
-        s["observe"] = f"{ob['version']} deep" if ob.get("hook") == "deep" and ob.get("version") is not None else ob.get("version")
+        ob = man.get("observe") or {}   # a series watched deep or from outside is not pooled with one watched light
+        how = [w for w in ("deep" if ob.get("hook") == "deep" else "", "outside" if ob.get("where") == "outside" else "") if w]
+        s["observe"] = " ".join([str(ob["version"]), *how]) if how and ob.get("version") is not None else ob.get("version")
         s["comparable"] = man.get("comparable", True) is not False
         s["task_version"] = task.get("version")
         diag = man.get("diagnostics") or {}

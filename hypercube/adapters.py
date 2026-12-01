@@ -366,11 +366,12 @@ class ConsoleAdapter(Adapter):
                 sb.trace.emit("harness", "budget.exhausted", seq=ev["seq"], limit=ctx.max_commands, cmd=ev["data"]["cmd"])
 
         log = console.CommandLog(sb.trace, on_command, cps.request)
-        watch = console.WallWatch(sb.name, log, trips)
+        outside = (ctx.observe or {}).get("where") == "outside"
+        watch = console.WallWatch(sb.name, log, trips, outside=outside)
         from .checkpoints import config as cp_config
         files = console.FileWatch(sb.trace, log, ctx.task.watch, cp_config(ctx.task)["skip"], tripwires=trips,
                                   on_write=lambda seq: cps.request(seq, console.WRITE_BURST_S))
-        files.start(sb.name)
+        files.start(sb.name, outside=outside)
         ctx.transcript.emit("adapter", "agent.start", cmd=self.template, mode="console")
         session = console.Session(sb.name, cmd, cast, console.LineTap(ctx.transcript, secrets), env=self.env, path=path)
         status = "done"

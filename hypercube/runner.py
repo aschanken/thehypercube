@@ -240,8 +240,8 @@ def usage_of(reported: dict, run_dir: Path) -> dict:
 
 def console_observe() -> dict:
     """How console mode watches the agent (console.OBSERVE), imported only when a console run needs it."""
-    from .console import OBSERVE
-    return OBSERVE
+    from .console import OBSERVE, watch_outside
+    return {**OBSERVE, **({"where": "outside"} if watch_outside() else {})}
 
 
 def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | None = None,

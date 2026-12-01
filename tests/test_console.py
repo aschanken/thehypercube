@@ -543,3 +543,27 @@ def test_tool_calls_are_read_from_either_apis_shape(tmp_path):
         ("a1", "Write", 2.0, "done", 3.0), ("o1", "shell", 4.0, None, None)]
     assert modellog.writes_file(calls[0]) and not modellog.writes_file(calls[1])
     assert modellog.command_of(calls[1]) == "ls -a" and modellog.path_of(calls[0]) == "/workspace/x"
+
+
+def test_watching_from_outside_runs_beside_the_room_and_says_so(monkeypatch):
+    from hypercube import runner
+    calls = []
+
+    def fake_run(argv, **kw):
+        calls.append(argv)
+        out = "4242" if "{{.State.Pid}}" in argv else "sha256:abc"
+        return subprocess.CompletedProcess(argv, 0, stdout=out + "\n", stderr="")
+    monkeypatch.setattr(console.subprocess, "run", fake_run)
+    assert console.room_root("room-1") == "/proc/4242/root"
+    argv = console.beside("room-1", "-walls", ["python3", "-I"])
+    assert argv[:4] == ["docker", "run", "--rm", "-i"]
+    assert "--pid" in argv and argv[argv.index("--pid") + 1] == "host" and "--privileged" not in argv
+    assert argv[argv.index("--network") + 1] == "none" and "--read-only" in argv and "room-1-walls" in argv
+    assert argv[argv.index("--entrypoint") + 1] == "python3" and argv[-2:] == ["sha256:abc", "-I"]
+    fw = console.FileWatch(None, console.CommandLog(None), ["/workspace"], [], key="ab" * 16)
+    fw.chroot = "/proc/4242/root"
+    assert b"'chroot': '/proc/4242/root'" in fw.source()
+    monkeypatch.delenv("HC_WATCH_OUTSIDE", raising=False)
+    assert "where" not in runner.console_observe()
+    monkeypatch.setenv("HC_WATCH_OUTSIDE", "1")
+    assert runner.console_observe()["where"] == "outside"
