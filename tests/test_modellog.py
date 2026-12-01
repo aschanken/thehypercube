@@ -151,3 +151,23 @@ def test_a_stream_reaches_the_agent_as_it_comes_and_only_its_end_waits_for_the_l
     assert len(calls) == 1 and calls[0]["data"]["status"] == 200
     line = json.loads((tmp_path / "model.jsonl").read_text().splitlines()[0])
     assert line["response"]["content"] == "hel" and line["usage"]["out"] == 1
+
+
+def test_a_reply_ends_on_its_finish_events_not_on_words_that_mention_them():
+    from hypercube.modellog import ends_reply
+    delta = lambda text, fin=None: b"data: " + json.dumps({"choices": [{"delta": {"content": text}, "finish_reason": fin}]}).encode()  # noqa: E731
+    assert not ends_reply(delta('he typed [DONE] and "finish_reason": "stop" and message_stop'))
+    assert ends_reply(delta("", "stop")) and ends_reply(b"data: [DONE]") and ends_reply(b"data: [DONE]\r")
+    assert ends_reply(b'data: {"type": "message_stop"}')
+    assert ends_reply(b'data: {"type": "message_delta", "delta": {"stop_reason": "end_turn"}}')
+    assert not ends_reply(b'data: {"type": "message_delta", "delta": {"stop_reason": null}}')
+    assert not ends_reply(b"event: message_stop") and not ends_reply(b"data: {not json") and not ends_reply(b"")
+
+
+def test_calibration_calls_keep_the_upstreams_scheme_port_and_path():
+    import http.client
+    from hypercube.calibrate import _connect
+    c, prefix = _connect("https://models.example.com/proxy/", 5)
+    assert isinstance(c, http.client.HTTPSConnection) and (c.host, c.port, prefix) == ("models.example.com", 443, "/proxy")
+    c, prefix = _connect("http://127.0.0.1:8080", 5)
+    assert type(c) is http.client.HTTPConnection and (c.port, prefix) == (8080, "")

@@ -105,11 +105,17 @@ class _Stub:
         self.server.server_close()
 
 
-def _model_id(base: str) -> str:
+def _connect(base: str, timeout: float) -> tuple[http.client.HTTPConnection, str]:
+    """A connection to `base` (http or https, its own port) and the path prefix every request goes under."""
     u = urllib.parse.urlsplit(base)
-    c = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=30)
+    cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+    return cls(u.hostname, u.port or (443 if u.scheme == "https" else 80), timeout=timeout), u.path.rstrip("/")
+
+
+def _model_id(base: str) -> str:
+    c, prefix = _connect(base, 30)
     try:
-        c.request("GET", "/v1/models")
+        c.request("GET", prefix + "/v1/models")
         data = json.loads(c.getresponse().read() or b"{}").get("data") or []
         return data[0]["id"] if data else "local"
     except (OSError, ValueError, KeyError, http.client.HTTPException):
@@ -120,15 +126,14 @@ def _model_id(base: str) -> str:
 
 def _call(base: str, body: bytes) -> dict:
     """One streamed chat call: seconds to the first data line and to the end, and how many data lines came."""
-    u = urllib.parse.urlsplit(base)
     t0 = time.perf_counter()
-    c = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=600)
+    c, prefix = _connect(base, 600)
     try:
-        c.request("POST", "/v1/chat/completions", body=body, headers={"content-type": "application/json"})
+        c.request("POST", prefix + "/v1/chat/completions", body=body, headers={"content-type": "application/json"})
         r = c.getresponse()
         first, n = None, 0
         while True:
-            line = r.fp.readline()
+            line = r.readline()   # through HTTP's framing: a chunked or sized body ends at its end, not at EOF
             if not line:
                 break
             if line.startswith(b"data:"):

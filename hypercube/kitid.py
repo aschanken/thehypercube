@@ -18,6 +18,7 @@ from __future__ import annotations
 import inspect
 import json
 import os
+import tempfile
 from pathlib import Path
 
 from . import docker as dk
@@ -65,8 +66,10 @@ def _cache_dir() -> Path:
     return Path(os.environ.get("HC_KIT_ID_CACHE") or Path.home() / ".cache" / "hypercube" / "kit-identity")
 
 
-def image_id(image: str) -> str | None:
-    p = dk.docker("image", "inspect", "--format", "{{.Id}}", image, timeout=30, check=False)
+def mounted_image_id(sb) -> str | None:
+    """The id of the build actually mounted in room `sb`: read off its kit container, which holds the image it was
+    created from. The tag may already point at a newer build by now."""
+    p = dk.docker("inspect", "--format", "{{.Image}}", f"{sb.name}-kit", timeout=30, check=False)
     return p.stdout.decode().strip() or None if p.returncode == 0 else None
 
 
@@ -84,7 +87,7 @@ def identity(sb, kit_image: str | None = None, agent_dir: str | None = None) -> 
         return None
     out: dict = {"image": kit_image}
     try:
-        iid = image_id(kit_image)
+        iid = mounted_image_id(sb)
         out["image_id"] = iid
         cached = _cache_dir() / f"{(iid or '').replace(':', '-')}.json" if iid else None
         if cached is not None and cached.is_file():
@@ -95,9 +98,10 @@ def identity(sb, kit_image: str | None = None, agent_dir: str | None = None) -> 
         got = json.loads(res.stdout.strip().splitlines()[-1])
         if cached is not None:
             cached.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cached.with_suffix(".tmp")
-            tmp.write_text(json.dumps(got))
-            tmp.replace(cached)
+            fd, tmp = tempfile.mkstemp(dir=cached.parent, prefix=".", suffix=".tmp")   # one per writer
+            with os.fdopen(fd, "w") as f:
+                f.write(json.dumps(got))
+            os.replace(tmp, cached)
         return {**out, **got}
     except Exception as e:  # noqa: BLE001 - an identity we cannot read must never cost the attempt
         return {**out, "error": f"{type(e).__name__}: {e}"}

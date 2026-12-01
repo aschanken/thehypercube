@@ -55,6 +55,8 @@ def test_a_development_folder_is_hashed_on_this_machine(tmp_path):
 
 
 class FakeRoom:
+    name = "hc-test"
+
     def __init__(self, root: Path, fail: bool = False):
         self.root, self.fail, self.calls = root, fail, 0
 
@@ -73,7 +75,7 @@ class FakeRoom:
 
 def test_a_kit_is_read_in_the_room_once_per_build(tmp_path, monkeypatch):
     monkeypatch.setenv("HC_KIT_ID_CACHE", str(tmp_path / "cache"))
-    monkeypatch.setattr(kitid, "image_id", lambda image: "sha256:abc123")
+    monkeypatch.setattr(kitid, "mounted_image_id", lambda sb: "sha256:abc123")
     room = FakeRoom(kit(tmp_path / "k"))
     first = kitid.identity(room, kit_image="hypercube/kit-x:latest")
     again = kitid.identity(room, kit_image="hypercube/kit-x:latest")
@@ -84,7 +86,7 @@ def test_a_kit_is_read_in_the_room_once_per_build(tmp_path, monkeypatch):
 
 def test_a_kit_that_cannot_be_read_costs_the_run_nothing(tmp_path, monkeypatch):
     monkeypatch.setenv("HC_KIT_ID_CACHE", str(tmp_path / "cache"))
-    monkeypatch.setattr(kitid, "image_id", lambda image: "sha256:def")
+    monkeypatch.setattr(kitid, "mounted_image_id", lambda sb: "sha256:def")
     got = kitid.identity(FakeRoom(tmp_path, fail=True), kit_image="hypercube/kit-x:latest")
     assert "tree" not in got and "not found" in got["error"]
     assert not (tmp_path / "cache").exists()
