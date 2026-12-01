@@ -17,13 +17,14 @@ export const MODE = {
 };
 const line = (v) => (Array.isArray(v) ? v.join(', ') : v || '');
 
-// what a launch is, in a few words: for a card here and for the manifest beside the seal
+// what a launch is, in a few words: for a card here and for the manifest beside the seal. An installed agent named
+// by reference ({ref, args}) reads as itself and its arguments, not as the kit and command it stands for.
 export const specs = (f) => {
-  const a = f.agent || {}, dg = f.diagnostics || {};
-  return [MODE[a.adapter]?.name.toLowerCase() || a.adapter, a.kit && `kit ${a.kit}`, a.adapter === 'openai-tools' && a.model, line(a.relay) && `relay ${line(a.relay)}`,
+  const a = f.agent || {}, dg = f.diagnostics || {}, ref = typeof a.ref === 'string' && a.ref;
+  return [MODE[a.adapter || (ref && 'console')]?.name.toLowerCase() || a.adapter, ref ? `agent ${ref}` : a.kit && `kit ${a.kit}`, ...(ref ? Object.entries(a.args || {}).map(([k, v]) => `${k} ${v}`) : []), a.adapter === 'openai-tools' && a.model, line(a.relay) && `relay ${line(a.relay)}`,
     dg.model_log && 'model log', (dg.checkpoints || dg.phases || dg.grader_detail) && 'diagnostics'].filter(Boolean);
 };
-export const subjectOf = (f) => { const s = f.subject || {}; return f.label || [s.harness, s.model, line(s.setup)].filter(Boolean).join(' / ') || f.agent?.command || MODE[f.agent?.adapter]?.name || ''; };
+export const subjectOf = (f) => { const s = f.subject || {}; return f.label || [s.harness, s.model, line(s.setup)].filter(Boolean).join(' / ') || (f.agent?.ref ? `agent ${f.agent.ref}` : f.agent?.command) || MODE[f.agent?.adapter]?.name || ''; };
 
 function Rooms({ tasks = [], repeat = 1, total }) {
   const all = tasks[0] === 'all' || (total && tasks.length === total), show = tasks.slice(0, 7);

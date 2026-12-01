@@ -377,11 +377,12 @@ def launch(a: Agent, given_args: dict | None = None) -> dict:
     if not a.usable:
         raise AgentError(f"agent {a.id} does not read: {(a.problems or [a.clash])[0]}")
     s = a.spec
-    cmd = fill(s["launcher"]["command"].strip(), args_for(s, given_args))
+    args = args_for(s, given_args)
+    cmd = fill(s["launcher"]["command"].strip(), args)
     return {"adapter": "console", "kit": kit_name(a.id), "command": f"{LAUNCHER} {cmd}",
             "allow": [str(x) for x in s.get("allow") or []], "relay": [str(x) for x in s.get("relay") or []],
             "env": [str(x) for x in s.get("needs_env") or []], "size": s.get("size") or None,
-            "ref": a.id, "harness": s["harness"]}
+            "ref": a.id, "args": {k: str(v) for k, v in args.items()}, "harness": s["harness"], "protocol": protocol(s)}
 
 
 def _sh(value) -> str:
@@ -515,7 +516,8 @@ def resolve(agent: dict) -> dict:
 
 def row(a: Agent, job: dict | None = None) -> dict:
     """The Dock's row for an agent: {id, kind: "agent", origin, source, title, harness, state, installed, broken, seal,
-    tree, installed_at, args, gates, next, job}."""
+    tree, installed_at, detail (why it is in that state), protocol, model_server (the one it was installed on), args,
+    gates (on paper), sealed_gates (all 13, from the seal, when installed), next, job}."""
     gates = paper(a)
     failed = [g for g in gates if g.state == "fail"]
     st = state(a.id) if not a.clash else {"installed": False, "state": "broken", "detail": a.clash, "next": None,
@@ -524,7 +526,10 @@ def row(a: Agent, job: dict | None = None) -> dict:
     out = {"id": a.id, "kind": "agent", "origin": a.origin, "source": str(a.path), "title": a.title,
            "harness": (a.spec or {}).get("harness"), "state": st["state"], "installed": st["installed"],
            "broken": (a.clash or a.problems[0]) if not a.usable else None, "seal": st["seal"], "tree": st["tree"],
-           "installed_at": (seal or {}).get("at"),
+           "installed_at": (seal or {}).get("at"), "detail": st["detail"],
+           "protocol": protocol(a.spec) if a.usable else None, "model_server": (seal or {}).get("model_server"),
+           "sealed_gates": [{**g, "state": "ok" if g.get("ok") else "skip" if g.get("ok") is None else "fail"}
+                            for g in (seal or {}).get("gates") or []] if st["installed"] else [],
            "args": ((a.spec or {}).get("launcher") or {}).get("args") or {} if a.usable else {},
            "gates": [g.as_dict() for g in gates],
            "next": failed[0].next if failed else st["next"], "job": job}
@@ -960,6 +965,7 @@ def install(agent_id: str, *, model_server: str | None = None, allow_build: bool
 def _outcome(agent_id: str, gates: list[Gate], run: str | None, facts: dict | None, model_server: str | None) -> dict:
     failed = [g for g in gates if g.state == "fail"]
     skipped = [g for g in gates if g.state == "skip" and g.stage == "cube"]
+    skipped = skipped if len(skipped) == len(CUBE) else []    # the cube was not tried at all
     out = {"agent": agent_id, "gates": [g.as_dict() for g in gates], "run": run, "installed": False, "proven": False,
            "seal": None, "tree": (facts or {}).get("tree"), "exit": 1, "next": None, "verdict": None, "note": None}
     if failed:

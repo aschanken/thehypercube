@@ -126,6 +126,7 @@ def register(app: FastAPI, store, campaigns, presets=None) -> Installer:
         return [row(a) for a in agentsmod.all_agents()]
 
     room_routes.dock_agents = rows    # the hook GET /api/dock calls for its `agents` lane
+    room_routes.dock_agents_dir = lambda: str(agentsmod.local_dir())
 
     def in_use(agent_id: str) -> str | None:
         if installer.active(agent_id):
@@ -233,7 +234,8 @@ def register(app: FastAPI, store, campaigns, presets=None) -> Installer:
         if server and not server.startswith(("http://", "https://")):
             return _refuse(422, "model_server is an http(s) address, such as http://127.0.0.1:8080")
         if not server and agentsmod.protocol(a.spec) != "none":
-            return _refuse(422, "which model server should it be tried on? Send model_server (install never loads a model)")
+            return _refuse(422, "which model server should it be tried on? Send model_server (install never loads a model)",
+                           needs="model_server")
         build = bool(body.get("build"))
         if build and a.origin != "stock":
             return _refuse(403, "build runs a command on this machine, so it is for stock agents only: build your kit "

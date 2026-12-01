@@ -67,6 +67,11 @@ def dock_agents() -> list[dict] | None:
     return None
 
 
+def dock_agents_dir() -> str | None:
+    """HOOK for agents: the folder agent files are added to, which GET /api/dock names beside the lane."""
+    return None
+
+
 def _refuse(status: int, message: str, **more):
     return JSONResponse({"error": message, **more}, status_code=status)
 
@@ -200,7 +205,7 @@ class Dock:
                "presets": dock_presets()}
         agents = dock_agents()
         if isinstance(agents, list):
-            out["agents"] = agents
+            out["agents"], out["agents_dir"] = agents, dock_agents_dir()
         return out
 
     # ---------------- what keeps a room from being changed ----------------

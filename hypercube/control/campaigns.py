@@ -164,7 +164,11 @@ def validate(raw: dict, task_ids) -> dict:
             err["agent.size"] = "columns x rows, such as 120x36"
         agent.update(command=cmd, kit=kit or None, size=size or None, **lists)
         if isinstance(a.get("ref"), str) and isinstance(a.get("harness"), str):   # put there by agents.resolve
-            agent.update(ref=a["ref"], harness=a["harness"])
+            agent.update(ref=a["ref"], harness=a["harness"], args=dict(a.get("args") or {}))
+            dg = raw.get("diagnostics") if isinstance(raw.get("diagnostics"), dict) else {}
+            if a.get("protocol") not in (None, "none") and not dg.get("model_log"):
+                err["diagnostics.model_log"] = ("an installed agent reaches its model through the model recorder: give the "
+                                                "model server as the model log")
     elif adapter == "openai-tools":
         endpoint, model = str(a.get("endpoint") or "").strip(), str(a.get("model") or "").strip()
         if not re.match(r"^https?://", endpoint):

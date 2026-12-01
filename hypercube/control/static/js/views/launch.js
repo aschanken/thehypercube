@@ -22,9 +22,16 @@ const BLANK = () => ({ label: '', subject: { harness: '', model: '', setup: '' }
 // the form edits, and whatever the stored one predates (diagnostics, the model watch) keeps the form's blank.
 // The note is always left blank: it says what is different this time. A campaign's label was made from its
 // subject where it had one, so only a bare nickname is carried over; a preset keeps the label it was saved with.
+// An installed agent is held by reference: the form's agent keeps `ref` and `args` beside the blank console fields, and
+// `payload` sends {ref, args} alone. A preset keeps it that way. A campaign's stored terms hold what the reference
+// stood for (kit, command, and the ref) but not the arguments, so the command it went in as is kept as `was`, to show.
+const refAgent = (a, blank) => ({ ...blank, adapter: 'console', ref: a.ref, args: a.args && typeof a.args === 'object' ? { ...a.args } : {}, ...(a.command && !a.args ? { was: String(a.command) } : {}) });
+const isRef = (f) => f.agent?.adapter === 'console' && typeof f.agent.ref === 'string' && !!f.agent.ref;
+// what is sent to the server: a launch, a check of the form, a preset, the Operator's view of the form
+const payload = (f) => { const { ref, args, was, ...rest } = f.agent || {}; return { ...f, agent: isRef(f) ? { ref, args: args || {} } : rest }; };
 const toForm = (cfg = {}, keepLabel = false) => { const b = BLANK(), a = cfg.agent || {}, line = (v) => (Array.isArray(v) ? v.join(', ') : v || '');
   return { ...b, label: keepLabel || !cfg.subject ? cfg.label || '' : '', subject: { harness: cfg.subject?.harness || '', model: cfg.subject?.model || '', setup: line(cfg.subject?.setup) }, tasks: cfg.tasks || [], repeat: cfg.repeat || 1, parallel: cfg.parallel || 1, order: cfg.order || 'listed',
-    agent: { ...b.agent, ...a, kit: a.kit || '', size: a.size || '', allow: line(a.allow), relay: line(a.relay), env: line(a.env) }, limits: { ...b.limits, ...(cfg.limits || {}) }, resources: { ...b.resources, ...(cfg.resources || {}) },
+    agent: typeof a.ref === 'string' && a.ref ? refAgent(a, b.agent) : { ...b.agent, ...a, kit: a.kit || '', size: a.size || '', allow: line(a.allow), relay: line(a.relay), env: line(a.env) }, limits: { ...b.limits, ...(cfg.limits || {}) }, resources: { ...b.resources, ...(cfg.resources || {}) },
     keep: !!cfg.keep, warden: { enabled: cfg.warden?.enabled !== false }, notes: '', diagnostics: { ...b.diagnostics, ...(cfg.diagnostics || {}) }, model_server: cfg.model_server || null, model_restart: cfg.model_restart || null }; };
 // a preset saved before presets held the whole launch (or by the Operator) is a label and an agent
 const presetForm = (p) => toForm(p.config || { label: p.label, agent: p.agent }, true);
@@ -143,7 +150,7 @@ export function LaunchView({ query }) {
   const list = useMemo(() => [...stock, ...added], [stock, added]), inAll = useMemo(() => stock.filter((r) => r.all !== false), [stock]);
   const [form, setForm] = useState(() => { const f = BLANK(); if (query.room) f.tasks = [query.room]; return f; });
   const [latches, setLatches] = useState({}), [problems, setProblems] = useState({}), [forecast, setForecast] = useState(null), [state, setState] = useState('open'), [queued, setQueued] = useState(null), [presets, setPresets] = useState([]), [builtin, setBuiltin] = useState([]);
-  const [dirty, setDirty] = useState(false), [sealError, setSealError] = useState(null), [read, setRead] = useState({}), [origin, setOrigin] = useState(null), [naming, setNaming] = useState(null);
+  const [dirty, setDirty] = useState(false), [sealError, setSealError] = useState(null), [read, setRead] = useState({}), [origin, setOrigin] = useState(null), [naming, setNaming] = useState(null), [agents, setAgents] = useState(null);
   const set = (p, v) => { setDirty(true); setForm((f) => setPath(f, p, v)); };
   const unlatch = (p) => { setLatches((l) => { const c = { ...l }; delete c[p]; return c; }); play('latch'); };
   const loadPresets = () => api.presets().then((p) => { const s = (Array.isArray(p) ? p : p.saved || []).slice().sort((x, y) => (y.saved || 0) - (x.saved || 0) || x.name.localeCompare(y.name)); setPresets(s); setBuiltin(p.builtin || []); return [...(p.builtin || []), ...s]; });   // last saved first
@@ -154,6 +161,19 @@ export function LaunchView({ query }) {
   // a built-in preset follows a live model server: ask again at the moment it is loaded, so the name is the model served now
   const pickPreset = (p) => (p.builtin ? api.presets().then((r) => { setBuiltin(r.builtin || []); return (r.builtin || []).find((x) => x.name === p.name) || p; }, () => p).then(loadPreset) : loadPreset(p));
   const loadHistory = (h) => lay(structuredClone(h.form), { kind: 'history', sig: h.sig, id: h.campaign.id, label: h.campaign.label, created: h.campaign.created, notes: h.campaign.config?.notes || '' });
+  // The agents installed on the Dock: who can be sent in by name. Picking one sets the form's agent to a reference
+  // with the file's arguments at their defaults, and names the subject's harness (and its model, when the agent takes
+  // one as an argument). The command typed by hand stays, as the other choice.
+  useEffect(() => { api.agents?.().then((r) => { const rows = r.agents || []; setAgents(rows); const a = query.agent && rows.find((x) => x.id === query.agent && x.installed); if (a && !query.preset && !query.clone) pickAgent(a); }, () => setAgents([])); }, []);
+  const pickAgent = (row) => { setDirty(true); setForm((f) => { const args = Object.fromEntries(Object.entries(row.args || {}).map(([k, v]) => [k, String(v)]));
+    return { ...f, agent: { ...BLANK().agent, ref: row.id, args }, subject: { ...f.subject, harness: row.harness || f.subject.harness, model: args.model && (!f.subject.model || f.subject.model === f.agent.args?.model) ? args.model : f.subject.model } }; }); };
+  const pickOther = () => { setDirty(true); setForm((f) => { const { ref, args, was, ...rest } = f.agent, mine = (agents || []).find((x) => x.id === ref);
+    return { ...f, agent: rest, subject: mine && f.subject.harness === mine.harness ? { ...f.subject, harness: '' } : f.subject }; }); };
+  // an argument left blank falls back to the file's default; a `model` argument is the subject's model while they agree
+  const setArg = (k, v) => { setDirty(true); setForm((f) => { const { was, ...a } = f.agent, args = { ...(a.args || {}) }, before = args[k] ?? String(mineOf(f)?.args?.[k] ?? '');
+    if (v === '') delete args[k]; else args[k] = v;
+    return { ...f, agent: { ...a, args }, subject: k === 'model' && (!f.subject.model || f.subject.model === before) ? { ...f.subject, model: v || String(mineOf(f)?.args?.[k] ?? '') } : f.subject }; }); };
+  const mineOf = (f) => (agents || []).find((x) => x.id === f.agent.ref);
   // #/launch?preset=<name> opens with that preset in the form; #/launch?clone=<campaign> with that campaign's terms
   useEffect(() => { loadPresets().then((s) => { const p = query.preset && s.find((x) => x.name === query.preset); if (p) loadPreset(p); }).catch(() => {}); }, []);
   useEffect(() => { if (!query.clone) return; api.campaign(query.clone).then((c) => { const f = toForm(c.config || {}); lay(f, { kind: 'history', sig: sig(f), id: c.id, label: c.label, created: c.created, notes: c.config?.notes || '' }); }).catch((e) => setOrigin({ kind: 'error', id: query.clone, error: String(e.message || e) })); }, [query.clone]);
@@ -161,27 +181,29 @@ export function LaunchView({ query }) {
   const history = useMemo(() => { const seen = new Map();
     for (const c of campaigns.value) { if (!c.config) continue; const f = toForm(c.config), k = sig(f); if (seen.has(k)) seen.get(k).count++; else seen.set(k, { campaign: c, form: f, sig: k, count: 1 }); }
     return [...seen.values()]; }, [campaigns.value]);
-  const savePreset = async (name) => { const f = { ...form, notes: '' }; await api.savePreset(name, { label: form.label, config: f }); await loadPresets(); setOrigin({ kind: 'preset', name, base: sig(f) }); play('latch'); };
+  const savePreset = async (name) => { const f = { ...form, notes: '' }; await api.savePreset(name, { label: form.label, config: payload(f) }); await loadPresets(); setOrigin({ kind: 'preset', name, base: sig(f) }); play('latch'); };
   const renamePreset = async (p, name) => { const { name: _, saved: __, ...body } = p; await api.savePreset(name, body); await api.deletePreset(p.name); await loadPresets(); setOrigin((o) => (o?.kind === 'preset' && o.name === p.name ? { ...o, name } : o)); };
   const deletePreset = async (p) => { await api.deletePreset(p.name); await loadPresets(); setOrigin((o) => (o?.kind === 'preset' && o.name === p.name ? null : o)); };
   // the Operator's patch: fields change by themselves, one at a time, each latching with its reason
   const onPatch = (e) => {
     Object.entries(e.fields).forEach(([p, v], i) => setTimeout(() => {
-      setForm((f) => setPath(f, p, v)); setLatches((l) => ({ ...l, [p]: { reason: e.reasons?.[p], fresh: true } })); play('latch');
+      setForm((f) => { const g = setPath(f, p, v); if (p === 'agent.command' || p === 'agent.kit') { delete g.agent.ref; delete g.agent.args; delete g.agent.was; } return g; }); setLatches((l) => ({ ...l, [p]: { reason: e.reasons?.[p], fresh: true } })); play('latch');
       setTimeout(() => setLatches((l) => (l[p] ? { ...l, [p]: { ...l[p], fresh: false } } : l)), 900);
     }, i * 380));
     setDirty(true); setProblems(e.problems || {}); if (e.forecast) setForecast(e.forecast);
   };
   const all = form.tasks[0] === 'all', chosen = all ? inAll.map((r) => r.id) : form.tasks;
-  useEffect(() => { const t = setTimeout(() => { api.forecast({ tasks: chosen, label: form.label, repeat: form.repeat }).then(setForecast).catch(() => {}); api.validate?.(form).then((v) => { setProblems(v.fields || {}); setRead(v.read || {}); }).catch(() => {}); }, 250); return () => clearTimeout(t); }, [JSON.stringify(form)]);
+  useEffect(() => { const t = setTimeout(() => { api.forecast({ tasks: chosen, label: form.label, repeat: form.repeat }).then(setForecast).catch(() => {}); api.validate?.(payload(form)).then((v) => { setProblems(v.fields || {}); setRead(v.read || {}); }).catch(() => {}); }, 250); return () => clearTimeout(t); }, [JSON.stringify(form)]);
   const toggle = (id) => set('tasks', chosen.includes(id) ? chosen.filter((x) => x !== id) : list.map((r) => r.id).filter((x) => x === id || chosen.includes(x)));
   const pick = (r) => html`<button type="button" key=${r.id} class=${cx('roompick-room', chosen.includes(r.id) && 'is-on')} aria-pressed=${String(chosen.includes(r.id))} onClick=${() => toggle(r.id)} title=${r.summary}>
             <${Numeral} n=${r.designation} /><span class="roompick-title" title=${r.title}>${r.title}</span><span class="roompick-sub">${r.category} · ${r.limits.timeout_minutes} min${r.origin === 'added' ? html` <${RoomMark} room=${r} />` : r.all === false ? ' · not in all' : ''}</span></button>`;
   const sj = form.subject || {}, ad = form.agent.adapter, base = ad === 'reference' || ad === 'noop', dg = form.diagnostics || {};
+  const ref = isRef(form) ? form.agent.ref : null, ready_ = (agents || []).filter((a) => a.installed), mine = ref && (agents || []).find((a) => a.id === ref);
+  const takes = ref ? Object.entries({ ...(mine?.args || {}), ...(mine ? {} : form.agent.args || {}) }) : [];
   const setupLine = (Array.isArray(sj.setup) ? sj.setup.join(', ') : sj.setup) || (read.setup || []).join(', ');
   const filed = form.label || ((sj.harness || read.harness) && (sj.model || read.model) ? [sj.harness || read.harness, sj.model || read.model, setupLine].filter(Boolean).join(' / ') : base ? ad : '');
   const ready = !Object.keys(problems).length && filed && chosen.length;
-  const seal = async () => { setState('sealing'); setSealError(null); try { const c = await api.launch(form); setQueued(c); setState('sealed'); setTimeout(() => setState('open'), 2500); } catch (e) { setState('open'); setDirty(true); if (e.fields) setProblems(e.fields); setSealError(e.fields ? 'The server refused this form. The fields at fault are marked.' : `The campaign did not start: ${e.message || e}`); } };
+  const seal = async () => { setState('sealing'); setSealError(null); try { const c = await api.launch(payload(form)); setQueued(c); setState('sealed'); setTimeout(() => setState('open'), 2500); } catch (e) { setState('open'); setDirty(true); if (e.fields) setProblems(e.fields); setSealError(e.fields ? 'The server refused this form. The fields at fault are marked.' : `The campaign did not start: ${e.message || e}`); } };
   const shown = dirty ? problems : {}, shownProblems = Object.entries(shown);
   const goField = (p) => { const el = document.getElementById(`f-${p}`) || document.querySelector(`[data-path="${p}"]`); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.focus?.({ preventScroll: true }); };
   const ahead = campaigns.value.filter((c) => c.status === 'running' || c.status === 'queued').length;
@@ -217,7 +239,16 @@ export function LaunchView({ query }) {
           ${ad === 'command' && html`
             <${Field} path="agent.command" label="Command template" hint="{prompt_file} {prompt} {workdir} {bin}" wide ...${F}><textarea class="input input--code" id="f-agent.command" rows="2" spellcheck=${false} placeholder=${'claude -p "$(cat {prompt_file})" --allowedTools Bash'} value=${form.agent.command || ''} onInput=${(e) => set('agent.command', e.target.value)}></textarea><//>
             <${Field} path="agent.raw_prompt" label="Raw prompt" hint="skip the sandbox preamble" ...${F}><${Switch} id="f-agent.raw_prompt" label="Raw prompt" on=${form.agent.raw_prompt} onChange=${(v) => set('agent.raw_prompt', v)} /><//>`}
-          ${ad === 'console' && html`
+          ${ad === 'console' && (ready_.length > 0 || ref) && html`
+            <${Field} path="agent.ref" label="Agent" hint="installed on the Dock, or a command typed by hand" wide ...${F}>
+              <div id="f-agent.ref"><${Seg} label="Agent" value=${ref || ''} onChange=${(v) => (v ? pickAgent(ready_.find((a) => a.id === v)) : pickOther())}
+                options=${[...ready_.map((a) => ({ value: a.id, label: a.title || a.id, title: `${a.id}: harness ${a.harness}, seal ${a.seal}` })), ...(ref && !ready_.some((a) => a.id === ref) ? [{ value: ref, label: `${ref}, not installed`, disabled: true }] : []), { value: '', label: 'other command', title: 'Type the command and name its kit by hand: for a harness that is not an agent file yet' }]} /></div>
+              ${mine?.installed && html`<p class="agentline"><code>${mine.id}</code><span>harness ${mine.harness}</span><span>seal <code>${mine.seal}</code></span><span>installed ${ago(mine.installed_at)}</span><a class="link" href="#/dock">its crate on the Dock</a></p>`}
+              ${ref && agents && !mine?.installed && html`<p class="agentline is-bad"><${Icon} name="warn" size=${12} /><span>${mine ? `${ref} is on the Dock but its seal does not hold: it has to be installed again before it can go in.` : `There is no agent ${ref} here.`}</span><a class="link" href="#/dock">To the Dock</a></p>`}
+              ${ref && form.agent.was && html`<p class="agentline"><span>It went in as <code>${form.agent.was}</code>. A campaign keeps that command, not the arguments, so they stand at the agent's defaults here.</span></p>`}<//>
+            ${takes.map(([k, d]) => html`<${Field} key=${k} path=${`agent.args.${k}`} label=${k} hint=${`its argument; the file's default is ${d}`} ...${F}><input class="input input--code" id=${`f-agent.args.${k}`} autocomplete="off" spellcheck=${false} placeholder=${String(d)} value=${form.agent.args?.[k] ?? String(d)} onInput=${(e) => setArg(k, e.target.value.trim())} /><//>`)}`}
+          ${ad === 'console' && agents && !ready_.length && !ref && html`<p class="field-note field--wide agentnone">No agent is installed yet. <a class="link" href="#/dock">Install one on the Dock</a> and it can be picked here by name; until then, type its command.</p>`}
+          ${ad === 'console' && !ref && html`
             <${Field} path="agent.command" label="Command in the room" hint="{prompt_file} {prompt}" wide ...${F}><textarea class="input input--code" id="f-agent.command" rows="2" spellcheck=${false} placeholder="locallad-room {prompt_file}" value=${form.agent.command || ''} onInput=${(e) => set('agent.command', e.target.value)}></textarea><//>
             <${Field} path="agent.kit" label="Kit" hint="the harness, packed by hypercube kit" ...${F}><input class="input input--code" id="f-agent.kit" list="seen-kits" placeholder="none: the room's own tools" value=${form.agent.kit || ''} onInput=${(e) => set('agent.kit', e.target.value)} /><datalist id="seen-kits">${seen.kits.map((k) => html`<option value=${k} />`)}</datalist><//>
             <${Field} path="agent.size" label="Terminal" hint="columns x rows" ...${F}><input class="input input--code" id="f-agent.size" placeholder="120x36" value=${form.agent.size || ''} onInput=${(e) => set('agent.size', e.target.value)} /><//>`}
@@ -230,9 +261,9 @@ export function LaunchView({ query }) {
             <div class="filed-head"><span class="label">Filed in the archive as</span>
               ${filed ? html`<b class="filed-name">${filed}</b>` : html`<b class="filed-name">not named yet</b>`}
               <button type="button" class="link filed-edit" aria-expanded=${String(!!(nameOpen || marked('subject.harness', 'subject.model', 'subject.setup', 'label')))} onClick=${() => setNaming(!nameOpen)}>${nameOpen ? 'done' : 'name it by hand'}</button></div>
-            <p class="filed-say">${filed && !sj.harness && !form.label && read.harness ? 'Read from the command. ' : !filed ? 'Harness and model are read from the command when it names them. Type them when it does not. ' : ''}The series numbers itself, so no counter or date belongs in a name.</p>
+            <p class="filed-say">${filed && !sj.harness && !form.label && read.harness ? 'Read from the command. ' : !filed && ref ? 'The harness is the agent\'s. Name the model it is tested with. ' : !filed ? 'Harness and model are read from the command when it names them. Type them when it does not. ' : ''}The series numbers itself, so no counter or date belongs in a name.</p>
             ${(nameOpen || marked('subject.harness', 'subject.model', 'subject.setup', 'label')) && html`<div class="filed-parts">
-              <${Field} path="subject.harness" label="Harness" hint=${!sj.harness && read.harness ? 'read from the command' : 'the program'} ...${F}><input class="input input--code" id="f-subject.harness" placeholder=${read.harness || 'pi'} value=${sj.harness || ''} onInput=${(e) => set('subject.harness', e.target.value)} /><//>
+              <${Field} path="subject.harness" label="Harness" hint=${!sj.harness && read.harness ? 'read from the command' : ref && sj.harness === mine?.harness ? 'from the agent' : 'the program'} ...${F}><input class="input input--code" id="f-subject.harness" placeholder=${read.harness || 'pi'} value=${sj.harness || ''} onInput=${(e) => set('subject.harness', e.target.value)} /><//>
               <${Field} path="subject.model" label="Model" hint=${!sj.model && read.model ? 'read from the command' : 'what is tested'} ...${F}><input class="input input--code" id="f-subject.model" placeholder=${read.model || 'haiku'} value=${sj.model || ''} onInput=${(e) => set('subject.model', e.target.value)} /><//>
               <${Field} path="subject.setup" label="Setup" hint="optional" ...${F}><input class="input input--code" id="f-subject.setup" placeholder=${(read.setup || []).join(', ') || 'what is different about it'} value=${Array.isArray(sj.setup) ? sj.setup.join(', ') : sj.setup || ''} onInput=${(e) => set('subject.setup', e.target.value)} /><//>
               <${Field} path="label" label="Nickname" hint="optional, instead of the three" ...${F}><input class="input input--code" id="f-label" placeholder="made from the three parts" value=${form.label} onInput=${(e) => set('label', e.target.value)} /><//></div>`}
@@ -241,12 +272,13 @@ export function LaunchView({ query }) {
       <//>
       ${!base && html`<${Plate} title=${html`<${Step} n="2">Model line<//>`} meta="how it reaches its model, and what listens on that line">
         <div class="fields">
-          ${ad === 'console' && html`
+          ${ref && html`<p class="field-note field--wide">What <b>${ref}</b> may reach, and the variables passed in to it, are set in its agent file. Its calls go to the model server below, through the recorder.</p>`}
+          ${ad === 'console' && !ref && html`
             <${Field} path="agent.relay" label="Relay to a model on this machine" hint="a port, or PORT=HOST:PORT" ...${F}><input class="input input--code" id="f-agent.relay" list="seen-relays" placeholder="8091" value=${form.agent.relay || ''} onInput=${(e) => set('agent.relay', e.target.value)} /><datalist id="seen-relays">${seen.relays.map((k) => html`<option value=${k} />`)}</datalist><//>
             <${Field} path="agent.allow" label="Hosts the agent may reach" hint="public names, comma separated" ...${F}><input class="input input--code" id="f-agent.allow" placeholder="api.anthropic.com" value=${form.agent.allow || ''} onInput=${(e) => set('agent.allow', e.target.value)} /><//>
             <${Field} path="agent.env" label="Variables passed in" hint="names, never values" wide ...${F}><input class="input input--code" id="f-agent.env" placeholder="ANTHROPIC_API_KEY" value=${form.agent.env || ''} onInput=${(e) => set('agent.env', e.target.value)} /><//>
             <p class="field-note field--wide">A model on this machine, a LAN or a tailnet is reached through a relay: the allow list refuses any name that resolves to a private address.</p>`}
-          <${Field} path="diagnostics.model_log" label="Model log" hint="record every call to this server" wide ...${F}><input class="input input--code" id="f-diagnostics.model_log" list="seen-logs" placeholder="http://127.0.0.1:8091" value=${dg.model_log || ''} onInput=${(e) => set('diagnostics.model_log', e.target.value || null)} /><datalist id="seen-logs">${seen.logs.map((k) => html`<option value=${k} />`)}</datalist><//>
+          <${Field} path="diagnostics.model_log" label=${ref ? 'Model server' : 'Model log'} hint=${ref ? 'where its model answers' : 'record every call to this server'} wide ...${F}><input class="input input--code" id="f-diagnostics.model_log" list="seen-logs" placeholder="http://127.0.0.1:8091" value=${dg.model_log || ''} onInput=${(e) => set('diagnostics.model_log', e.target.value || null)} /><datalist id="seen-logs">${seen.logs.map((k) => html`<option value=${k} />`)}</datalist><//>
           <${Fold} title="Watch and restart" say=${watchSay.join(' · ') || 'the server is read from the terms above'} has=${watchSay.length > 0} force=${marked('model_server', 'model_restart')}>
             <div class="fields">
               <${Field} path="model_server" label="Model server to watch" hint="blank reads it from the terms above; off stops the watch" wide ...${F}><input class="input input--code" id="f-model_server" list="seen-logs" placeholder="http://127.0.0.1:8091" value=${form.model_server || ''} onInput=${(e) => set('model_server', e.target.value || null)} /><//>
@@ -302,7 +334,7 @@ export function LaunchView({ query }) {
         <${Seal} ready=${!!ready} state=${state} onSeal=${seal} />
         <${SavePreset} origin=${origin} changed=${changed} names=${presets.map((p) => p.name)} onSave=${savePreset} />
       </section>
-      <${Intercom} form=${form} onPatch=${onPatch} demo=${FIXTURES && query.demo === 'operator'} />
+      <${Intercom} form=${payload(form)} onPatch=${onPatch} demo=${FIXTURES && query.demo === 'operator'} />
     </div>
     </div>
     <div class=${cx('dock', bayInView && 'is-away')} aria-hidden=${String(bayInView)} inert=${bayInView ? true : undefined}>

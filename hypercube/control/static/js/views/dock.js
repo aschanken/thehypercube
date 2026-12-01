@@ -1,6 +1,7 @@
 // The Dock: the cube's loading dock. Files arrive at the hatch (dropped, pasted or picked), are told apart by what
 // they hold, and land as crates. A room crate that proves is installed: its gates arrive one by one, then it travels
-// down the rail into the cube. Presets are checked here and proven in the antechamber. Machine world.
+// down the rail into the cube. Presets are checked here and proven in the antechamber. An agent is installed where it
+// stands, by its own ladder, and stays in its lane with its seal: the launch bay picks from those. Machine world.
 // Only added rooms and custom presets are handled here; stock rooms never appear on this page.
 import { html, cx, useState, useEffect, useRef, reducedMotion } from '../lib/h.js';
 import { api } from '../lib/api.js';
@@ -10,7 +11,7 @@ import { play } from '../lib/sound.js';
 import { Btn, Icon, Lamp, Loading, Fault, Name } from '../components/ui.js';
 import { PRESET_NAME, specs, subjectOf } from '../components/loadouts.js';
 import { PresetMark } from '../components/marks.js';
-import { Crate, CubeCrate, GateStrip, Ladder, Next, Confirm, Fail, useAct, PAPER, gateWord } from '../components/crate.js';
+import { Crate, AgentCrate, CubeCrate, GateStrip, Ladder, Next, Confirm, Fail, useAct, PAPER, AGENT_PAPER, AGENT_SAY, AGENT_STAGE, gateWord } from '../components/crate.js';
 
 const PRESET_GATES = ['shape', 'agent', 'no-secrets', 'named', 'kit', 'environment', 'model', 'rooms', 'acts'];
 
@@ -39,7 +40,7 @@ function Hatch({ where, onAdded }) {
   // one file through the hatch: told apart, then written by its kind's route; a name that is taken is offered to replace
   const send = async ({ text: t, file = '', presetName, replace = false, key = `${file || 'pasted'}:${Date.now()}` }) => {
     const s = sniff(t, file);
-    if (!s.kind) return say({ key, file, error: `This does not read as a room or a preset${file ? ` (${file})` : ''}. A room file has id, prompt and files at the top; a preset holds a launch: agent, subject, tasks.` });
+    if (!s.kind) return say({ key, file, error: `This does not read as a room, a preset or an agent${file ? ` (${file})` : ''}. A room file has id, prompt and files at the top; a preset holds a launch: agent, subject, tasks; an agent file names a harness and its launcher.` });
     const n = s.kind === 'preset' ? (presetName ?? s.name) : s.name;
     if (s.kind === 'preset' && !n) return say({ key, file, kind: 'preset', needName: true, text: t, error: file ? `${file} is not a preset name. Give it one.` : null });
     setBusy(true);
@@ -72,13 +73,13 @@ function Hatch({ where, onAdded }) {
   }, []);
   const submit = async (e) => { e.preventDefault(); if (!read?.kind || busy) return; if (await send({ text, presetName: read.kind === 'preset' ? name.trim() : undefined })) { setText(''); setName(''); setPaste(false); } };
   const badName = read?.kind === 'preset' && name.trim() && !PRESET_NAME.test(name.trim());
-  return html`<section class=${cx('hatch', armed && 'is-armed', paste && 'is-paste')} aria-label="The hatch: add a room or a preset">
+  return html`<section class=${cx('hatch', armed && 'is-armed', paste && 'is-paste')} aria-label="The hatch: add a room, a preset or an agent">
     <div class="hatch-plate">
       <div class="hatch-doors" aria-hidden="true"><i></i><i></i></div>
       <div class="hatch-face">
         <span class="hatch-icon" aria-hidden="true"><${Icon} name="intake" size=${22} /></span>
-        <div class="hatch-words"><h2 class="hatch-title">${armed ? 'Let go to load it' : 'Drop a room or preset file'}</h2>
-          <p class="hatch-say">A room is one <code>${'<id>.room.yaml'}</code>; a preset is <code>${'<name>.json'}</code> or <code>.yaml</code>. Its gates on paper run at once. Nothing a room holds runs until you install it.</p></div>
+        <div class="hatch-words"><h2 class="hatch-title">${armed ? 'Let go to load it' : 'Drop a room, preset or agent file'}</h2>
+          <p class="hatch-say">A room is one <code>${'<id>.room.yaml'}</code>; a preset is <code>${'<name>.json'}</code> or <code>.yaml</code>; an agent is <code>${'<id>.agent.yaml'}</code>. Its gates on paper run at once. Nothing a room or an agent holds runs until you install it.</p></div>
         <div class="hatch-acts">
           <${Btn} icon="edit" onClick=${() => { setPaste(!paste); setTimeout(() => area.current?.focus(), 0); }} aria-expanded=${String(paste)}>${paste ? 'Close' : 'Paste text'}<//>
           <${Btn} icon="file" onClick=${() => pick.current?.click()}>Choose a file<//>
@@ -90,14 +91,14 @@ function Hatch({ where, onAdded }) {
       <label class="label" for="hatch-text">The file's text</label>
       <textarea id="hatch-text" class="input input--code" rows="10" spellcheck=${false} ref=${area} placeholder=${'id: parcel-sort\ntitle: ...\nprompt: |\n  ...\nfiles:\n  ...'} value=${text} onInput=${(e) => setText(e.target.value)}></textarea>
       <div class="hatch-paste-foot">
-        <p class=${cx('hatch-reads', read && !read.kind && 'is-bad')}>${!read ? 'Paste a room file, a preset file or an agent file.' : read.kind ? html`Reads as ${WHAT[read.kind]}${read.name ? html`: <b>${read.name}</b>` : ''}.` : 'This does not read as a room or a preset yet.'}</p>
+        <p class=${cx('hatch-reads', read && !read.kind && 'is-bad')}>${!read ? 'Paste a room file, a preset file or an agent file.' : read.kind ? html`Reads as ${WHAT[read.kind]}${read.name ? html`: <b>${read.name}</b>` : ''}.` : 'This does not read as a room, a preset or an agent yet.'}</p>
         ${read?.kind === 'preset' && html`<label class="hatch-name"><span class="label">Preset name</span><input class="input input--code" maxlength="64" placeholder="door-opener" value=${name} onInput=${(e) => setName(e.target.value)} /></label>`}
         <${Btn} kind="lamp" type="submit" icon="arrow" disabled=${busy || !read?.kind || (read.kind === 'preset' && (!name.trim() || badName))}>Put it on the dock<//>
       </div>
       ${badName && html`<p class="field-problem" role="alert">A preset name is letters, digits, space, dot, dash or underscore, up to 64.</p>`}
     </form>`}
     ${slips.length > 0 && html`<ol class="slips" aria-live="polite">${slips.map((s) => html`<${Slip} key=${s.key} s=${s} busy=${busy} onRetry=${(r) => send(r)} onDismiss=${() => setSlips((x) => x.filter((y) => y.key !== s.key))} />`)}</ol>`}
-    <p class="hatch-where">${where.rooms && html`<span>Rooms land in <code>${where.rooms}</code></span>`}${where.presets && html`<span>presets in <code>${where.presets}</code></span>`}</p>
+    <p class="hatch-where">${where.rooms && html`<span>Rooms land in <code>${where.rooms}</code></span>`}${where.presets && html`<span>presets in <code>${where.presets}</code></span>`}${where.agents && html`<span>agents in <code>${where.agents}</code></span>`}</p>
   </section>`;
 }
 
@@ -106,6 +107,7 @@ function Slip({ s, busy, onRetry, onDismiss }) {
   const [name, setName] = useState('');
   const label = s.kind ? `${s.kind === 'room' ? 'Room' : s.kind === 'agent' ? 'Agent' : 'Preset'}${s.name ? ` ${s.name}` : ''}` : s.file || 'Pasted text';
   const paperFails = s.row?.paper && !s.row.paper.ok;
+  const agentGates = s.kind === 'agent' ? s.row?.gates || [] : null, agentFails = (agentGates || []).some((g) => gateWord(g) === 'fail');
   return html`<li class=${cx('slip', s.error ? 'is-bad' : 'is-ok')}>
     <header class="slip-head"><span class="slip-kind">${s.file ? html`<${Icon} name="file" size=${12} /> ${s.file}` : 'pasted'}</span>
       <b class="slip-name">${s.error ? label : s.kind === 'preset' ? html`Preset <i>${s.name}</i> is in the rack` : html`${s.kind === 'room' ? 'Room' : 'Agent'} <i>${s.name}</i> is on the dock`}</b>
@@ -117,8 +119,10 @@ function Slip({ s, busy, onRetry, onDismiss }) {
       : s.error ? html`${s.exists ? html`<${Confirm} say=${html`${s.error.replace(/: send .*$/, '').replace(/: send "?replace"?.*$/, '')}. Replace it with this one?`} act="Replace it" keep="Leave it" busy=${busy} onYes=${() => onRetry({ ...s.retry, replace: true })} onNo=${onDismiss} />` : html`<${Fail} text=${s.error} />`}`
       : s.kind === 'preset' ? html`<${Ladder} out=${s.check} />`
       : html`${s.row?.paper && html`<${GateStrip} gates=${s.row.paper.gates} expect=${PAPER} say=${paperFails ? `On paper ${s.row.paper.gates.filter((g) => gateWord(g) === 'ok').length} of ${s.row.paper.gates.length} pass.` : 'Every gate on paper passes. Install it from its crate below to prove it in the cube.'} />`}
+        ${agentGates?.length > 0 && html`<${GateStrip} gates=${agentGates} expect=${AGENT_PAPER} says=${AGENT_SAY} stages=${AGENT_STAGE} say=${agentFails ? `On paper ${agentGates.filter((g) => gateWord(g) === 'ok').length} of ${agentGates.length} pass.` : 'Every gate on paper passes. Install it from its crate in the Agents lane: that builds its kit and tries it in the antechamber.'} />`}
         ${s.row?.broken && html`<${Fail} text=${s.row.broken} />`}
-        ${paperFails && html`<${Next} text=${s.row.paper.next} />`}`}
+        ${paperFails && html`<${Next} text=${s.row.paper.next} />`}
+        ${agentFails && s.row.next && html`<${Next} text=${s.row.next} />`}`}
   </li>`;
 }
 
@@ -197,9 +201,9 @@ function travel(ghost, from, to) {
 }
 
 export function DockView() {
-  const [data, setData] = useState(null), [error, setError] = useState(null), [arriving, setArriving] = useState(null), [fresh, setFresh] = useState(null);
+  const [data, setData] = useState(null), [error, setError] = useState(null), [arriving, setArriving] = useState(null), [fresh, setFresh] = useState(null), [agentsDir, setAgentsDir] = useState(null);
   const load = () => api.dock().then((d) => { setData(d); setError(null); return d; }, (e) => { setError(e); });
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); api.agents?.().then((a) => setAgentsDir(a.local_dir || null), () => {}); }, []);   // only /api/agents says where agent files land
   // keep the page honest while something is under way elsewhere (another tab, the command line)
   useEffect(() => { const t = setInterval(() => { if (!document.hidden && !arriving) load(); }, 6000); return () => clearInterval(t); }, [arriving]);
   const changed = () => { load(); loadRooms().catch(() => {}); };
@@ -232,8 +236,8 @@ export function DockView() {
   const onDock = docked.filter((r) => r.state !== 'installed'), presets = data.presets || [], agents = data.agents;
   return html`<div class="dk">
     <header class="page-head"><div><h1 class="stencil">The dock</h1>
-      <p class="page-sub">Where rooms and presets arrive as files. A room is checked on paper, then installed: proven in the cube and bolted onto the structure as room 101 and up. A preset is checked, then proven in the antechamber.</p></div></header>
-    <${Hatch} where=${{ rooms: data.rooms_dir, presets: data.presets_dir }} onAdded=${added} />
+      <p class="page-sub">Where rooms, presets and agents arrive as files. A room is checked on paper, then installed: proven in the cube and bolted onto the structure as room 101 and up. A preset is checked, then proven in the antechamber. An agent is installed by its own ladder, and then the launch bay can send it in.</p></div></header>
+    <${Hatch} where=${{ rooms: data.rooms_dir, presets: data.presets_dir, agents: Array.isArray(agents) && agentsDir }} onAdded=${added} />
     <div class="lanes">
       <${Lane} id="dock" title="On the dock" n=${onDock.length} rail say="Added rooms that are not installed, broken ones too. Install proves a room in the cube."
         empty=${html`<${Vacant} title="Nothing on the dock" cmd="hypercube room new <id> --one-file">Drop a room file on the hatch, or start one from a template. The guide is <code>hypercube room guide</code>.<//>`}>
@@ -247,9 +251,9 @@ export function DockView() {
         empty=${html`<${Vacant} title="No presets yet" cmd="hypercube preset save <name> --agent-cmd '<command>' --harness <program> --model <model>">Drop a preset file on the hatch, save one from the command line, or use <i>Save as preset</i> in the launch bay.<//>`}>
         <div class="crates">${presets.map((p) => html`<div key=${p.name} class=${cx('crate-slot', fresh === `preset:${p.name}` && 'is-fresh')}><${PresetCrate} p=${p} onChanged=${changed} /></div>`)}</div>
       <//>
-      ${Array.isArray(agents) && html`<${Lane} id="agents" title="Agents" n=${agents.length} say="Agent files: a harness and how it is launched. Install makes it one the launch bay can send in."
-        empty=${html`<${Vacant} title="No agent files">Drop an agent file (<code>${'<name>.agent.yaml'}</code>) on the hatch.<//>`}>
-        <div class="crates">${agents.map((a) => html`<div key=${a.id} class=${cx('crate-slot', fresh === `agent:${a.id}` && 'is-fresh')}><${Crate} row=${a} kind="agent" onChanged=${changed} onInstalled=${changed} /></div>`)}</div>
+      ${Array.isArray(agents) && html`<${Lane} id="agents" title="Agents" n=${agents.length} say="Agent files: a harness and how it is started. Install climbs its ladder: on paper, on the host, then one attempt in the cube. An installed agent stays here, sealed, and the launch bay can send it in."
+        empty=${html`<${Vacant} title="No agent files" cmd="hypercube agent install <id> --model-server <url>">Drop an agent file (<code>${'<id>.agent.yaml'}</code>) on the hatch.<//>`}>
+        <div class="crates">${agents.map((a) => html`<div key=${a.id} class=${cx('crate-slot', fresh === `agent:${a.id}` && 'is-fresh')}><${AgentCrate} row=${a} onChanged=${changed} /></div>`)}</div>
       <//>`}
     </div>
   </div>`;

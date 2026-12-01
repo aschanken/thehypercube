@@ -165,7 +165,8 @@ def test_campaigns_resolve_an_installed_agent_and_refuse_one_that_is_not(folders
     _, local, ids = folders
     monkeypatch.setenv("DOOR_TOKEN", "x")
     write(local, "door")
-    raw = {"subject": {"harness": "doortest", "model": "m"}, "tasks": ["antechamber"], "agent": {"ref": "door"}}
+    raw = {"subject": {"harness": "doortest", "model": "m"}, "tasks": ["antechamber"], "agent": {"ref": "door"},
+           "diagnostics": {"model_log": "http://127.0.0.1:9"}}
     with pytest.raises(campaigns.ConfigError) as e:
         campaigns.validate(raw, ["antechamber"])
     assert "agent.ref" in e.value.errors and "agent.adapter" not in e.value.errors
