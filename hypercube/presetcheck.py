@@ -617,6 +617,8 @@ def overlay(config: dict, a, given: set[str]) -> dict:
     for dest in ("checkpoints", "phases", "grader_detail"):
         if dest in given:
             dg[dest] = bool(getattr(a, dest)) or bool(getattr(a, "diagnose", False))
+    if "audit_scripts" in given:   # not part of --diagnose: it changes how the agent is watched, and so its timing
+        dg["audit_scripts"] = bool(a.audit_scripts)
     if "model_log" in given:
         dg["model_log"] = a.model_log
     c["diagnostics"] = dg

@@ -61,6 +61,7 @@ def _diagnostics(a) -> runner.Diagnostics:
         grader_detail=a.grader_detail or a.diagnose,
         budget_exempt_tags=list(a.budget_exempt_tag or []),
         model_log=a.model_log,
+        audit_scripts=bool(getattr(a, "audit_scripts", False)),
     )
 
 
@@ -367,7 +368,7 @@ def cmd_calibrate(a):
         r = calibrate.recorder(a.upstream, calls=a.calls, tokens=a.tokens, pace_ms=a.pace_ms)
         print(json.dumps(r, indent=1) if a.json else calibrate.recorder_text(r))
     elif a.action == "room":
-        r = calibrate.room(a.rounds, checkpoints=not a.no_checkpoints, keep=a.keep,
+        r = calibrate.room(a.rounds, checkpoints=not a.no_checkpoints, keep=a.keep, audit_scripts=a.audit_scripts,
                            say=(lambda *x: None) if a.json else (lambda *x: print(*x, flush=True)))
         print(json.dumps(r, indent=1) if a.json else calibrate.room_text(r))
     else:
@@ -490,7 +491,8 @@ def _launch_config(a, need_name: bool = True) -> dict:
            "order": "shuffled" if a.shuffle else "listed", "agent": agent, "notes": a.notes or "",
            "limits": {"timeout_minutes": a.timeout, "max_commands": a.max_commands},
            "diagnostics": {"checkpoints": a.checkpoints or a.diagnose, "phases": a.phases or a.diagnose,
-                           "grader_detail": a.grader_detail or a.diagnose, "model_log": a.model_log},
+                           "grader_detail": a.grader_detail or a.diagnose, "model_log": a.model_log,
+                           "audit_scripts": bool(getattr(a, "audit_scripts", False))},
            "warden": {"enabled": not a.no_report}, "model_server": a.model_server,
            "model_restart": a.model_restart}
 
@@ -718,6 +720,8 @@ def build_parser():
             d.add_argument("--model-log", metavar="UPSTREAM_URL",
                            help="record every model call through a host-side pass-through proxy to UPSTREAM_URL; the "
                                 "agent gets HC_MODEL_URL (and HC_MODEL_BASE) to call instead; writes model.jsonl")
+            d.add_argument("--audit-scripts", action="store_true",
+                           help="console mode: log every command inside the agent's scripts and `bash -c` too, as the hatch does (audit.log); a DEBUG trap runs before each, which slows a shell loop many times over")
             d.add_argument("--budget-exempt-tag", action="append", metavar="TAG",
                            help="experiments only: commands tagged ': TAG;' don't count toward the budget; the run "
                                 "is marked not comparable")
@@ -749,6 +753,7 @@ def build_parser():
     st.add_argument("--checkpoints", action="store_true", help="keep the graded paths after each command (for regrade and timeline)")
     st.add_argument("--phases", action="store_true", help="label events with the agent's latest status line")
     st.add_argument("--grader-detail", action="store_true", help="keep each failed check's expected, actual and output")
+    st.add_argument("--audit-scripts", action="store_true", help="console mode: log every command inside the agent's scripts and `bash -c` too, as the hatch does (audit.log); a DEBUG trap runs before each, which slows a shell loop many times over")
     st.add_argument("--model-log", metavar="UPSTREAM_URL", help="record every model call through a pass-through proxy to this server")
     st.add_argument("--model-restart", metavar="CMD", help="a command that restarts the model server (e.g. `llamactl restart "
                     "<profile>`): run by the control room when the server stays silent, at most twice per campaign")
@@ -805,6 +810,7 @@ def build_parser():
     s.add_argument("--checkpoints", action="store_true")
     s.add_argument("--phases", action="store_true")
     s.add_argument("--grader-detail", action="store_true")
+    s.add_argument("--audit-scripts", action="store_true")
     s.add_argument("--model-log", metavar="UPSTREAM_URL", help="record every model call through a pass-through proxy to this server")
     s.add_argument("--model-server", metavar="URL", help="the model server to watch (default: each arm's own local model address)")
     s.add_argument("--model-restart", metavar="CMD", help="a command that restarts the model server, run at most twice")
@@ -951,6 +957,7 @@ def build_parser():
     crm.add_argument("--rounds", type=int, default=3, help="rounds of each (default 3), alternating which goes first")
     crm.add_argument("--no-checkpoints", action="store_true", help="watch without checkpoints")
     crm.add_argument("--keep", action="store_true", help="keep the calibration runs' folders and say where")
+    crm.add_argument("--audit-scripts", action="store_true", help="watch deep, as a run with --audit-scripts is watched")
     crm.add_argument("--json", action="store_true")
     crm.set_defaults(fn=cmd_calibrate)
     cru = cals.add_parser("runs", help="the watchers' own CPU, memory and checkpoint time in console runs on disk")

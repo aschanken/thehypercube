@@ -66,7 +66,7 @@ export function AttemptsLens({ runs, subs, camps, ctx, init }) {
   const whys = [...new Set(runs.map((r) => r.failure_class).filter((x) => x && x !== 'pass'))].sort();
   const clear = () => { setSubject(''); setRoom(''); setOut('all'); setWhy(''); setCamp(''); setDiag(false); };
   const th = (k, label, first) => html`<${SortTh} k=${k} sort=${sort} setSort=${setSort} num first=${first}>${label}<//>`;
-  const DIAG = { checkpoints: 'checkpoints', model_log: 'model log', phases: 'phases', grader_detail: 'grader detail', timeline: 'timeline' };
+  const DIAG = { checkpoints: 'checkpoints', model_log: 'model log', phases: 'phases', grader_detail: 'grader detail', timeline: 'timeline', audit_scripts: 'commands in scripts' };
   return html`<div class="ax-attempts">
     <div class="ax-bar-row">
       <label class="select"><span class="sr">Subject</span><select value=${subject} onChange=${(e) => { setSubject(e.target.value); setN(STEP); }}><option value="">every subject</option>${subs.map((x) => html`<option value=${x.key}>${x.name}</option>`)}</select></label>

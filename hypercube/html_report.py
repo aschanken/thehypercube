@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import metrics as metricsmod
+from . import modellog
 from . import reportkit
 from . import report as reportmod
 from .report import short_agent, who
@@ -94,6 +95,7 @@ def _steps(run_dir: Path, actor: str, private: bool = False) -> list[dict]:
     """The agent's actions in order, from the trace: what ran, when, how it ended."""
     events = read_events(run_dir / "trace.jsonl")
     start = next((e["ts"] for e in events if e["kind"] == "agent.start"), None)
+    told = modellog.command_outputs(run_dir, events, actor)   # what a console agent's shell tool got back
     out = []
     for e in events:
         if e.get("source") != actor:
@@ -101,7 +103,8 @@ def _steps(run_dir: Path, actor: str, private: bool = False) -> list[dict]:
         d, t = e.get("data") or {}, (round(e["ts"] - start, 2) if start else None)
         if e["kind"] == "exec.end":
             cmd = d.get("cmd", "")
-            text = "\n".join(x.rstrip() for x in (d.get("stdout"), d.get("stderr")) if x and x.strip())
+            text = "\n".join(x.rstrip() for x in (d.get("stdout"), d.get("stderr")) if x and x.strip()) or \
+                (told.get(e["seq"]) or "").rstrip()
             out.append({"t": max(0, round(t - (d.get("duration") or 0), 2)) if t is not None else None,
                         "kind": metricsmod.command_kind(cmd), "cmd": f"{metricsmod.command_kind(cmd)} command (withheld)" if private else _clip(cmd, 1400),
                         "exit": d.get("exit_code"), "dur": d.get("duration"), "out": WITHHELD if private and text else _clip(text, 1600)})

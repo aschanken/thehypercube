@@ -987,8 +987,8 @@ def test_a_summary_says_how_the_agent_ran_and_what_diagnostics_it_left(tmp_path)
     h, r, ref = (store.summary(x) for x in ("hatch", "room", "ref"))
     assert (h["mode"], r["mode"], ref["mode"]) == ("hatch", "in-room", None)
     assert (h["sandbox_rev"], r["sandbox_rev"], h["comparable"], r["comparable"], h["task_version"]) == (1, 2, True, False, 1)
-    assert h["diag"] == {"checkpoints": False, "model_log": False, "phases": False, "grader_detail": False, "timeline": False}
-    assert r["diag"] == {"checkpoints": True, "model_log": True, "phases": True, "grader_detail": True, "timeline": False}
+    assert h["diag"] == {"checkpoints": False, "model_log": False, "phases": False, "grader_detail": False, "timeline": False, "audit_scripts": False}
+    assert r["diag"] == {"checkpoints": True, "model_log": True, "phases": True, "grader_detail": True, "timeline": False, "audit_scripts": False}
     (d / "timeline.json").write_text("{}")                # written later, by `hypercube timeline`: the cache must notice
     assert store.summary("room")["diag"]["timeline"] is True
 

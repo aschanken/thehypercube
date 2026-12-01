@@ -480,7 +480,7 @@ def build(store: Store, run_id: str, withhold: bool = False, bisect: dict | None
     grades = _read(d / "grades.json") if (d / "grades.json").exists() else None
     trace = read_events(d / "trace.jsonl")
     start = _agent_start(trace)
-    kept = {k: bool(s["diag"].get(k)) for k in ("checkpoints", "model_log", "phases", "grader_detail", "timeline")}
+    kept = {k: bool(s["diag"].get(k)) for k in ("checkpoints", "model_log", "phases", "grader_detail", "timeline", "audit_scripts")}
     met = metricsmod.load(d) if man else None
     out = {
         "run_id": run_id, "kept": kept,

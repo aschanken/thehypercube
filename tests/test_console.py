@@ -88,9 +88,11 @@ def test_command_log_becomes_trace_events(tmp_path):
     assert all(e["source"] == "agent" for e in ev) and seen == [1, 2, 3] and len(ended) == 2 and log.count == 3
 
 
-def run_hook(tmp_path, script, env=None):
+def run_hook(tmp_path, script, env=None, light=False):
     hook = tmp_path / "audit.sh"
-    hook.write_text(AUDIT.read_text().replace("/var/log/hc/", f"{tmp_path}/"))
+    if light:
+        (tmp_path / "light").write_text("")
+    hook.write_text(AUDIT.read_text().replace("/var/log/hc/", f"{tmp_path}/").replace("/etc/hc/light", f"{tmp_path}/light"))
     subprocess.run(script, shell=True, cwd=tmp_path, env={"PATH": os.environ["PATH"], "BASH_ENV": str(hook), **(env or {})},
                    capture_output=True, timeout=30)
     p = tmp_path / "commands.log"
@@ -104,6 +106,19 @@ def test_room_logs_each_top_level_command_once(tmp_path):
         ("S", 'printf "a\\tb\\n" | cat', None), ("E", None, 0)]
     assert recs[0]["cwd"] == str(tmp_path) and recs[1]["pid"] == recs[0]["pid"] and recs[1]["at"] >= recs[0]["at"]
     assert len((tmp_path / "audit.log").read_text().splitlines()) >= 5  # the fine-grained log is still kept
+
+
+def test_light_watching_keeps_every_record_but_runs_no_hook_inside_commands(tmp_path):
+    (tmp_path / "s.sh").write_text('#!/bin/bash\nfor i in 1 2 3; do true; done\nbash -c "true"\n')
+    (tmp_path / "s.sh").chmod(0o755)
+    recs = run_hook(tmp_path, """bash -c 'echo hi; exit 2'; ./s.sh one; printf 'echo typed\\ncd /tmp\\n' | bash""", light=True)
+    assert [(r["rec"], r.get("cmd"), r.get("exit")) for r in recs] == [
+        ("S", "echo hi; exit 2", None), ("E", None, 2), ("S", "./s.sh one", None), ("E", None, 0),
+        ("P", "echo typed", None), ("P", "cd /tmp", None)]
+    assert not (tmp_path / "audit.log").exists()   # nothing logged per command, inside scripts or out
+    out = subprocess.run("bash -c 'trap -p DEBUG'", shell=True, cwd=tmp_path, capture_output=True, text=True,
+                         env={"PATH": os.environ["PATH"], "BASH_ENV": str(tmp_path / "audit.sh")}).stdout
+    assert out == ""   # a command sees no trap of ours
 
 
 def test_room_logs_scripts_and_typed_commands(tmp_path):
@@ -362,11 +377,72 @@ def test_a_write_only_the_agent_was_running_for_becomes_a_file_write(tmp_path):
     trace.close()
     ev = [e for e in read_events(tmp_path / "trace.jsonl") if e["kind"] == "file.write"]
     assert [(e["ts"], e["source"], e["data"]) for e in ev] == [
-        (150.1, "agent", {"path": "/workspace/app.py", "bytes": 12, "preview": "print('hi')\n", "observed": "wall"})]
+        (150.1, "agent", {"path": "/workspace/app.py", "bytes": 12, "preview": "print('hi')\n", "observed": "wall",
+                          "by": "agent"})]
     assert wrote == [ev[0]["seq"]]
     s = fw.summary()
-    assert s["ready"] and s["writes_seen"] == 6 and s["reported"] == 1 and s["by_commands"] == 3 and s["unattributed"] == 2
+    assert s["ready"] and s["writes_seen"] == 6 and s["reported"] == 1 and s["by_commands"] == 1
+    assert s["unsure"] == 2 and s["unattributed"] == 2
     assert trips.fired == []
+    # at the end, the writes in doubt go on record as the harness's, with why; a command's is only counted
+    trace = EventLog(tmp_path / "trace.jsonl", "r")
+    fw.trace = trace
+    fw.settle(None)
+    trace.close()
+    ev = [e for e in read_events(tmp_path / "trace.jsonl") if e["kind"] == "file.write"]
+    assert sorted((e["data"]["path"], e["source"], e["data"]["by"]) for e in ev) == [
+        ("/workspace/.pytest_x", "harness", "unsure"), ("/workspace/app.py", "agent", "agent"),
+        ("/workspace/during", "harness", "unsure"), ("/workspace/nobody", "harness", "other"),
+        ("/workspace/svc.db", "harness", "other")]
+
+
+def model_log(run_dir, calls):
+    """A model.jsonl with one reply per (start, end, tool calls, results the request carried back)."""
+    lines = []
+    for start, end, made, back in calls:
+        msgs = [{"role": "tool", "tool_call_id": cid, "content": text} for cid, text in back]
+        lines.append({"start": start, "end": end, "request": {"messages": msgs},
+                      "response": {"stream": True, "content": "", "tool_calls": [
+                          {"id": cid, "name": name, "arguments": json.dumps(args)} for cid, name, args in made]}})
+    (run_dir / "model.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
+
+
+def test_a_write_made_beside_a_command_is_the_agents_when_its_file_tool_made_it(tmp_path):
+    # pi asks for a shell command and two file writes in one turn: they run together, so the walls can't tell
+    trace, trips, log, fw, wrote = watch_fixture(tmp_path)
+    k = fw.key
+    log.feed("S\t110.0\t8\t1\t/workspace\tnpm test\n")
+    log.feed("E\t114.0\t8\t1\n")
+    fw.handle(signed(k, 1, "r", "99.0", "12", ""))
+    fw.handle(signed(k, 2, "w", "110.2", "110.3", "cg", "40", "/workspace/src/a.js", ""))
+    fw.handle(signed(k, 3, "w", "110.4", "110.4", "g", "9", "/workspace/notes.md", ""))
+    fw.handle(signed(k, 4, "w", "112.0", "112.0", "cg", "900", "/workspace/coverage/x.json", ""))
+    fw.decide(force=True)
+    model_log(tmp_path, [
+        (100.0, 110.0, [("c1", "bash", {"command": "npm test"}), ("c2", "write", {"path": "src/a.js", "content": "x"}),
+                        ("c3", "edit", {"file_path": "/workspace/notes.md", "old_string": "a", "new_string": "b"})], []),
+        (115.0, 120.0, [], [("c1", "ok"), ("c2", "wrote"), ("c3", "edited")])])
+    fw.settle(tmp_path)
+    trace.close()
+    ev = [e for e in read_events(tmp_path / "trace.jsonl") if e["kind"] == "file.write"]
+    assert [(e["data"]["path"], e["source"], e["data"]["by"], e["data"].get("tool")) for e in ev] == [
+        ("/workspace/src/a.js", "agent", "tool", "write"), ("/workspace/notes.md", "agent", "tool", "edit")]
+    s = fw.summary()
+    assert s["reported"] == 2 and s["claimed"] == 2 and s["by_commands"] == 1 and s["unsure"] == 0
+    assert wrote == []   # no checkpoint is asked for after the agent has ended
+
+
+def test_a_file_tool_naming_the_path_too_late_or_too_early_claims_nothing(tmp_path):
+    from hypercube import modellog
+    model_log(tmp_path, [(100.0, 110.0, [("c1", "write_file", {"path": "a.txt", "content": "x"}),
+                                         ("c2", "read_file", {"path": "b.txt"})], []),
+                         (130.0, 131.0, [], [("c1", "ok"), ("c2", "text")])])
+    calls = [c for c in modellog.tool_calls(tmp_path) if modellog.writes_file(c)]
+    assert [c["id"] for c in calls] == ["c1"]
+    assert modellog.claimed_by({"path": "/workspace/a.txt", "t0": 111.0, "t1": 111.0}, calls)["id"] == "c1"
+    assert modellog.claimed_by({"path": "/workspace/a.txt", "t0": 90.0, "t1": 90.0}, calls) is None
+    assert modellog.claimed_by({"path": "/workspace/a.txt", "t0": 140.0, "t1": 140.0}, calls) is None
+    assert modellog.claimed_by({"path": "/workspace/b.txt", "t0": 111.0, "t1": 111.0}, calls) is None
 
 
 def test_the_watchers_channel_and_the_rooms_logs_raise_tripwires(tmp_path):
@@ -429,3 +505,41 @@ def test_status_lines_show_as_a_quiet_line_not_raw_json():
     t = console.tidy_status('{"type":"busy","text":"chunk 2/3: fix"}\r\nreal output\r\n{"type":"status"}\r\n{"type":"note","x":1}\n')
     assert t == '\x1b[2m▸ chunk 2/3: fix\x1b[0m\r\nreal output\r\n{"type":"note","x":1}\n'
     assert console.tidy_status("plain {not json}\r\n") == "plain {not json}\r\n"
+
+
+def test_a_console_commands_output_is_read_back_from_the_model_log(tmp_path):
+    from hypercube import html_report, modellog, report
+    trace = EventLog(tmp_path / "trace.jsonl", "r")
+    trace.emit("agent", "agent.start", _at=99.0)
+    trace.emit("agent", "exec.end", _at=104.0, cmd="pytest  -q", cwd="/workspace", exit_code=1, duration=3.0,
+               observed="wall")
+    trace.emit("agent", "exec.end", _at=105.0, cmd="ls", cwd="/workspace", exit_code=0, duration=0.1, observed="wall")
+    trace.close()
+    model_log(tmp_path, [(90.0, 100.0, [("c1", "bash", {"command": "pytest -q"})], []),
+                         (106.0, 107.0, [], [("c1", "1 failed, 2 passed")])])
+    events = read_events(tmp_path / "trace.jsonl")
+    seqs = [e["seq"] for e in events if e["kind"] == "exec.end"]
+    assert modellog.command_outputs(tmp_path, events) == {seqs[0]: "1 failed, 2 passed"}   # ls ran no tool call
+    (tmp_path / "manifest.json").write_text(json.dumps({"run_id": "r", "task": {"id": "t"}, "agent": {}, "result": None}))
+    assert "[from the model log] 1 failed, 2 passed" in report.replay(tmp_path)
+    steps = html_report._steps(tmp_path, "agent")
+    assert [s["out"] for s in steps] == ["1 failed, 2 passed", ""]
+
+
+def test_tool_calls_are_read_from_either_apis_shape(tmp_path):
+    from hypercube import modellog
+    lines = [
+        {"start": 1.0, "end": 2.0, "request": {"messages": []}, "response": {"content": [
+            {"type": "text", "text": "ok"}, {"type": "tool_use", "id": "a1", "name": "Write",
+                                             "input": {"file_path": "/workspace/x", "content": "y"}}]}},
+        {"start": 3.0, "end": 4.0, "request": {"messages": [{"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "a1", "content": [{"type": "text", "text": "done"}]}]}]},
+         "response": {"choices": [{"message": {"tool_calls": [
+             {"id": "o1", "function": {"name": "shell", "arguments": "{\"cmd\": [\"ls\", \"-a\"]}"}}]}}]}},
+        "not json"]
+    (tmp_path / "model.jsonl").write_text("\n".join(x if isinstance(x, str) else json.dumps(x) for x in lines))
+    calls = modellog.tool_calls(tmp_path)
+    assert [(c["id"], c["name"], c["at"], c["result"], c["back"]) for c in calls] == [
+        ("a1", "Write", 2.0, "done", 3.0), ("o1", "shell", 4.0, None, None)]
+    assert modellog.writes_file(calls[0]) and not modellog.writes_file(calls[1])
+    assert modellog.command_of(calls[1]) == "ls -a" and modellog.path_of(calls[0]) == "/workspace/x"

@@ -49,6 +49,7 @@ class AgentContext:
     usage: dict = field(default_factory=lambda: {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0,
                                                  "cache_read_tokens": 0, "cache_write_tokens": 0})
     sampler: object = None  # a Sampler; the command adapter hands it the agent's session id
+    observe: dict | None = None  # console mode: how the room watches (the manifest's `observe`)
 
 
 class Adapter:
@@ -340,6 +341,8 @@ class ConsoleAdapter(Adapter):
         prompt = ctx.task.prompt
         (ctx.run_dir / "prompt.txt").write_text(prompt)
         sb.write_file(console.PROMPT_PATH, prompt.encode(), actor="harness")
+        if (ctx.observe or {}).get("hook") == "light":   # no per-command trap inside the agent's commands
+            sb.exec(f"touch {console.LIGHT_MARK}", actor="harness", log=False, timeout=20)
         cmd = console.quote_template(self.template, prompt)
         path = None
         if self.kit or self.agent_dir:
@@ -381,7 +384,7 @@ class ConsoleAdapter(Adapter):
             time.sleep(0.25)
         code = session.finish()
         watch.stop()
-        wall = files.stop()
+        wall = files.stop(model_dir=ctx.run_dir if (ctx.run_dir / "model.jsonl").exists() else None)
         cps.stop()
         sb.command_count = min(log.count, ctx.max_commands) if ctx.max_commands else log.count
         ctx.transcript.emit("adapter", "agent.end", exit_code=code, status=status)

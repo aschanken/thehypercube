@@ -134,7 +134,7 @@ def test_a_bare_run_has_every_section_null_and_says_what_was_not_kept(api):
     c, runs, _ = api
     make(runs)
     d = diag(c)
-    assert d["kept"] == {"checkpoints": False, "model_log": False, "phases": False, "grader_detail": False, "timeline": False}
+    assert d["kept"] == {"checkpoints": False, "model_log": False, "phases": False, "grader_detail": False, "timeline": False, "audit_scripts": False}
     assert d["model"] is None and d["timeline"] is None and d["can_bisect"] is False and d["bisect"] is None
     assert d["phases"]["agent"] is None and d["phases"]["run"]["agent"] == 40.0
     t = {x["id"]: x for x in d["traps"]}

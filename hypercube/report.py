@@ -12,6 +12,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from . import metrics as metricsmod
+from . import modellog
 from .trace import read_events
 
 
@@ -390,7 +391,10 @@ def replay(run_dir: Path, show_output: bool = True, max_chars: int = 1200) -> st
     out = []
     m = json.loads((run_dir / "manifest.json").read_text())
     out.append(f"# {m['run_id']}  task={m['task']['id']}  agent={agent_key(m)}  result={m.get('result')}")
-    for e in read_events(run_dir / "trace.jsonl"):
+    events = read_events(run_dir / "trace.jsonl")
+    # console mode's walls see a command, not what it printed: the model log has that as the shell tool's result
+    told = modellog.command_outputs(run_dir, events) if show_output else {}
+    for e in events:
         d = e["data"]
         if e["kind"] == "exec.end" and e["source"] in ("agent", "reference"):
             out.append(f"\n$ {d['cmd']}    [{d['exit_code']} in {d['duration']}s, cwd {d['cwd']}]")
@@ -399,6 +403,9 @@ def replay(run_dir: Path, show_output: bool = True, max_chars: int = 1200) -> st
                     txt = (d.get(stream) or "").rstrip()
                     if txt:
                         out.append(txt[:max_chars] + ("..." if len(txt) > max_chars else ""))
+                txt = (told.get(e["seq"]) or "").rstrip()
+                if txt:
+                    out.append("[from the model log] " + txt[:max_chars] + ("..." if len(txt) > max_chars else ""))
         elif e["kind"] == "file.write" and e["source"] == "agent":
             out.append(f"\n[write {d['path']} {d['bytes']} bytes]")
         elif e["kind"] == "check":

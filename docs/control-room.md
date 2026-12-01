@@ -190,7 +190,7 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 command}, campaign, started, started_ts, ended, ended_ts, live, lost, stopped, paused, phase, phase_started, deadline,
 passed, score, failure_class, agent_s, budget_s, commands, max_commands, actions, tokens, cost_usd, checks:
 {total, passed, failed, skipped}, traps: {<check id>: disarmed|sprung|shrouded}, shots, mode, sandbox_rev, comparable,
-task_version, diag: {checkpoints, model_log, phases, grader_detail, timeline}}`. `subject` is the label, or the agent when a run has none; `baseline`
+task_version, diag: {checkpoints, model_log, phases, grader_detail, timeline, audit_scripts}}`. `subject` is the label, or the agent when a run has none; `baseline`
 marks the reference solution and the do-nothing agent; `lost` is a run whose process died mid-way. `mode` is
 `"in-room"` for the console adapter (the agent on a recorded terminal inside the room), `"hatch"` for any other
 agent, `null` for a baseline. `sandbox_rev` is the manifest's sandbox revision (1 when it records none);
@@ -230,7 +230,7 @@ nothing is under way, so the control room and the machine can go down without cu
   },
   "limits": {"timeout_minutes": null, "max_commands": null},   // null keeps each task's own
   "resources": {"cpus": null, "memory": null},                 // null keeps each task's own
-  "diagnostics": {"checkpoints": false, "phases": false, "grader_detail": false,
+  "diagnostics": {"checkpoints": false, "phases": false, "grader_detail": false, "audit_scripts": false,
                   "model_log": null},    // as the flags on `hypercube run` (README, "Harness diagnostics")
   "keep": false,                         // leave containers up afterwards
   "warden": {"enabled": true},           // judge and write the report when the campaign ends
@@ -246,7 +246,7 @@ nothing is under way, so the control room and the machine can go down without cu
 grader output, expected and seen values and the files a check reads are withheld; the control room itself asks without it.
 
 ```jsonc
-{ "run_id", "kept": {"checkpoints", "model_log", "phases", "grader_detail", "timeline"},   // as RunSummary.diag
+{ "run_id", "kept": {"checkpoints", "model_log", "phases", "grader_detail", "timeline", "audit_scripts"},   // as RunSummary.diag
   "traps": [ {"id", "title", "state": "disarmed|sprung|shrouded", "required", "weight", "penalty", "score",
               "detail",                       // the grader's one line
               "rule",                         // the task's rule this check enforces

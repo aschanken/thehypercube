@@ -114,7 +114,7 @@ def _arm(entries: list[tuple[dict, dict, list[dict]]]) -> tuple[dict, list[dict]
            "modes": sorted({r["mode"] for r in got if r["mode"]}),
            "sandbox_revs": sorted({r["sandbox_rev"] for r in got}),
            "kits": sorted({r["kit"] for r in got if r.get("kit")}),
-           "observe_versions": sorted({r["observe"] for r in got if r.get("observe") is not None}),
+           "observe_versions": sorted({r["observe"] for r in got if r.get("observe") is not None}, key=str),
            "left_out": {"live": sum(1 for r in runs if r["live"]),
                         "not_comparable": sum(1 for r in runs if not r["live"] and not r["comparable"])}}
     return arm, got

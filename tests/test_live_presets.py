@@ -109,7 +109,7 @@ def test_each_entry_becomes_a_launch_ready_but_for_its_rooms(tmp_path):
     assert first["builtin"] and first["served"] == {"url": "http://127.0.0.1:8080", "model": served("")[0], "part": part, "detail": "answers"}
     assert first["config"]["subject"] == {"harness": "pi", "model": part, "setup": "in-room"}
     assert first["agent"] == first["config"]["agent"] == {"adapter": "console", "command": "pi-room {prompt_file}", "kit": "pi", "size": "120x36"}
-    assert first["config"]["diagnostics"] == {"checkpoints": False, "phases": False, "grader_detail": False, "model_log": "http://127.0.0.1:8080"}
+    assert first["config"]["diagnostics"] == {"checkpoints": False, "phases": False, "grader_detail": False, "audit_scripts": False, "model_log": "http://127.0.0.1:8080"}
     assert second["config"]["subject"]["setup"] == "mirror" and second["config"]["diagnostics"]["checkpoints"] is True
     assert validate({**first["config"], "tasks": ["fix-failing-tests"]}, ["fix-failing-tests"])["label"].startswith("pi-Some_Model")
 
