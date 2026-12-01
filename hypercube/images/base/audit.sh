@@ -16,7 +16,8 @@
 # a pipeline, a loop or a subshell typed on one line is one command with one exit code, and nothing the harness's
 # own PROMPT_COMMAND runs is a line. Our entries stay first in PS0 and PROMPT_COMMAND, and are put back when the
 # harness replaces either.
-if [ -n "${BASH_VERSION:-}" ] && [ -z "${__HC_AUDIT_ON:-}" ] && [ -z "${HC_AUDIT_OFF:-}" ]; then
+# The quiet tier (/etc/hc/quiet) watches commands from the kernel, beside the room: then this hook does nothing.
+if [ -n "${BASH_VERSION:-}" ] && [ -z "${__HC_AUDIT_ON:-}" ] && [ -z "${HC_AUDIT_OFF:-}" ] && [ ! -e /etc/hc/quiet ]; then
   __HC_AUDIT_ON=1
   __hc_esc() {
     local c=${1:0:8000}

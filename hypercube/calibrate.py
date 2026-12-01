@@ -279,7 +279,7 @@ def room(rounds: int = 3, checkpoints: bool = True, keep: bool = False, say=prin
     """Unwatched against watched, `rounds` times each, alternating which goes first. `audit_scripts`: watched deep,
     with the shell hook's trap inside every command (--audit-scripts), instead of light."""
     from . import task as taskmod
-    from .console import OBSERVE
+    from . import runner
     from .runner import build_task
     task = taskmod.load(TASK_DIR)
     say("building the calibration room")
@@ -309,7 +309,7 @@ def room(rounds: int = 3, checkpoints: bool = True, keep: bool = False, say=prin
                      "overhead_pct": None if not ma or mb is None else (mb - ma) / ma * 100,
                      "plain_all": a, "watched_all": b})
     med = lambda k: _med([r.get(k) for r in watched])  # noqa: E731
-    return {"observe": {**OBSERVE, "hook": "deep" if audit_scripts else "light"}, "rounds": rounds, "checkpoints": checkpoints, "steps": rows,
+    return {"observe": runner._observe(runner.Diagnostics(audit_scripts=audit_scripts)), "rounds": rounds, "checkpoints": checkpoints, "steps": rows,
             "watchers": {"cpu_s": med("watcher_cpu_s"), "scan_ms": med("watcher_scan_ms"),
                          "rss_kb": med("watcher_rss_kb"), "checkpoints": med("checkpoints"),
                          "checkpoint_s": med("checkpoint_s"), "commands_seen": med("commands_seen"),
