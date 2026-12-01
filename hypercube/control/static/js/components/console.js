@@ -32,10 +32,18 @@ function useConsole(id, fresh) {
   const [st, setSt] = useState({ meta: null, error: null });
   useEffect(() => {
     let live = true;
+    let timer = 0;
     setSt({ meta: null, error: null });
     if (!id) return undefined;
-    consoleMeta(id, !!fresh).then((meta) => live && setSt({ meta, error: null }), (error) => live && setSt({ meta: null, error }));
-    return () => { live = false; };
+    // A run that is still being built has no console yet: ask again until it has one (or stops being live), so
+    // following a campaign into a run does not need a reload.
+    const ask = (again) => consoleMeta(id, again || !!fresh).then((meta) => {
+      if (!live) return;
+      setSt({ meta, error: null });
+      if (!meta.available && meta.live) timer = setTimeout(() => ask(true), 2000);
+    }, (error) => { if (live) { setSt({ meta: null, error }); timer = setTimeout(() => ask(true), 4000); } });
+    ask(false);
+    return () => { live = false; clearTimeout(timer); };
   }, [id, fresh]);
   return st;
 }
@@ -51,6 +59,17 @@ function Screen({ id, meta, at, onEnded, fit }) {
     const timer = setInterval(() => consoleMeta(id, true).then((m) => { if (!m.quiet) setQuiet(false); }, () => {}), 3000);
     return () => clearInterval(timer);
   }, [id, meta.quiet, meta.live]);
+  // The note must never sit on top of output: once anything is on the screen (a live stream's first line
+  // included), the note goes, whatever the metadata last said.
+  useEffect(() => {
+    const host = el.current;
+    if (!host || !quiet) return undefined;
+    const look = () => { const t = host.querySelector('.ap-term'); if (t && t.textContent.trim()) setQuiet(false); };
+    const mo = new MutationObserver(look);
+    mo.observe(host, { childList: true, subtree: true, characterData: true });
+    look();
+    return () => mo.disconnect();
+  }, [quiet, state, id]);
   useEffect(() => {
     let dead = false;
     setState('loading');
