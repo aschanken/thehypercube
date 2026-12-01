@@ -38,6 +38,11 @@ META = "console.json"
 PROMPT_PATH = "/hc/agent/prompt.txt"
 PID_PATH = "/run/hc-agent.pid"
 KIT_MOUNT = "/opt/agent"
+# How the room watches an agent in console mode, recorded in every console run's manifest as `observe`. Bump the
+# version with any change to what the room does to watch (the shell hook, the watchers, where they run, the names the
+# agent can see), so series watched one way are never pooled with series watched another.
+#   1: the bash hook (BASH_ENV, a DEBUG trap) and the file watcher, log follower and checkpoints inside the room
+OBSERVE = {"tier": "hooked", "version": 1}
 DEFAULT_SIZE = (120, 36)
 CAST_LIMIT = int(os.environ.get("HC_CONSOLE_LIMIT", 24_000_000))  # bytes of terminal output kept per run
 

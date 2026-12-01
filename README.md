@@ -405,7 +405,7 @@ full, and the harness-debugging tools. Every command and flag is listed in
 | `container-logs/audit.log` | every bash command the agent ran inside the sandbox, from a DEBUG-trap hook, subshells included |
 | `network.jsonl` | proxy decisions (allowed, blocked), proxy mode only |
 | `snapshots/`, `fs_diff.json` | before and after: file hashes, small file contents, processes, listening ports, and the diff |
-| `grades.json`, `manifest.json` | per-check scores and details; task, agent, limits, images, usage, timings, `oom_killed`, and `sandbox_rev` (the revision of the room's limits it ran under; a manifest without it is revision 1, before swap was capped) |
+| `grades.json`, `manifest.json` | per-check scores and details; task, agent, limits, images, usage (the agent's own token count, or the sum over `model.jsonl` marked `"from": "model_log"` when it reported none), timings, `oom_killed`, `sandbox_rev` (the revision of the room's limits it ran under; a manifest without it is revision 1, before swap was capped), and for console runs `observe` (how the room watched the agent: a tier and a version that changes with any change to the watching) and `kit` (the harness by content, see [Calibration](#calibration-what-watching-costs)) |
 | `shots/`, `shots/shots.json` | screenshots taken at grading time for tasks with a UI (`calc-web`, `talent-mode`, `sys-dashboard`), for the report's gallery; never scored |
 | `resources.jsonl` | samples every 3 s while the agent works: sandbox and sidecar CPU, memory, pids, network and disk I/O, and the host-side agent process tree's CPU and memory |
 | `host-traces/` | hatch agents: what the agent's CLI kept on the host for this attempt, moved here when it ends. Claude Code (and pi's Claude bridge, which drives it) writes a transcript of each session to `~/.claude/projects/<working folder>/`, and the bridge keeps session files in `~/.pi/agent/claude-bridge/sessions/`; only this attempt's own are moved, so its data lives in the run folder alone |
@@ -516,6 +516,41 @@ progress lines) than it does into a pipe.
 `hypercube console <run_dir>` writes a console for a run that had no terminal, from its trace: each command at a
 prompt with the output the trace kept. It is marked `"mode": "reenacted"` in `console.json` and is a
 reconstruction, never a recording.
+
+### Calibration: what watching costs
+
+Watching an agent is not free, and the agent is the one who pays: the room's shell hook runs on every command, and
+in console mode the file watcher, the log follower and the checkpoints run inside the room, on its CPUs. `hypercube
+calibrate` measures how much, on your machine. Nothing it does is written to the runs folder.
+
+```bash
+hypercube calibrate room --rounds 3        # a fixed workload, unwatched and watched; about a minute a round
+hypercube calibrate recorder               # the model recorder against a direct line, on a stub server
+hypercube calibrate recorder --upstream http://127.0.0.1:8080 --calls 20 --tokens 256   # on your model server
+hypercube calibrate runs                   # what the watchers reported about themselves in console runs on disk
+```
+
+- **room** runs [the calibration workload](hypercube/calibration/calibrate/prompt.md) (40 short commands, a shell
+  loop, shell functions, Python CPU, file writes by commands and by the launcher itself, a pytest run) in a room
+  twice per round: once with nothing watching (no shell hook, no watchers, a plain `docker exec`) and once exactly as
+  console mode runs an agent's launcher (recorded terminal, hook, walls, watcher and checkpoints;
+  `--no-checkpoints` leaves those out). Rounds alternate which goes first. It prints each step's median time both
+  ways, the difference, and the watchers' own CPU, memory and checkpoint time. The workload times itself, so the
+  harness's own bookkeeping before and after is not in the figures.
+- **recorder** makes the same streamed chat call direct and through the recorder, in interleaved pairs, and prints
+  the median and 90th percentile of the difference to the first chunk and to the end of the reply. The stub answers
+  at once, so its figures are the recorder's cost at its largest relative to the model. The relay that carries a
+  room's calls out to the recorder is a separate hop and is not included.
+- **runs** reads, for every console run on disk, the file watcher's CPU (also as a share of the agent's time), its
+  scan time and memory, and the time spent copying checkpoints.
+
+**Which harness a run used.** A kit is mounted by its tag, and a tag can point at a new build between two attempts (a
+rebuild by hand, or `HC_KIT_SYNC_<KIT>`). So every console run records its kit by content in the manifest's `kit`:
+the tag, Docker's image id, and `tree`, a hash of every path, mode bit, link and byte under `/opt/agent` that is the
+same for two builds of the same files. It is read in the room before the agent starts and kept per image id under
+`~/.cache/hypercube/kit-identity/` (`HC_KIT_ID_CACHE`), so a kit is read once per build. An `--agent-dir` run hashes
+its folder on this machine instead. The archive's comparison says when an arm ran more than one build of its harness,
+or when its attempts were watched under different observation profiles.
 
 ### Harness diagnostics
 
@@ -719,6 +754,7 @@ folder; it has no manifest.json, so it is not a run the archive can count.
 | `HC_AGENT_API_KEY` | the API key for `--agent openai-tools` when `--api-key` is not given |
 | `HC_REDACT` | extra strings, comma-separated, that HTML reports mask |
 | `HC_KIT_SYNC_<KIT>` | a shell command that refreshes a console kit (`HC_KIT_SYNC_MY_KIT` for kit `my-kit`), run when a run, campaign or experiment starts, until it has succeeded once for that series, and never after an attempt is graded; if it fails, nothing starts. Series that share a kit share its latest build |
+| `HC_KIT_ID_CACHE` | where a kit's content hash is kept per image id, so each build is read once (default `~/.cache/hypercube/kit-identity`) |
 | `HC_LIVE_PRESETS` | the file of this machine's [live presets](#live-presets) (default `~/.config/hypercube/live-presets.json`) |
 
 ## Live presets

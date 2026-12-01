@@ -113,6 +113,8 @@ def _arm(entries: list[tuple[dict, dict, list[dict]]]) -> tuple[dict, list[dict]
            "class": cls[0] if len(cls) == 1 else None, "classes": cls,
            "modes": sorted({r["mode"] for r in got if r["mode"]}),
            "sandbox_revs": sorted({r["sandbox_rev"] for r in got}),
+           "kits": sorted({r["kit"] for r in got if r.get("kit")}),
+           "observe_versions": sorted({r["observe"] for r in got if r.get("observe") is not None}),
            "left_out": {"live": sum(1 for r in runs if r["live"]),
                         "not_comparable": sum(1 for r in runs if not r["live"] and not r["comparable"])}}
     return arm, got
@@ -233,6 +235,13 @@ def _warnings(a: dict, b: dict, by_a: dict, by_b: dict, shared: list[str], lone:
     if len(set(a["sandbox_revs"]) | set(b["sandbox_revs"])) > 1:
         out.append(f"Not every attempt ran under the same sandbox revision: A under {say(a['sandbox_revs'])}, "
                    f"B under {say(b['sandbox_revs'])}.")
+    for side, arm in (("A", a), ("B", b)):
+        if len(arm["kits"]) > 1:
+            out.append(f"Arm {side} ran {len(arm['kits'])} different builds of its harness ({_list(k[:19] for k in arm['kits'])}): "
+                       "its attempts did not all run the same files.")
+    if len(set(a["observe_versions"]) | set(b["observe_versions"])) > 1:
+        out.append(f"Not every attempt was watched the same way: A under observation profile "
+                   f"{say(a['observe_versions'])}, B under {say(b['observe_versions'])}.")
     if len(set(a["modes"]) | set(b["modes"])) > 1:
         out.append(f"Not every attempt ran the same way: A {say(a['modes'])}, B {say(b['modes'])}.")
     if len(set(a["classes"]) | set(b["classes"])) > 1:

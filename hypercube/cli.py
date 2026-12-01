@@ -360,6 +360,21 @@ def cmd_metrics(a):
         print()
 
 
+def cmd_calibrate(a):
+    """What watching costs: `calibrate recorder`, `calibrate room` or `calibrate runs`."""
+    from . import calibrate
+    if a.action == "recorder":
+        r = calibrate.recorder(a.upstream, calls=a.calls, tokens=a.tokens, pace_ms=a.pace_ms)
+        print(json.dumps(r, indent=1) if a.json else calibrate.recorder_text(r))
+    elif a.action == "room":
+        r = calibrate.room(a.rounds, checkpoints=not a.no_checkpoints, keep=a.keep,
+                           say=(lambda *x: None) if a.json else (lambda *x: print(*x, flush=True)))
+        print(json.dumps(r, indent=1) if a.json else calibrate.room_text(r))
+    else:
+        r = calibrate.runs(Path(a.runs or settings.runs_dir))
+        print(json.dumps(r, indent=1) if a.json else calibrate.runs_text(r))
+
+
 def cmd_compare(a):
     print(report.compare(Path(a.runs or settings.runs_dir), a.a, a.b, a.format, a.include_not_comparable))
 
@@ -907,6 +922,26 @@ def build_parser():
     kt.add_argument("--name", help="the kit's name (default: from the source)")
     kt.add_argument("--node-image", default=os.environ.get("HC_NODE_IMAGE", "node:22-bookworm-slim"))
     kt.set_defaults(fn=cmd_kit)
+    cal = sub.add_parser("calibrate", help="measure what watching an agent costs it: the model recorder, the room's "
+                                           "watchers on a fixed workload, or the watchers' own figures in past runs")
+    cals = cal.add_subparsers(dest="action", required=True)
+    cr = cals.add_parser("recorder", help="the model recorder against a direct connection, in interleaved pairs")
+    cr.add_argument("--upstream", metavar="URL", help="a real model server (default: a stub that answers at once)")
+    cr.add_argument("--calls", type=int, default=40, help="calls each way (default 40)")
+    cr.add_argument("--tokens", type=int, default=512, help="chunks a reply (the stub) or max_tokens (a real server)")
+    cr.add_argument("--pace-ms", type=float, default=0.0, help="the stub's pause between chunks (default 0)")
+    cr.add_argument("--json", action="store_true")
+    cr.set_defaults(fn=cmd_calibrate)
+    crm = cals.add_parser("room", help="a fixed workload in a room, unwatched and watched as console mode watches an agent")
+    crm.add_argument("--rounds", type=int, default=3, help="rounds of each (default 3), alternating which goes first")
+    crm.add_argument("--no-checkpoints", action="store_true", help="watch without checkpoints")
+    crm.add_argument("--keep", action="store_true", help="keep the calibration runs' folders and say where")
+    crm.add_argument("--json", action="store_true")
+    crm.set_defaults(fn=cmd_calibrate)
+    cru = cals.add_parser("runs", help="the watchers' own CPU, memory and checkpoint time in console runs on disk")
+    cru.add_argument("--runs", help="runs folder (default: HC_RUNS_DIR or runs/)")
+    cru.add_argument("--json", action="store_true")
+    cru.set_defaults(fn=cmd_calibrate)
     cn = sub.add_parser("console", help="reenact a console from the trace of a run that had no terminal")
     cn.add_argument("run_dirs", nargs="+")
     cn.add_argument("--force", action="store_true", help="rewrite a console that is already there")

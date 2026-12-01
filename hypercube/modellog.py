@@ -34,6 +34,29 @@ HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", 
 SECRET_HEADERS = {"authorization", "x-api-key", "api-key", "cookie"}
 
 
+def ends_reply(line: bytes) -> bool:
+    """Whether one line of a server-sent event stream says the reply is ending, from where the stream is held until
+    the call is logged: OpenAI's [DONE] or a choice with a finish_reason, Anthropic's message_stop or a message_delta
+    with a stop_reason. Read from the parsed event, so a reply that merely mentions these words is not mistaken."""
+    line = line.strip()
+    if not line.startswith(b"data:"):
+        return False
+    data = line[5:].strip()
+    if data == b"[DONE]":
+        return True
+    try:
+        ev = json.loads(data)
+    except ValueError:
+        return False
+    if not isinstance(ev, dict):
+        return False
+    if ev.get("type") == "message_stop":
+        return True
+    if ev.get("type") == "message_delta" and (ev.get("delta") or {}).get("stop_reason"):
+        return True
+    return any(isinstance(c, dict) and c.get("finish_reason") for c in ev.get("choices") or [])
+
+
 def _usage(u: dict | None) -> dict:
     u = u or {}
     details = u.get("prompt_tokens_details") or {}
@@ -229,8 +252,12 @@ class ModelRecorder:
             h.end_headers()
             asm = Assembler() if "text/event-stream" in ctype else None
             body = bytearray()
-            # The last chunk is held back until the call is logged, so the agent can't act on a reply (and run
-            # a command) before its model.call event takes its place in the trace.
+            # The end of a reply is held back until the call is logged, so the agent can't act on it (and run a
+            # command) before its model.call event takes its place in the trace. A stream is passed on as it
+            # comes up to its first sign of ending (a finish or stop reason, message_stop, [DONE]), and held from
+            # there; holding every chunk until the next one came would put each token one token late. Any other
+            # body is one reply, useless before its end: the last piece read waits.
+            held, partial = False, b""
             while True:
                 chunk = up.read1(65536) if hasattr(up, "read1") else up.read(65536)
                 if not chunk:
@@ -239,8 +266,19 @@ class ModelRecorder:
                     ttft = time.time() - start
                 if asm:
                     asm.feed(chunk)
-                else:
-                    body += chunk
+                    if not held:
+                        # whole lines only: an event cut across reads is judged once its line is complete (the
+                        # agent can't act on half an event either)
+                        *lines, partial = (partial + chunk).split(b"\n")
+                        held = any(ends_reply(line) for line in lines)
+                    if held:
+                        pending = chunk if pending is None else pending + chunk
+                        continue
+                    if not self._send(h, chunk):
+                        error = "the agent disconnected before the response ended"
+                        break
+                    continue
+                body += chunk
                 if pending is not None and not self._send(h, pending):
                     error = "the agent disconnected before the response ended"
                     pending = None
