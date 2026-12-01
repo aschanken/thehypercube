@@ -2,6 +2,13 @@
  "scheme": "0.MINOR.PATCH: a merged change that adds something raises MINOR; a fix raises PATCH. One entry per merged pull request, newest first.",
  "entries": [
   {
+   "version": "0.44.0",
+   "date": "2026-12-01",
+   "pr": 63,
+   "kind": "feature",
+   "title": "Give console rooms ordinary names, and watch commands quietly from the kernel"
+  },
+  {
    "version": "0.43.0",
    "date": "2026-12-01",
    "pr": 62,

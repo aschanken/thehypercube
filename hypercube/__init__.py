@@ -1,3 +1,3 @@
 """TheHypercube: sandboxed, fully logged evaluation suite for agents."""
 
-__version__ = "0.43.0"
+__version__ = "0.44.0"
