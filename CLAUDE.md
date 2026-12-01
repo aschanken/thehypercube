@@ -20,10 +20,12 @@ that it is comparable. A bare `hypercube run` is for trying one room by hand.
 - The report page `hypercube/control/static/report/index.html` is built from `report/src/` by
   `python hypercube/control/static/report/build.py`; a test fails when it is stale.
 - Reports never contain made-up figures, and pictures are real captures only.
-- Every pull request bumps the version and adds its entry at the top of
+- Every merged pull request bumps the version and adds its entry at the top of
   `hypercube/control/static/changelog.json` (the control room shows it beside the logo): raise MINOR for a change
   that adds something, PATCH for a fix, and set the same version in `pyproject.toml` and `hypercube/__init__.py`.
   The entry's title is the PR's title and its `pr` is the PR's number; a test fails when the three disagree.
+  Only the work boss merges, bumps and writes that entry; a feature pull request leaves all three alone (see
+  [AGENTS.md](AGENTS.md#one-merger-the-work-boss)).
 - `skills/hypercube/SKILL.md` teaches sessions in other projects to use the suite; the owner may keep a copy on their
   account. A change to how the suite is used (a command, a flag, campaigns, console mode, the control room's
   address or API) updates it in the same PR; `tests/test_skill.py` fails when its command reference and the CLI
