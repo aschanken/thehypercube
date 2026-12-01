@@ -114,7 +114,21 @@ actions, but not commands. Integrity alarms are `tripwire` trace events (also in
 time limit or the budget the room ends the whole terminal session; it cannot refuse a single command the way the
 hatch can.
 
-What in-room needs:
+The simplest way in is an **installed agent**: one file, `<id>.agent.yaml`, saying where the harness comes from
+and how it starts. Stock ones are in `agents/` (`pi`, `claude-code`); the owner's go in `local/agents/`.
+`hypercube agent install <id> --model-server <url>` climbs a ladder of 13 gates (on paper: shape, pinned, secrets;
+on the host: fetch, build, reproducible, self-contained; in the cube, one attempt in the antechamber: starts,
+model-line, acts, offline-clean, walls-intact, antechamber), printing one `NEXT:` line, and seals it. Then a preset or
+a launch names it as `"agent": {"ref": "<id>", "args": {...}}`, and the launch bay lists it. Editing the file or
+rebuilding its kit breaks the seal; install again. Install never loads a model: give the server that is serving one.
+
+```bash
+hypercube agent list                                   # stock and yours, with their state
+hypercube agent install pi --model-server http://127.0.0.1:8080   # until: INSTALLED  pi  kit sha256:...
+hypercube preset save pi-local --harness pi --model <model> --setup in-room ...   # or write "agent": {"ref": "pi"} in a preset file
+```
+
+What in-room needs when you assemble it by hand (what an agent file says for you):
 
 - **A kit.** The room has no agent and maybe no Node. `hypercube kit dir <folder> --name <name>` (a folder with
   `bin/<launcher>` and everything it needs, including its own runtime such as an official nodejs.org linux-x64
@@ -266,7 +280,7 @@ disagree, so it is current as of the repo's main.
 - `hypercube build [tasks]`: builds room images.
 - `hypercube validate [tasks]`: proves each room (noop fails, reference scores 1.0). `--keep`, `--repeat` (N runs of each agent per room; prints a per-check stability table and exits 1 when a check's result differs between identical runs: a flaky grader).
 - `hypercube run <tasks>`: one or more attempts outside a campaign. `--agent` (noop, reference, command, openai-tools, console), `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--model`, `--api-key`, `--max-steps`, `--timeout` (minutes), `--repeat`, `--label`, `--max-commands`, `--cpus`, `--memory`, `--parallel`, `--shuffle`, `--campaign` (set by the control room), `--model-server` (the model server to watch; `off` to not watch), `--resume` (with `--campaign`: only the attempts it has no graded run for; set by the control room), `--keep`; console: `--agent-kit`, `--agent-dir` (a local harness folder with bin/, mounted read-only at /opt/agent instead of a kit: a development run, `comparable: false`, left out of every total; exclusive with `--agent-kit`), `--agent-allow`, `--agent-relay`, `--agent-env`, `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`, `--model-log`, `--budget-exempt-tag`, `--attempt` (with `--repeat N`: only attempt I of each room; set by the control room for experiments).
-- `hypercube campaign start [tasks|all]`: queue a series. `--harness`, `--model`, `--setup`, `--label`, `--notes`, `--agent` (command, console, openai-tools, noop, reference), `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--max-steps`, `--repeat`, `--parallel`, `--shuffle`, `--timeout`, `--max-commands`, `--no-report`, `--wait`, `--url`, `--model-server`, `--model-restart` (a command that restarts the model server; run at most twice), `--preset` (start from a saved preset; anything else given overrides it); console: `--agent-kit`, `--agent-dir` (refused: a campaign is a series meant to be compared, so use a kit), `--agent-allow`, `--agent-relay`, `--agent-env` (name only), `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`, `--model-log`.
+- `hypercube campaign start [tasks|all]`: queue a series. `--harness`, `--model`, `--setup`, `--label`, `--notes`, `--agent` (command, console, openai-tools, noop, reference), `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--max-steps`, `--repeat`, `--parallel`, `--shuffle`, `--timeout`, `--max-commands`, `--no-report`, `--wait`, `--url`, `--model-server`, `--model-restart` (a command that restarts the model server; run at most twice), `--preset` (start from a saved preset; anything else given overrides it); console: `--agent-kit`, `--agent-dir` (refused: a campaign is a series meant to be compared, so use a kit), `--agent-allow`, `--agent-relay`, `--agent-env` (name only), `--console-size`; an installed agent instead of those: `--agent-ref` (its id; its harness is the subject's unless `--harness` says otherwise), `--agent-arg` (`NAME=VALUE`, repeatable); diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`, `--model-log`.
 - `hypercube campaign list`: every campaign, newest first. `--url`.
 - `hypercube campaign status <id>`: one campaign. `--url`.
 - `hypercube ab start [tasks|all]`: queue a paired A/B experiment, two arms run interleaved (the two arms back to back for each room and attempt, A first on odd attempts and B first on even ones). `--notes` (the hypothesis; required), per arm `--a-cmd`, `--b-cmd`, `--a-setup`, `--b-setup` (the word that tells the arms apart, e.g. `main` and `pr-218`), `--a-notes`, `--b-notes`, `--a-harness`, `--b-harness`, `--a-model`, `--b-model`; shared: `--harness`, `--model`, `--setup`, `--agent`, `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--max-steps`, `--repeat` (default 3), `--parallel` (default 1), `--order` (listed, shuffled), `--seed`, `--timeout`, `--max-commands`, `--no-report`, `--wait`, `--url`, `--model-server`, `--model-restart`, `--model-log`; console: `--agent-kit`, `--agent-allow`, `--agent-relay`, `--agent-env`, `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`.
@@ -282,7 +296,7 @@ disagree, so it is current as of the repo's main.
 - `hypercube room pack <id>`: a folder room as one text file, to stdout. `--output` (write it to a file).
 - `hypercube room unpack <id>`: a one-file room turned into a folder.
 - `hypercube room inspect <id>`: ask the Warden, through the control room, to inspect a proven room; `verified` gives it the blue check. Exit 0 only for verified. `--wait`, `--url`.
-- `hypercube preset save <name> [tasks]`: save a launch under a name as `local/presets/<name>.json`; it takes the flags of `campaign start`: `--preset` (start from another preset), `--harness`, `--model`, `--setup`, `--label`, `--notes`, `--agent`, `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--max-steps`, `--repeat`, `--parallel`, `--shuffle`, `--timeout`, `--max-commands`, `--no-report`, `--model-server`, `--model-restart`; console: `--agent-kit`, `--agent-dir` (refused, as for a campaign), `--agent-allow`, `--agent-relay`, `--agent-env` (name only), `--console-size`; diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`, `--model-log`.
+- `hypercube preset save <name> [tasks]`: save a launch under a name as `local/presets/<name>.json`; it takes the flags of `campaign start`: `--preset` (start from another preset), `--harness`, `--model`, `--setup`, `--label`, `--notes`, `--agent`, `--agent-cmd`, `--raw-prompt`, `--endpoint`, `--max-steps`, `--repeat`, `--parallel`, `--shuffle`, `--timeout`, `--max-commands`, `--no-report`, `--model-server`, `--model-restart`; console: `--agent-kit`, `--agent-dir` (refused, as for a campaign), `--agent-allow`, `--agent-relay`, `--agent-env` (name only), `--console-size`; an installed agent instead of those: `--agent-ref` (its id; its harness is the subject's unless `--harness` says otherwise), `--agent-arg` (`NAME=VALUE`, repeatable); diagnostics: `--diagnose`, `--checkpoints`, `--phases`, `--grader-detail`, `--model-log`.
 - `hypercube preset list`: every preset (file, saved in the launch bay, live) with its state. `--json`.
 - `hypercube preset show <name>`: the preset's launch as JSON, which is also what its file holds.
 - `hypercube preset check <name>`: the preset ladder (shape, agent, no-secrets, named, kit, environment, model, rooms); one `NEXT:` line; ends CHECKED. `--smoke` (also one attempt in room 0, the antechamber, through the control room: PROVEN when the agent ran at least one command), `--json`, `--url`.
@@ -302,6 +316,11 @@ disagree, so it is current as of the repo's main.
 - `hypercube grade <run_dir|container>`: run the graders again and print the table, tearing nothing down: a run folder with `--at`/`--checkpoint` is regrade; a kept container (`run --keep`, `shell --keep`) is graded as it stands now, so a hand fix can be re-checked in seconds (checks it cannot evaluate faithfully are listed). `--out` (save the result there; never into a run folder, never a counted run), `--no-restart`.
 - `hypercube timeline <run_dir>`: when each check first passed and what broke it. `--every`, `--no-refine`, `--parallel`.
 - `hypercube kit <dir|npm> <source>`: package an agent for console mode. `--name`, `--node-image`.
+- `hypercube agent list`: every agent file, stock (`agents/`) and yours (`local/agents/`, `HC_AGENTS_DIR`), with its state: on the dock, installed, changed or broken. `--json`.
+- `hypercube agent check <id>`: the gates on paper only (shape, pinned, secrets): no Docker, no model. One `NEXT:` line. `--json`.
+- `hypercube agent install <id>`: the whole ladder, then a seal: builds the agent's kit (`hypercube/kit-agent-<id>`), tries it once in the antechamber on the model server given. `--model-server` (never loaded for you), `--build` (run the file's `source.build` when its kit is missing), `--json`, `--jsonl` (one line per gate).
+- `hypercube agent show <id>`: the console launch an agent stands for, and the `hc-launch` its kit carries. `--arg` (`NAME=VALUE`, over the file's default), `--json`.
+- `hypercube agent uninstall <id>`: remove its seal; the file stays.
 - `hypercube calibrate recorder`: the model recorder's cost against a direct line, in interleaved pairs. `--upstream` (a real model server; default a stub), `--calls`, `--tokens`, `--pace-ms`, `--json`.
 - `hypercube calibrate room`: a fixed workload in a room, unwatched and watched as console mode watches an agent, step by step. `--rounds`, `--no-checkpoints`, `--keep`, `--json`.
 - `hypercube calibrate runs`: the watchers' own CPU, memory and checkpoint time in console runs on disk. `--runs`, `--json`.

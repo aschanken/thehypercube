@@ -2,9 +2,53 @@
 // Fixtures are not packaged: they sit in docs/design/board/fixtures (built by build_fixtures.py there).
 // Query parameters for the design board:  ?fixtures[=url]  &speed=8 (how fast the live run advances)
 // &at=120 (seconds of extra live time already elapsed)  &state=signed-out|no-claude|empty|error
-import { setClock } from './fmt.js';
+import { setClock, now as clock } from './fmt.js';
 
 let HOLD = { held: false, since: null, now: false, running: [], paused: [], queued: 0, quiet: true };
+
+// ---- made-up agents for the design board (the Dock's Agents lane and the launch bay's picker) ----
+const G = (id, stage, detail, state = 'ok', next = null) => ({ id, stage, ok: state === 'ok' ? true : state === 'fail' ? false : null, state, detail, next });
+const ladder = (id, harness, from, { reproducible = true, failAt = null } = {}) => {
+  const tree = id === 'pi' ? 'sha256:4be1c07a92d3' : id === 'claude-code' ? 'sha256:91c3e0b7a5d2' : 'sha256:c07d18e2f6a9', look = `hypercube peek runs/20260114-101502-antechamber-${id}`;
+  const g = [G('shape', 'paper', `${harness}, from ${from}`), G('pinned', 'paper', from === 'npm' ? 'its own version is exact; the seal records the tree that was built' : `the kit ${id}: the seal records its tree`), G('secrets', 'paper', from === 'npm' ? 'it passes ANTHROPIC_API_KEY' : 'no values, and it needs no variable'),
+    G('fetch', 'host', `hypercube/kit-${id}:latest is here`), G('build', 'host', `hypercube/kit-agent-${id}:latest, tree ${tree}, 412 files`),
+    reproducible ? G('reproducible', 'host', 'a second build gives the same tree') : G('reproducible', 'host', 'not tried: an npm kit is installed from the registry each time; the seal records this tree', 'skip'),
+    G('self-contained', 'host', `${harness} is /opt/agent/bin/${harness}; every program in bin/ finds its libraries`),
+    G('starts', 'cube', 'run 20260114-101502: it ended completed, exit 0'), G('model-line', 'cube', '7 of 7 calls answered'), G('acts', 'cube', '5 commands, 1 writes, 3 reads'),
+    G('offline-clean', 'cube', 'no connection was refused'), G('walls-intact', 'cube', 'no tripwire fired'), G('antechamber', 'cube', 'it opened the door (score 1.0)')];
+  if (failAt === 'model-line') {
+    g[8] = G('model-line', 'cube', 'no call reached the model through the recorder (0 recorded, none answered)', 'fail', 'point the agent at ${HC_MODEL_URL} in its launcher (env or files), so its calls go through the recorder to http://127.0.0.1:8080');
+    g[9] = G('acts', 'cube', 'it ran no command and wrote no file in the room', 'fail', `see what it printed (${look}): it must work in /workspace with its own tools or a shell`);
+    g[12] = G('antechamber', 'cube', 'it did not open the door (score 0.0)', 'fail', `see how it went (${look}): the agent must read the wall and write the code in door.txt`);
+  }
+  return { tree, gates: g };
+};
+// when each gate reports, in seconds from the start, and what the install says it is doing until then
+const SCRIPT = [[0.3, 'starting'], [0.5, 'starting'], [0.7, 'fetching the source'], [2.2, 'laying the launcher over the kit'], [4.4, 'building it again from scratch'], [6.6, 'building it again from scratch'], [7.2, 'one attempt in the antechamber'],
+  [12.5, null], [12.5, null], [12.5, null], [12.5, null], [12.5, null], [12.5, null]];
+function agentFixtures(now) {
+  const iso = (daysAgo) => new Date(now - daysAgo * 86400e3).toISOString(), pi = ladder('pi', 'pi', 'kit'), cc = ladder('claude-code', 'claude', 'npm', { reproducible: false }), ll = ladder('locallad', 'locallad', 'kit', { failAt: 'model-line' });
+  const install = (id) => `hypercube agent install ${id} --model-server <url> (or the Dock's Install)`;
+  const base = { kind: 'agent', broken: null, job: null };
+  return { runs: {}, rows: [
+    { ...base, id: 'pi', origin: 'stock', source: '/home/me/hypercube/agents/pi.agent.yaml', title: 'pi coding agent', harness: 'pi', state: 'installed', installed: true, seal: pi.tree, tree: `${pi.tree}77a0`, installed_at: iso(3), args: { thinking: 'xhigh' }, gates: pi.gates.slice(0, 3), next: null, script: pi },
+    { ...base, id: 'claude-code', origin: 'stock', source: '/home/me/hypercube/agents/claude-code.agent.yaml', title: 'Claude Code', harness: 'claude', state: 'on the dock', installed: false, seal: null, tree: null, installed_at: null, args: { model: 'claude-sonnet-5-5' }, gates: cc.gates.slice(0, 3), next: `install it: ${install('claude-code')}`, script: cc },
+    { ...base, id: 'locallad', origin: 'local', source: '/home/me/hypercube/local/agents/locallad.agent.yaml', title: 'locallad, a harness of your own', harness: 'locallad', state: 'changed', installed: false, seal: ll.tree, tree: `${ll.tree}51bd`, installed_at: iso(9), args: { effort: 'medium' }, gates: ll.gates.slice(0, 3), next: `install it again: ${install('locallad')}`, script: ll, asks: true },
+  ], last: {
+    pi: { agent: 'pi', kind: 'install', state: 'done', gates: pi.gates, next: null, verdict: `INSTALLED  pi  kit ${pi.tree}`, proven: true, seal: pi.tree, note: null, doing: null, waiting_for: null, started: now / 1000 - 3 * 86400 - 190, ended: now / 1000 - 3 * 86400, model_server: 'http://127.0.0.1:8080' },
+    locallad: { agent: 'locallad', kind: 'install', state: 'failed', gates: ll.gates, next: ll.gates[8].next, verdict: 'NOT INSTALLED: model-line failed in the cube (3 gates in all).', proven: false, seal: null, note: null, doing: null, waiting_for: null, started: now / 1000 - 2600, ended: now / 1000 - 2400, model_server: 'http://127.0.0.1:8080' },
+  } };
+}
+function agentJob(st, id) {
+  const run = st.runs[id];
+  if (!run) return st.last[id] || null;
+  const t = (performance.now() - run.at) / 1000, n = SCRIPT.filter(([at]) => at <= t).length, over = n >= SCRIPT.length, gates = run.script.gates.slice(0, n), failed = run.script.gates.filter((g) => g.state === 'fail');
+  const job = { agent: id, kind: 'install', state: 'working', gates, next: null, verdict: null, proven: false, seal: null, note: null, doing: (SCRIPT[n] || [])[1] || 'one attempt in the antechamber', waiting_for: null, queued_at: clock() / 1000 - t, started: clock() / 1000 - t, ended: null, model_server: run.server };
+  if (!over) return job;
+  const end = clock() / 1000 - (t - SCRIPT[SCRIPT.length - 1][0]);
+  return failed.length ? { ...job, state: 'failed', doing: null, ended: end, next: failed[0].next, verdict: `NOT INSTALLED: ${failed[0].id} failed in the cube (${failed.length} gates in all).` }
+    : { ...job, state: 'done', doing: null, ended: end, proven: true, seal: run.script.tree, verdict: `INSTALLED  ${id}  kit ${run.script.tree}`, next: `pick it in the launch bay, or name it in a preset: "agent": {"ref": "${id}"}` };
+}
 
 export function fixtureApi(framePump, params) {
   // where the fixtures live: ?fixtures=<url>, or docs/design/board/fixtures when served from the repo root
@@ -106,7 +150,8 @@ export function fixtureApi(framePump, params) {
       return api._p; },
     async savePreset(name, body) { const p = await api.presets(), e = { name, label: body.label || name, agent: body.agent || body.config?.agent || {}, notes: body.notes || '', ...(body.config ? { config: body.config } : {}), saved: Date.now() / 1000 }; p.saved = [...p.saved.filter((x) => x.name !== name), e].sort((a, b) => a.name.localeCompare(b.name)); return e; },
     async deletePreset(name) { const p = await api.presets(); p.saved = p.saved.filter((x) => x.name !== name); return { deleted: name }; },
-    async validate(config) { const fields = {}; if (!config.label) fields.label = 'a subject needs a name'; if (!config.tasks.length) fields.tasks = 'choose at least one room'; if (config.agent.adapter === 'command' && !/\{prompt(_file)?\}/.test(config.agent.command || '')) fields['agent.command'] = 'the template needs {prompt_file} or {prompt}'; if (config.agent.adapter === 'openai-tools' && !config.agent.endpoint) fields['agent.endpoint'] = 'an endpoint is required'; return { ok: !Object.keys(fields).length, config, fields }; },
+    async validate(config) { const fields = {}, sj = config.subject || {}; if (config.agent.ref && !(await api.agents()).agents.some((a) => a.id === config.agent.ref && a.installed)) fields['agent.ref'] = `agent ${config.agent.ref} is not installed: install it on the Dock`;
+      if (sj.harness && !sj.model) fields['subject.model'] = 'give both harness and model, or neither'; else if (!config.label && !(sj.harness && sj.model)) fields.label = 'a subject needs a name'; if (!config.tasks.length) fields.tasks = 'choose at least one room'; if (config.agent.adapter === 'command' && !/\{prompt(_file)?\}/.test(config.agent.command || '')) fields['agent.command'] = 'the template needs {prompt_file} or {prompt}'; if (config.agent.adapter === 'openai-tools' && !config.agent.endpoint) fields['agent.endpoint'] = 'an endpoint is required'; return { ok: !Object.keys(fields).length, config, fields }; },
     async console() { return { text: 'hypercube run fix-failing-tests git-merge-conflict ci-pipeline-fix dep-conflict nginx-proxy db-migration --label pi-haiku-3 --agent command\n[1/6] fix-failing-tests   PASS  1.00   5 min 12 s   34 commands\n[2/6] git-merge-conflict  FAIL  0.50  10 min 55 s   71 commands   partial\n[3/6] ci-pipeline-fix     build 4.1s  seal 0.4s  agent ...' }; },
     // The Archive on the board: subjects, series and a comparison put together from runs.json in the server's shapes.
     // A label is read as harness-model, a campaign is a series, loose runs under one label are one series.
@@ -149,8 +194,30 @@ export function fixtureApi(framePump, params) {
         headline: { pass_rate: head(rate), mean_score: head(mean) }, rooms: rows, flips: [], warnings: ['Fixture data: figures are synthetic and no trap detail is kept.'] };
     },
     reports: async () => [],
-    // the board has no rooms folder: the Dock opens empty, as on a fresh clone
-    dock: async () => ({ rooms_dir: '/home/me/hypercube/local/rooms', presets_dir: '/home/me/hypercube/local/presets', rooms: [], presets: [] }),
+    // the board has no rooms folder: the Dock's room lanes open empty, as on a fresh clone. Its agents are made up
+    dock: async () => ({ rooms_dir: '/home/me/hypercube/local/rooms', presets_dir: '/home/me/hypercube/local/presets', rooms: [], presets: [], agents: (await api.agents()).agents }),
+    // ---- agents, made up for the board: pi installed, claude-code on the dock, locallad changed since its seal ----
+    // An install is played from a script on the page's own clock: gates arrive the way the server's job reports them.
+    async agents() {
+      await boot;
+      if (!api._a) api._a = agentFixtures(clock());
+      const st = api._a;
+      for (const r of st.rows) { const j = agentJob(st, r.id); if (j && j.state === 'done' && !r.installed) Object.assign(r, { state: 'installed', installed: true, seal: j.seal, tree: `${j.seal}0f4e`, installed_at: new Date(j.ended * 1000).toISOString(), next: null }); }
+      return { stock_dir: '/home/me/hypercube/agents', local_dir: '/home/me/hypercube/local/agents',
+        agents: STATE === 'empty' ? [] : st.rows.map(({ script, asks, ...r }) => { const j = agentJob(st, r.id); return { ...r, job: j && (j.state === 'working' || j.state === 'queued') ? j : null }; }) };
+    },
+    async install(kind, id, body = {}) {
+      const st = (await api.agents(), api._a), r = st.rows.find((x) => x.id === id);
+      if (kind !== 'agent' || !r) throw new Error('The design board installs agents only.');
+      if (r.asks && !body.model_server) throw Object.assign(new Error('which model server should it be tried on? Send model_server (install never loads a model)'), { status: 422 });
+      st.runs[id] = { at: performance.now(), script: r.script, server: body.model_server || 'https://api.anthropic.com' };
+      return agentJob(st, id);
+    },
+    proof: async (kind, id) => (await api.agents(), agentJob(api._a, id)) || { agent: id, kind: 'install', state: 'none', gates: [], next: null },
+    async uninstall(kind, id) { const r = (await api.agents(), api._a).rows.find((x) => x.id === id); if (r) { Object.assign(r, { state: 'on the dock', installed: false, seal: null, tree: null, installed_at: null }); delete api._a.runs[id]; delete api._a.last[id]; } return { uninstalled: id }; },
+    async remove(kind, id) { const st = (await api.agents(), api._a); st.rows = st.rows.filter((x) => x.id !== id); return { deleted: id }; },
+    fileUrl: (kind, id) => `data:text/yaml,${encodeURIComponent(`# ${id}: a made-up ${kind} file from the design board\n`)}`,
+    addFile: async () => { throw new Error('The design board has no folders to write a file into.'); },
     writeReport: async (body) => ({ key: body.campaign || `s-${body.label}`, status: { state: 'judging' } }),
     reportUrl: (key) => `report/index.html?src=${encodeURIComponent(`${BASE}reports/${key}.json`)}`,
     resolve: (url) => (/^(https?:|data:|\/)/.test(url) ? url : BASE + url),

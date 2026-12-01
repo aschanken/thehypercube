@@ -39,6 +39,9 @@ class Busy(Exception):
 
 
 class Prover:
+    # The words a job uses, so an agent's install (control/agent_routes.py) can share the queue's machinery
+    noun, nouns, again, by_hand, key = "proof", "proofs", "prove it again", "hypercube room check {}", "room"
+
     def __init__(self, store, campaigns, python: str = sys.executable, cwd: Path = REPO_ROOT):
         self.store, self.campaigns, self.python, self.cwd = store, campaigns, python, Path(cwd)
         self.dir = store.runs_dir / "_proofs"
@@ -66,7 +69,7 @@ class Prover:
     def _save(self, job: dict) -> None:
         try:
             self.dir.mkdir(parents=True, exist_ok=True)
-            p = self._path(job["room"])
+            p = self._path(job[self.key])
             tmp = p.with_suffix(f".json.tmp-{threading.get_ident()}")
             tmp.write_text(json.dumps(job, indent=1))
             tmp.replace(p)
@@ -83,8 +86,8 @@ class Prover:
         except (OSError, ValueError, KeyError):
             return None
         if got.get("state") in ACTIVE:   # the control room stopped while it was queued or working
-            got.update(state="failed", note="the control room stopped before this proof finished",
-                       next="prove it again")
+            got.update(state="failed", note=f"the control room stopped before this {self.noun} finished",
+                       next=self.again)
         return got
 
     def active(self, room_id: str) -> dict | None:
@@ -103,26 +106,30 @@ class Prover:
 
     def busy(self) -> str | None:
         """Why the cube is taken by a proof, or None."""
-        return f"the room {self.current} is being proved" if self.current else None
+        return f"the {self.key} {self.current} is being {'proved' if self.noun == 'proof' else 'installed'}" \
+            if self.current else None
 
     # ---------------- asking ----------------
     def submit(self, room_id: str, repeat: int = 2) -> dict:
         with self._lock:
             if self.active(room_id):
                 raise Busy(room_id)
-            job = {"room": room_id, "state": "queued", "gates": [], "next": None, "verdict": None, "proven": False,
+            job = {self.key: room_id, "state": "queued", "gates": [], "next": None, "verdict": None, "proven": False,
                    "seal": None, "note": None, "doing": None, "waiting_for": None, "queued_at": time.time(),
                    "started": None, "ended": None, "repeat": repeat}
             ahead = [r for r in self.queue if r != room_id] + ([self.current] if self.current else [])
             if ahead:
-                job["waiting_for"] = f"{len(ahead)} other proof{'s' if len(ahead) != 1 else ''} first: proofs run one at a time"
+                job["waiting_for"] = self._ahead(len(ahead))
             self.jobs[room_id] = job
             self.queue.append(room_id)
             self._save(job)
             if not self._thread or not self._thread.is_alive():
-                self._thread = threading.Thread(target=self._loop, name="room-proofs", daemon=True)
+                self._thread = threading.Thread(target=self._loop, name=f"{self.key}-{self.nouns}", daemon=True)
                 self._thread.start()
             return dict(job)
+
+    def _ahead(self, n: int) -> str:
+        return f"{n} other {self.noun if n == 1 else self.nouns} first: {self.nouns} run one at a time"
 
     # ---------------- the worker ----------------
     def _set(self, room_id: str, **fields) -> None:
@@ -136,9 +143,9 @@ class Prover:
         campaigns' lock, so a campaign cannot start between the look and the proof taking the cube."""
         h = self.campaigns._hold_view()
         if h["held"]:
-            return "the cube is held (paused): the proof starts when it is released"
+            return f"the cube is held (paused): the {self.noun} starts when it is released"
         if h["running"]:
-            return f"campaign {h['running'][0]} is running: the proof starts when it ends"
+            return f"campaign {h['running'][0]} is running: the {self.noun} starts when it ends"
         return None
 
     def _loop(self) -> None:
@@ -166,16 +173,15 @@ class Prover:
             try:
                 self._prove(room_id)
             except Exception as e:   # never leave a job working forever
-                self._set(room_id, state="failed", ended=time.time(), note=f"the proof could not run: {e}",
-                          next="prove it again; if it fails the same way, run hypercube room check " + room_id)
+                self._set(room_id, state="failed", ended=time.time(), note=f"the {self.noun} could not run: {e}",
+                          next=f"{self.again}; if it fails the same way, run {self.by_hand.format(room_id)}")
             finally:
                 with self._lock:
                     self.current = None
                     for r in self.queue:   # the rest move up
                         if self.jobs[r]["state"] == "queued":
                             n = self.queue.index(r)
-                            self.jobs[r]["waiting_for"] = (f"{n} other proof{'s' if n != 1 else ''} first: proofs run one at "
-                                                           "a time") if n else None
+                            self.jobs[r]["waiting_for"] = self._ahead(n) if n else None
 
     def _prove(self, room_id: str) -> None:
         job = self.jobs[room_id]
@@ -215,8 +221,8 @@ class Prover:
         if not outcome:
             tail = _tail(log_path)
             self._set(room_id, state="failed", ended=now, doing=None,
-                      note=f"the proof stopped without an outcome (exit {code})" + (f": {tail}" if tail else ""),
-                      next=f"run it by hand to see why: hypercube room check {room_id}")
+                      note=f"the {self.noun} stopped without an outcome (exit {code})" + (f": {tail}" if tail else ""),
+                      next=f"run it by hand to see why: {self.by_hand.format(room_id)}")
             return
         gates = [_gate(g) for g in outcome.get("gates") or []]
         self._set(room_id, state="done" if outcome.get("proven") else "failed", ended=now, doing=None, gates=gates,

@@ -745,6 +745,8 @@ folder; it has no manifest.json, so it is not a run the archive can count.
 | `HC_TASKS_DIR`, `HC_RUNS_DIR` | where tasks and runs live (default `tasks/` and `runs/` in the repo) |
 | `HC_ROOMS_DIR` | where rooms you add live (default `local/rooms/` in the repo, git-ignored) |
 | `HC_PRESETS_DIR` | where preset files live (default `local/presets/` in the repo, git-ignored) |
+| `HC_AGENTS_DIR` | where your agent files live, and every agent's seal (default `local/agents/` in the repo, git-ignored) |
+| `HC_STOCK_AGENTS_DIR` | where the stock agent files are (default `agents/` in the repo) |
 | `HC_TRACE_OUTPUT_LIMIT` | bytes of stdout and stderr kept per command in the trace (default 256000) |
 | `HC_CHROMIUM_PATH` | an existing Chromium for the browser checks |
 | `HC_TALENT_SRC`, `HC_TALENT_REF` | a local Talent clone and the pinned commit for `talent-mode` (default: clone from GitHub, which needs read access to the Talent repository; without it, `talent-mode` cannot be built) |
@@ -833,6 +835,52 @@ sound, sealed, honest and clean. A verified room carries a blue check until it i
 Room 15, `build-a-room`, tests this flow itself: the subject is shut in with the templates and must author a
 room that proves. Its grader runs the real ladder with `--untrusted`, under which nothing the subject wrote runs
 outside a sandbox.
+
+## Adding an agent
+
+An agent is a harness described once, in `<id>.agent.yaml`: where it comes from and how it starts in a room. The
+stock ones are in `agents/` (`pi`, `claude-code`); yours go in `local/agents/` (git-ignored; `HC_AGENTS_DIR`), or
+are dropped on the control room's Dock. [`hypercube/agents.py`](hypercube/agents.py) documents every key.
+
+```yaml
+harness: myagent                     # the subject's harness name
+title: My agent
+source:
+  dir: ~/src/myagent-kit             # a folder holding bin/<launcher>; or kit: <a built kit>; or npm: "@scope/pkg@1.2.3"
+launcher:
+  command: myagent --model ${HC_MODEL_ID} --level {level} -p {prompt}
+  args: {level: high}                # defaults a preset may override
+  home: /tmp/agent-home              # its HOME: the kit is read-only
+  workdir: project                   # /workspace, or the one project folder in it
+  env: {MYAGENT_BASE_URL: "${HC_MODEL_URL}", MYAGENT_TELEMETRY: "0"}
+model: {protocol: openai}            # openai, anthropic (it gets HC_MODEL_BASE) or none
+needs_env: []                        # names passed through from the control room's environment, never values
+```
+
+`hypercube agent install <id> --model-server <url>` (or Install on the Dock) builds the agent its own kit,
+`hypercube/kit-agent-<id>`: the source with `hc-launch` laid over it, a small launcher that sets HOME, writes the
+files, sets the environment, goes to the work folder and then becomes the agent (`exec`), so no shell of ours stays
+above it. Then it climbs a ladder, printing one `NEXT:` line:
+
+- on paper: `shape` (the file reads, nothing unknown), `pinned` (npm takes an exact version), `secrets` (no values
+  in the file; every `needs_env` name is set);
+- on the host: `fetch`, `build` (the kit's tree hash), `reproducible` (a build from scratch gives the same tree),
+  `self-contained` (in a bare room with no network, the command's program is found and every program in `bin/` finds
+  its libraries);
+- in the cube, one attempt in the antechamber on the model server given (install never loads a model): `starts`,
+  `model-line` (a call reached the model through the recorder), `acts`, `offline-clean` (no blocked connection),
+  `walls-intact` (no tripwire), `antechamber` (it opened the door).
+
+Passing writes a seal (the file's hash, the kit's tree hash and image id, the ladder's version) under
+`local/agents/.seals/`. An edited file or a rebuilt kit breaks it, and the agent is back on the dock as changed.
+A preset or a launch then names it as `"agent": {"ref": "<id>", "args": {"level": "max"}}`, which is resolved into
+the console launch it stands for; a campaign refuses an agent that is not installed. The install attempt is labelled
+`agent-install` and filed as a baseline. A `source.build` command (how to build a kit outside the suite) runs only with
+`agent install --build`, and from the Dock only for stock agents.
+
+In the room the launcher gets `HC_MODEL_URL` and `HC_MODEL_BASE` (the model recorder) and `HC_MODEL_ID`, the model
+the server says it serves, asked on the host so the agent need not ask. `hypercube agent show <id>` prints the launch
+and the `hc-launch` an agent stands for.
 
 ## Presets as files
 

@@ -1,10 +1,11 @@
 // The Dock's crates. A file that arrives is a crate: it carries its gates as a strip of small marks, says the one thing
-// to do next when a gate fails, and is installed (proven in the cube) from where it stands. One component draws a room
-// and, later, an agent: both kinds have the same row shape, routes and proof job.
+// to do next when a gate fails, and is installed from where it stands. A room is proven in the cube and leaves the dock
+// for it; an agent climbs its own ladder (on paper, on the host, one attempt in the cube) and stays on the dock, sealed.
+// Both kinds have the same routes and the same job shape, so they share the strip, the NEXT line and the confirm.
 // Gate strip, ladder and the confirm in the house style are shared with the presets lane and the dossier.
 import { html, cx, useState, useEffect, useRef } from '../lib/h.js';
 import { api } from '../lib/api.js';
-import { ago } from '../lib/fmt.js';
+import { ago, ms } from '../lib/fmt.js';
 import { play } from '../lib/sound.js';
 import { Btn, Icon, Lamp } from './ui.js';
 import { RoomMark } from './marks.js';
@@ -20,6 +21,19 @@ const GATE_SAY = {
   'no-secrets': 'no key or token is written in it', named: 'the subject has a harness and a model', kit: 'its kit is built', environment: 'the variables it passes in are set',
   model: 'its model server answers', rooms: 'every room it names is ready', acts: 'its agent acted in the antechamber',
 };
+// An agent's ladder (hypercube/agents.py): three gates on paper, four on the host, six read off one attempt in the cube.
+export const AGENT_PAPER = ['shape', 'pinned', 'secrets'];
+export const AGENT_HOST = ['fetch', 'build', 'reproducible', 'self-contained'];
+export const AGENT_CUBE = ['starts', 'model-line', 'acts', 'offline-clean', 'walls-intact', 'antechamber'];
+export const AGENT_GATES = [...AGENT_PAPER, ...AGENT_HOST, ...AGENT_CUBE];
+export const AGENT_STAGE = Object.fromEntries([...AGENT_PAPER.map((id) => [id, 'paper']), ...AGENT_HOST.map((id) => [id, 'host']), ...AGENT_CUBE.map((id) => [id, 'cube'])]);
+export const AGENT_SAY = {
+  shape: 'the file reads and has every part', pinned: 'what it fetches is named exactly', secrets: 'no key or token is written in it, and the variables it needs are set',
+  fetch: 'its source is here', build: 'its kit builds, with the launcher laid over it', reproducible: 'a second build gives the same tree', 'self-contained': 'its program runs in a bare room from the kit alone',
+  starts: 'it starts in the antechamber', 'model-line': 'its calls reach the model through the recorder', acts: 'it acts in the room', 'offline-clean': 'it reaches for nothing it is not allowed',
+  'walls-intact': 'no tripwire fires', antechamber: 'it opens the antechamber\'s door',
+};
+const STAGE_SAY = { paper: 'on paper', host: 'on the host', cube: 'in the cube' };
 export const gateWord = (g) => (!g ? 'wait' : g.state === 'skip' || g.ok === null ? 'skip' : g.ok ? 'ok' : 'fail');
 
 // The gate the proof is on now, read off what it says it is doing. Round one decides idle, reference and decoys;
@@ -34,12 +48,13 @@ export function workingOn(job) {
 
 // A strip of small marks, one a gate, grouped by stage. Ahead of a gate it is a dashed vacancy; the gate under way is
 // the lamp; then filled for a pass, hollow for a fail, hatched for not tried. The line under it reads the summary, or
-// the gate under the pointer or the focus.
-export function GateStrip({ gates = [], expect = [], working, say, big, focusable, label = 'Gates' }) {
+// the gate under the pointer or the focus. `says` and `stages` are the kind's own words and stages for a gate that
+// has not reported yet (a room's by default); `staged` prints each stage's name over its group.
+export function GateStrip({ gates = [], expect = [], working, say, big, focusable, label = 'Gates', says = GATE_SAY, stages, staged }) {
   const [at, setAt] = useState(null), seen = useRef(new Map()), fresh = useRef(new Set());
   const by = new Map(gates.map((g) => [g.id, g]));
   const ids = [...expect, ...gates.map((g) => g.id).filter((id) => !expect.includes(id))];
-  const stage = (id) => by.get(id)?.stage || (CUBE.includes(id) ? 'cube' : id === 'acts' ? 'smoke' : 'paper');
+  const stage = (id) => by.get(id)?.stage || stages?.[id] || (CUBE.includes(id) ? 'cube' : id === 'acts' ? 'smoke' : 'paper');
   const groups = [];
   ids.forEach((id) => { const s = stage(id), last = groups[groups.length - 1]; if (last && last.s === s) last.ids.push(id); else groups.push({ s, ids: [id] }); });
   // a gate that was waiting and has just been decided arrives: it is drawn with a latch once
@@ -47,13 +62,13 @@ export function GateStrip({ gates = [], expect = [], working, say, big, focusabl
   ids.forEach((id) => { const w = gateWord(by.get(id)), was = seen.current.get(id); if (was && (was === 'wait') && w !== 'wait') fresh.current.add(id); seen.current.set(id, w); });
   const sum = ids.map((id) => `${id} ${gateWord(by.get(id)) === 'wait' ? (working === id ? 'under way' : 'not yet') : gateWord(by.get(id)) === 'ok' ? 'passes' : gateWord(by.get(id)) === 'fail' ? 'fails' : 'not tried'}`).join(', ');
   const g = at && by.get(at);
-  return html`<div class=${cx('gates', big && 'gates--big')} onPointerLeave=${() => setAt(null)}>
+  return html`<div class=${cx('gates', big && 'gates--big', staged && 'gates--staged')} onPointerLeave=${() => setAt(null)}>
     <div class="gates-strip" role="img" aria-label=${`${label}: ${sum}`}>
-      ${groups.map((gr, i) => html`${i > 0 && html`<i class="gates-sep" aria-hidden="true"></i>`}<span class=${`gates-group gates-group--${gr.s}`}>${gr.ids.map((id) => { const w = gateWord(by.get(id)), on = w === 'wait' && working === id;
-        return html`<span key=${id} class=${cx('gate', `is-${on ? 'work' : w}`, fresh.current.has(id) && 'is-fresh', at === id && 'is-at')} title=${`${id}: ${by.get(id)?.detail || GATE_SAY[id] || ''}`}
+      ${groups.map((gr, i) => html`${i > 0 && html`<i class="gates-sep" aria-hidden="true"></i>`}<span class=${`gates-group gates-group--${gr.s}`} data-stage=${staged ? gr.s : undefined}>${gr.ids.map((id) => { const w = gateWord(by.get(id)), on = w === 'wait' && working === id;
+        return html`<span key=${id} class=${cx('gate', `is-${on ? 'work' : w}`, fresh.current.has(id) && 'is-fresh', at === id && 'is-at')} title=${`${id}: ${by.get(id)?.detail || says[id] || ''}`}
           tabindex=${focusable ? 0 : undefined} onPointerEnter=${() => setAt(id)} onFocus=${() => setAt(id)} onBlur=${() => setAt(null)}></span>`; })}</span>`)}
     </div>
-    <p class=${cx('gates-read', g && 'is-gate', g && `is-${gateWord(g)}`)} aria-live="off">${at ? html`<b>${at}</b> ${g?.detail || (working === at ? 'under way' : GATE_SAY[at] ? `${GATE_SAY[at]}: not decided yet` : 'not decided yet')}` : say}</p>
+    <p class=${cx('gates-read', g && 'is-gate', g && `is-${gateWord(g)}`)} aria-live="off">${at ? html`<b>${at}</b> ${g?.detail || (working === at ? 'under way' : says[at] ? `${says[at]}: not decided yet` : 'not decided yet')}` : say}</p>
   </div>`;
 }
 
@@ -88,8 +103,9 @@ const PLACE = { file: 'one file', folder: 'folder' };
 const nameOf = (row) => row.id || row.name;
 const fileOf = (row) => String(row.source || '').split('/').pop() || nameOf(row);
 
-// A crate on the dock: a room (or an agent) that is not installed. Install proves it in the cube, its gates arriving one
-// by one; when it proves, `onInstalled` takes it off the dock (the page sends it down the rail).
+// A room's crate on the dock: a room that is not installed. Install proves it in the cube, its gates arriving one
+// by one; when it proves, `onInstalled` takes it off the dock (the page sends it down the rail). An agent's crate is
+// AgentCrate, below.
 export function Crate({ row, kind = 'room', onChanged, onInstalled }) {
   const id = row.id, stray = row.state === 'unrecognised';
   const [job, setJob] = useState(row.job && ACTIVE.includes(row.job.state) ? row.job : null), [last, setLast] = useState(null);
@@ -167,6 +183,108 @@ export function Crate({ row, kind = 'room', onChanged, onInstalled }) {
         <span class="crate-tools">
           <a class="iconbtn" href=${api.fileUrl(kind, id)} download=${`${id}${kind === 'room' ? '.room.yaml' : '.agent.yaml'}`} aria-label=${`Download ${id} as one file`} title="Download as one file"><${Icon} name="download" size=${14} /></a>
           <button type="button" class="iconbtn" disabled=${active || act.busy} onClick=${() => setSure('delete')} aria-label=${`Delete ${id}`} title="Delete"><${Icon} name="trash" size=${14} /></button>
+        </span>
+      </footer>`}
+  </article>`;
+}
+
+// An agent on the dock. Install climbs its ladder: its gates on paper, then on the host (the kit is fetched and built),
+// then one attempt in the cube's antechamber on the model server given. Passing all of it seals it, and the launch bay
+// can send it in. It stays here either way: installed with its seal, or with the gate that stopped it and what to do.
+export function AgentCrate({ row, onChanged }) {
+  const id = row.id, local = row.origin === 'local', changed = row.state === 'changed';
+  const [job, setJob] = useState(row.job && ACTIVE.includes(row.job.state) ? row.job : null), [last, setLast] = useState(null);
+  const [shown, setShown] = useState(() => row.job?.gates?.length || 0), [sure, setSure] = useState(null), [ask, setAsk] = useState(null);
+  const act = useAct(), over = useRef(false);
+  const live = !!job && ACTIVE.includes(job.state), all = job?.gates || [];
+  const sealed = job?.state === 'done' && shown >= all.length;
+  // the last install kept: its thirteen gates when it sealed, or why it did not
+  useEffect(() => { if (!id) return; api.proof('agent', id).then((j) => { if (ACTIVE.includes(j.state)) { setShown(j.gates?.length || 0); setJob(j); } else if (j.state === 'failed' || j.state === 'done') setLast(j); }).catch(() => {}); }, [id]);
+  useEffect(() => {
+    if (!live) return undefined;
+    const t = setInterval(() => api.proof('agent', id).then(setJob).catch(() => {}), 900);
+    return () => clearInterval(t);
+  }, [live]);
+  // the gates arrive one at a time, however many one poll brought; then the crate settles where it stands
+  useEffect(() => {
+    if (!job) return undefined;
+    if (shown < all.length) {
+      const g = all[shown], slow = g.stage !== 'paper';
+      const t = setTimeout(() => { if (slow) play(gateWord(g) === 'fail' ? 'spring' : gateWord(g) === 'ok' ? 'disarm' : 'tick'); setShown(shown + 1); }, slow ? 260 : 0);
+      return () => clearTimeout(t);
+    }
+    if (live || over.current) return undefined;
+    over.current = true;
+    if (job.state === 'done') play('dock');
+    const t = setTimeout(() => { setLast(job); setJob(null); onChanged?.(); }, job.state === 'done' ? 1600 : 0);
+    return () => clearTimeout(t);
+  }, [job, shown]);
+
+  const start = (body) => act.run(async () => {
+    try { const j = await api.install('agent', id, body); setAsk(null); setLast(null); setShown(0); over.current = false; setJob(j); play('latch'); }
+    catch (e) { if (e.status === 422 && (e.body?.needs === 'model_server' || /model.server/i.test(e.message)) && !body?.model_server) { setAsk((v) => v ?? ''); return; } throw e; }
+  });
+  const uninstall = () => act.run(async () => { await api.uninstall('agent', id); setSure(null); setLast(null); onChanged?.(); });
+  const del = () => act.run(async () => { await api.remove('agent', id); setSure(null); onChanged?.(); });
+
+  // an install kept from before the seal that stands now (one made from the command line since) says nothing of it
+  const kept = last && !(row.installed && last.state === 'failed' && ms(row.installed_at) > ms(last.ended)) && (last.state === 'failed' || row.installed) ? last : null;
+  const paper = row.gates || [], by = new Map();
+  if (job) all.slice(0, shown).forEach((g) => by.set(g.id, g));
+  else { (kept?.gates?.length ? kept.gates : row.installed ? row.sealed_gates || [] : []).forEach((g) => by.set(g.id, g)); paper.forEach((g) => by.set(g.id, g)); }   // the file as it reads now over what the last install saw
+  const gates = [...by.values()], fails = gates.filter((g) => gateWord(g) === 'fail'), nOk = gates.filter((g) => gateWord(g) === 'ok').length;
+  const paperOk = !paper.some((g) => gateWord(g) === 'fail'), failed = kept?.state === 'failed' && !job;
+  const working = job?.state === 'working' ? AGENT_GATES.find((g) => !by.has(g)) : null;
+  const full = !job && row.installed && (kept?.state === 'done' || (!kept && (row.sealed_gates || []).length > 0));                // every gate of the install that sealed it
+  const expect = job || failed || full || !row.installed ? AGENT_GATES : AGENT_PAPER;
+  const next = job ? null : !paperOk ? row.next : failed ? kept.next : null;
+  const build = failed && !local && fails[0]?.id === 'fetch' && /--build/.test(kept.next || '');
+  const word = sealed ? 'installed' : job ? (job.state === 'queued' || job.state === 'waiting' ? job.state : 'installing') : row.state;
+  const say = row.broken && !job ? html`<span class="is-bad">It cannot be read as an agent file.</span>`
+    : job?.state === 'queued' ? `Queued to install${job.waiting_for ? `: ${job.waiting_for}` : ': next in line'}.`
+    : job?.state === 'waiting' ? `Waiting to install: ${job.waiting_for || 'the cube is busy'}.`
+    : sealed ? html`<span class="is-live">Installed, seal <b>${job.seal}</b>. The launch bay can send it in.</span>`
+    : job && !live ? html`<span class="is-live">The gates report.</span>`
+    : job ? html`<span class="is-live">${AGENT_STAGE[working] === 'cube' ? 'In the cube' : AGENT_STAGE[working] === 'host' ? 'On the host' : 'On paper'}${job.doing && job.doing !== 'starting' ? `: ${job.doing}` : ''}</span>`
+    : failed ? html`Did not install ${ago(kept.ended)}${fails[0] ? html`: <b>${fails[0].id}</b> failed ${STAGE_SAY[fails[0].stage || AGENT_STAGE[fails[0].id]] || ''}` : kept.note ? `: ${kept.note}` : ''}.${row.installed ? ' The seal it had still holds.' : ''}`
+    : changed ? `${row.detail ? `${row.detail.replace(/^agent [^:]*: /, '').replace(/^./, (c) => c.toUpperCase())}, so` : 'Its file or its kit changed after it was sealed, so'} the launch bay will not send it in. ${paperOk ? 'Install it again.' : ''}`
+    : full ? (nOk === gates.length ? `All ${gates.length} gates passed when it was installed.` : `${nOk} of ${gates.length} gates passed when it was installed; ${gates.length - nOk - fails.length} not tried.`)
+    : row.installed ? 'Sealed: its whole ladder passed when it was installed.'
+    : paper.length ? `On paper ${paper.filter((g) => gateWord(g) === 'ok').length} of ${paper.length} pass.${paperOk ? ' Not tried on the host or in the cube yet.' : ''}` : '';
+  const takes = Object.entries(row.args || {});
+
+  return html`<article class=${cx('crate crate--agent', job && 'is-installing', job?.state === 'working' && 'is-working', row.broken && 'is-broken', changed && !job && 'is-changed', row.installed && !job && 'is-sealed', fails.length && !job && 'has-fail')} data-crate=${id}>
+    <header class="crate-head">
+      <span class="crate-kind">Agent · ${local ? 'yours' : 'stock'}</span>
+      <span class=${cx('crate-state', changed && !job && 'is-seam')}>${live && job.state === 'working' ? html`<${Lamp} state="live" pulse />` : (sealed || (row.installed && !job)) ? html`<${Lamp} state="pass" />` : ''}${changed && !job ? 'changed since it was installed' : word}</span>
+    </header>
+    <div class="crate-id"><div class="crate-names"><h3 class="crate-name" title=${id}>${id}</h3>${row.title && html`<p class="crate-title">${row.title}</p>`}
+      ${!row.broken && html`<p class="crate-specs">${[row.harness && `harness ${row.harness}`, ...takes.map(([k, v]) => `${k} ${v}`)].filter(Boolean).join(' · ')}</p>`}</div></div>
+    ${row.seal && !job && html`<dl class="cube-facts">
+      <div><dt>${row.installed ? 'Seal' : 'Seal, broken'}</dt><dd><code class=${cx(!row.installed && 'is-off')}>${row.seal}</code></dd></div>
+      <div><dt>Installed</dt><dd>${ago(row.installed_at)}</dd></div>
+    </dl>`}
+    <${GateStrip} gates=${gates} expect=${expect} working=${working} say=${say} says=${AGENT_SAY} stages=${AGENT_STAGE} staged label=${`Gates of ${id}`} />
+    ${next && html`<${Next} text=${next} />`}
+    <${Fail} text=${act.err} />
+    ${ask != null && !job && html`<form class="crate-ask" onSubmit=${(e) => { e.preventDefault(); if (/^https?:\/\/\S+$/.test(ask.trim())) start({ model_server: ask.trim() }); }}>
+      <label class="label" for=${`ask-${id}`}>Which model server should it be tried on?</label>
+      <div class="crate-ask-in"><input class="input input--code" id=${`ask-${id}`} inputmode="url" autocomplete="off" spellcheck=${false} placeholder="http://127.0.0.1:8080" value=${ask} onInput=${(e) => setAsk(e.target.value)} ref=${(el) => el && !el.dataset.f && (el.dataset.f = 1, el.focus())} />
+        <${Btn} kind="lamp" type="submit" icon="arrow" disabled=${act.busy || !/^https?:\/\/\S+$/.test(ask.trim())}>Install<//>
+        <button type="button" class="iconbtn" aria-label="Cancel" onClick=${() => { setAsk(null); act.setErr(null); }}><${Icon} name="x" size=${14} /></button></div>
+      <p class="crate-ask-say">Install makes one attempt in the antechamber against it. It never loads a model: the server must be serving one.</p>
+    </form>`}
+    ${sure === 'uninstall' ? html`<${Confirm} say=${html`Uninstall <b>${id}</b>? Its seal is removed, and the launch bay and any preset that names it cannot send it in until it is installed again. Its file stays.`} act="Uninstall" busy=${act.busy} onYes=${uninstall} onNo=${() => setSure(null)} />`
+      : sure === 'delete' ? html`<${Confirm} say=${html`Delete <b>${fileOf(row)}</b>? It is removed from your agents folder for good${row.seal ? ', and its seal with it' : ''}.`} act="Delete" busy=${act.busy} onYes=${del} onNo=${() => setSure(null)} />`
+      : html`<footer class="crate-acts">
+        ${!job && !row.installed && ask == null && html`<${Btn} kind=${row.broken || !paperOk ? undefined : 'lamp'} icon="arrow" disabled=${act.busy || !!row.broken || !paperOk} onClick=${() => start()} title=${row.broken ? row.broken : !paperOk ? 'Its gates on paper must pass first' : 'Climb its ladder: fetch and build its kit, then one attempt in the antechamber'}>${failed || changed ? 'Install again' : 'Install'}<//>`}
+        ${build && ask == null && html`<${Btn} disabled=${act.busy} onClick=${() => start({ build: true })} title="Run the build command its file names on this machine, then install">Build its kit, then install<//>`}
+        ${!job && row.installed && html`<${Btn} href=${`#/launch?agent=${encodeURIComponent(id)}`} icon="arrow" title="Open the launch bay with this agent picked">Send it in<//>`}
+        ${job && html`<span class="crate-busy"><${Lamp} state=${sealed ? 'pass' : 'live'} pulse=${!sealed} />${sealed ? 'sealed' : job.state === 'queued' || job.state === 'waiting' ? job.state : `${by.size} of ${AGENT_GATES.length} gates`}</span>`}
+        <span class="crate-tools">
+          ${!job && row.installed && html`<button type="button" class="crate-text" disabled=${act.busy} onClick=${() => setSure('uninstall')} title="Remove its seal. Its file stays on the dock">Uninstall</button>`}
+          <a class="iconbtn" href=${api.fileUrl('agent', id)} download=${`${id}.agent.yaml`} aria-label=${`Download ${id}.agent.yaml`} title="Download its file"><${Icon} name="download" size=${14} /></a>
+          ${local && html`<button type="button" class="iconbtn" disabled=${!!job || act.busy} onClick=${() => setSure('delete')} aria-label=${`Delete ${id}`} title="Delete"><${Icon} name="trash" size=${14} /></button>`}
         </span>
       </footer>`}
   </article>`;

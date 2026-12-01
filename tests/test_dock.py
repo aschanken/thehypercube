@@ -113,7 +113,7 @@ def test_the_dock_lists_broken_rooms_and_stray_files_with_their_reasons(dock):
     (d / "fix-failing-tests" / "task.yaml").write_text("id: fix-failing-tests\n")
     c.post("/api/rooms", json={"text": GUIDE_ROOM})
     got = c.get("/api/dock").json()
-    assert got["presets"] == [] and "agents" not in got and got["rooms_dir"] == str(d)
+    assert got["presets"] == [] and isinstance(got["agents"], list) and got["rooms_dir"] == str(d)   # agents: agent_routes.py
     by = {r.get("id") or r["name"]: r for r in got["rooms"]}
     assert by["half-done"]["state"] == "broken" and "line" in by["half-done"]["broken"]
     assert by["half-done"]["paper"]["gates"][0]["state"] == "fail" and by["half-done"]["paper"]["next"]

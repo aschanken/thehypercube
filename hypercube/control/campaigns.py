@@ -83,6 +83,14 @@ def validate(raw: dict, task_ids) -> dict:
     raw = raw if isinstance(raw, dict) else {}
     err: dict[str, str] = {}
     out: dict = {}
+    if isinstance(raw.get("agent"), dict) and "ref" in raw["agent"] and "adapter" not in raw["agent"]:
+        # an installed agent by reference (agents.py): the console launch it stands for, or why it cannot be used
+        from .. import agents as agentsmod
+        try:
+            raw = {**raw, "agent": agentsmod.resolve(raw["agent"])}
+        except agentsmod.AgentError as e:
+            err["agent.ref"] = str(e)
+            raw = {**raw, "agent": {"adapter": None}}
 
     label = str(raw.get("label") or "").strip()
     given = raw.get("subject") if isinstance(raw.get("subject"), dict) else {}
@@ -120,7 +128,9 @@ def validate(raw: dict, task_ids) -> dict:
     a = raw.get("agent") if isinstance(raw.get("agent"), dict) else {}
     adapter = a.get("adapter")
     agent: dict = {"adapter": adapter}
-    if adapter not in ADAPTERS:
+    if "agent.ref" in err:
+        pass
+    elif adapter not in ADAPTERS:
         err["agent.adapter"] = "one of " + ", ".join(ADAPTERS)
     elif adapter == "command":
         cmd = str(a.get("command") or "").strip()
@@ -153,6 +163,12 @@ def validate(raw: dict, task_ids) -> dict:
         if size and not SIZE.match(size):
             err["agent.size"] = "columns x rows, such as 120x36"
         agent.update(command=cmd, kit=kit or None, size=size or None, **lists)
+        if isinstance(a.get("ref"), str) and isinstance(a.get("harness"), str):   # put there by agents.resolve
+            agent.update(ref=a["ref"], harness=a["harness"], args=dict(a.get("args") or {}))
+            dg = raw.get("diagnostics") if isinstance(raw.get("diagnostics"), dict) else {}
+            if a.get("protocol") not in (None, "none") and not dg.get("model_log"):
+                err["diagnostics.model_log"] = ("an installed agent reaches its model through the model recorder: give the "
+                                                "model server as the model log")
     elif adapter == "openai-tools":
         endpoint, model = str(a.get("endpoint") or "").strip(), str(a.get("model") or "").strip()
         if not re.match(r"^https?://", endpoint):

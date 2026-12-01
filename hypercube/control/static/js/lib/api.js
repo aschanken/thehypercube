@@ -131,11 +131,13 @@ const realApi = {
   logout: () => send('POST', '/api/logout'),
   savePreset: (name, body) => send('PUT', `/api/presets/${encodeURIComponent(name)}`, body),
   deletePreset: (name) => send('DELETE', `/api/presets/${encodeURIComponent(name)}`),
-  // the Dock: added rooms, custom presets and (later) agents. A room or an agent is addressed by its kind's route;
+  // the Dock: added rooms, custom presets and agents. A room or an agent is addressed by its kind's route;
   // an agent's install is its own word where a room's is `prove`.
   dock: () => get('/api/dock'),
   addFile: (kind, text, replace) => send('POST', `/api/${kind}s`, { text, replace: !!replace }),
-  install: (kind, id) => send('POST', `/api/${kind}s/${encodeURIComponent(id)}/${kind === 'room' ? 'prove' : 'install'}`, {}),
+  // an agent's install may say where to try it and whether to build its kit first: {model_server?, build?}
+  install: (kind, id, body) => send('POST', `/api/${kind}s/${encodeURIComponent(id)}/${kind === 'room' ? 'prove' : 'install'}`, body || {}),
+  agents: () => get('/api/agents'),                                   // {stock_dir, local_dir, agents: [row]}: the Dock's lane and the launch bay's picker
   proof: (kind, id) => get(`/api/${kind}s/${encodeURIComponent(id)}/proof`),
   uninstall: (kind, id) => send('DELETE', `/api/${kind}s/${encodeURIComponent(id)}/seal`),
   remove: (kind, id) => send('DELETE', `/api/${kind}s/${encodeURIComponent(id)}`),

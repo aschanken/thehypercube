@@ -111,6 +111,14 @@
 .crate-confirm { display: grid; gap: 8px; padding: 10px 0 2px; border-top: 1px solid var(--seam); font-size: var(--t-13); color: var(--ink-2); } .crate-confirm b { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
 .crate-confirm-acts { display: flex; gap: 6px; flex-wrap: wrap; } .crate-confirm-acts .btn { height: 30px; }
 
+/* an agent's crate: sealed where it stands, and the one question install may ask */
+.crate--agent.is-sealed { --cap: var(--pass); }
+.crate--agent .cube-facts { grid-template-columns: repeat(2, minmax(0, auto)); padding: 8px 0 0; }
+.crate--agent .cube-facts code.is-off { color: var(--ink-3); text-decoration: line-through; }
+.crate-ask { display: grid; gap: 6px; padding: 10px 0 2px; border-top: 1px solid var(--seam); min-width: 0; animation: dock var(--d-slide) var(--e-slide) both; }
+.crate-ask-in { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; } .crate-ask-in .btn { height: 34px; }
+.crate-ask-say { font-size: var(--t-11); line-height: 1.4; color: var(--ink-3); }
+
 /* on its way down the rail; and home, in the cube */
 .crate-ghost { position: absolute; z-index: 40; margin: 0; pointer-events: none; box-shadow: var(--raise); --cap: var(--lamp); border-color: var(--lamp); will-change: transform; }
 .crate.is-arriving { visibility: hidden; }
@@ -138,6 +146,12 @@
 .gates-read b { font: 600 var(--t-11) var(--f-mono); color: var(--ink); margin-right: 4px; }
 .gates-read.is-fail b, .gates-read .is-bad { color: var(--fail); } .gates-read .is-live { color: var(--lamp-ink); }
 .gates-read .link { color: inherit; }
+
+/* an agent's ladder names its three stages over the groups: paper, host, cube */
+.gates--staged .gates-strip { align-items: flex-end; gap: 3px 0; }
+.gates--staged .gates-group { position: relative; padding-top: 14px; }
+.gates--staged .gates-group::before { content: attr(data-stage); position: absolute; left: 0; top: 0; font: 600 9px/1 var(--f-ui); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); white-space: nowrap; }
+.gates--staged .gates-sep { height: 26px; margin: 0 8px; }
 
 /* NEXT: the one thing to do, as the command line says it */
 .next { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 8px 10px; background: var(--bg-2); border: 1px solid var(--seam); }
@@ -229,5 +243,5 @@
   .ladder-row { grid-template-columns: 34px minmax(0, 1fr); } .ladder-detail { grid-column: 2; }
   .slip-kind { max-width: 120px; } .warden-say { font-size: 17px; }
 }
-@media (prefers-reduced-motion: reduce) { .hatch-doors i, .hatch-icon { transition: none; } .crate-slot.is-docked > .crate, .crate-slot.is-fresh > .crate, .gate.is-fresh, .gate.is-work { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .hatch-doors i, .hatch-icon { transition: none; } .crate-slot.is-docked > .crate, .crate-slot.is-fresh > .crate, .gate.is-fresh, .gate.is-work, .crate-ask { animation: none; } }
 .warden-say code, .warden-judge code, .finding-text code { font: 500 .82em var(--f-mono); padding: 0 3px; background: var(--panel-3); overflow-wrap: anywhere; }

@@ -461,7 +461,16 @@ def cmd_campaign(a):
 def _launch_config(a, need_name: bool = True) -> dict:
     """The LaunchConfig `campaign start` (and each arm of `ab start`) sends to the control room."""
     agent = {"adapter": a.agent}
-    if a.agent == "command":
+    if getattr(a, "agent_ref", None):
+        from . import agents as agentsmod
+        found = agentsmod.find(a.agent_ref)
+        if found is None or not found.usable:
+            sys.exit(f"there is no usable agent {a.agent_ref} (hypercube agent list)")
+        if any("=" not in x for x in a.agent_arg or []):
+            sys.exit("--agent-arg takes NAME=VALUE")
+        agent = {"ref": a.agent_ref, "args": dict(x.split("=", 1) for x in a.agent_arg or [])}
+        a.harness = a.harness or found.spec["harness"]
+    elif a.agent == "command":
         if not a.agent_cmd:
             sys.exit("--agent-cmd is required with --agent command")
         agent.update(command=a.agent_cmd, raw_prompt=a.raw_prompt)
@@ -643,6 +652,8 @@ def build_parser():
     sub.add_parser("list", help="list tasks").set_defaults(fn=cmd_list)
     from . import rooms
     rooms.register(sub)
+    from . import agents
+    agents.register(sub)
     dc = sub.add_parser("doctor", help="check docker, images and optional tools")
     dc.add_argument("--security", action="store_true",
                     help="instead, try the sandbox's guarantees from inside throwaway rooms (no route out offline, the proxy's "
@@ -724,6 +735,10 @@ def build_parser():
     st.add_argument("--agent", default="command", choices=["noop", "reference", "command", "console", "openai-tools"])
     st.add_argument("--agent-cmd", help="command template for --agent command or console")
     st.add_argument("--agent-kit", metavar="NAME", help="console: the agent's kit, built with `hypercube kit`")
+    st.add_argument("--agent-ref", metavar="ID", help="an installed agent (hypercube agent list) instead of --agent, "
+                                                      "--agent-cmd and --agent-kit; its harness is the subject's")
+    st.add_argument("--agent-arg", action="append", metavar="NAME=VALUE", help="with --agent-ref: one of its arguments; "
+                                                                               "repeatable")
     st.add_argument("--agent-dir", metavar="PATH", help="refused: a harness folder on disk changes between attempts, so a campaign "
                     "(a series meant to be compared) cannot use it; build a kit with `hypercube kit dir` instead")
     st.add_argument("--agent-allow", action="append", metavar="HOSTS", help="console: hosts the agent's model calls may reach, comma-separated")

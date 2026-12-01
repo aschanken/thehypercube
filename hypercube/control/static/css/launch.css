@@ -51,6 +51,9 @@
 .mode-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 800 18px/1 var(--f-stencil); letter-spacing: .04em; text-transform: uppercase; color: var(--ink); } .mode.is-on .mode-name { color: #14181a; }
 .mode-name em { font: 600 9px/1 var(--f-ui); font-style: normal; letter-spacing: .1em; padding: 3px 5px; border: 1px solid var(--lamp); color: var(--lamp-ink); } .mode.is-on .mode-name em { border-color: #a86400; color: #8a5200; }
 .mode-say { font-size: var(--t-11); line-height: 1.4; }
+/* the agent picked from the Dock: one line under the picker saying which it is */
+.agentline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 2px 0 0; font-size: var(--t-12); color: var(--ink-3); min-width: 0; } .agentline > code:first-child { font-weight: 600; color: var(--ink); }
+.agentline code { font-size: var(--t-12); color: var(--ink-2); overflow-wrap: anywhere; } .agentline span { min-width: 0; } .agentline.is-bad { color: var(--fail); align-items: center; } .agentline .icon { flex: none; }
 .filed { display: grid; gap: 6px; padding: 10px 12px; border: 1px dashed var(--seam-2); background: var(--bg-2); min-width: 0; } .filed.is-unnamed .filed-name { color: var(--ink-3); font-family: var(--f-ui); }
 .filed-head { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; min-width: 0; } .filed-name { font: 600 var(--t-13)/1.4 var(--f-mono); color: var(--ink); overflow-wrap: anywhere; min-width: 0; }
 .filed-edit { margin-left: auto; font-size: var(--t-12); white-space: nowrap; } .filed-say { margin: 0; font-size: var(--t-12); color: var(--ink-3); }
