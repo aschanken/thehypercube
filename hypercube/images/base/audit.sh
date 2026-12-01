@@ -97,12 +97,13 @@ if [ -n "${BASH_VERSION:-}" ] && [ -z "${__HC_AUDIT_ON:-}" ] && [ -z "${HC_AUDIT
     __hc_hooks
     trap '__hc_exit' EXIT
   fi
-  __hc_pline=0
+  __hc_pline=0 __hc_light=
+  [ -e /etc/hc/light ] && __hc_light=1
   __hc_audit() {
     local c=$1
     case "$c" in __hc_*|"") return 0 ;; esac
-    printf '%s\t%s\t%s\t%s\t%s\n' "${EPOCHREALTIME:-0}" "$$" "${BASH_SUBSHELL:-0}" "$PWD" "${c//$'\n'/\\n}" \
-      >> /var/log/hc/audit.log 2>/dev/null
+    [ -n "$__hc_light" ] || printf '%s\t%s\t%s\t%s\t%s\n' "${EPOCHREALTIME:-0}" "$$" "${BASH_SUBSHELL:-0}" "$PWD" \
+      "${c//$'\n'/\\n}" >> /var/log/hc/audit.log 2>/dev/null
     if [ -n "$__hc_session" ] && [ "${BASH_SUBSHELL:-0}" = 0 ] && [ "${#FUNCNAME[@]}" -le 1 ]; then
       if [ "$__hc_session" = i ]; then
         __hc_hooks
@@ -116,5 +117,11 @@ if [ -n "${BASH_VERSION:-}" ] && [ -z "${__HC_AUDIT_ON:-}" ] && [ -z "${HC_AUDIT
     fi
     return 0
   }
-  trap '__hc_audit "$BASH_COMMAND"' DEBUG
+  # Light watching (/etc/hc/light, console mode's default): a `bash -c` or a script is one S record already, so
+  # only a long-lived shell, whose lines are known no other way, runs the per-command hook. Inside the others no trap
+  # runs before each command and audit.log stays empty: a loop costs what it costs outside the room. Without the
+  # marker (the hatch, or console mode with --audit-scripts) every command in every bash is logged as before.
+  if [ -z "$__hc_light" ] || [ -n "$__hc_session" ]; then
+    trap '__hc_audit "$BASH_COMMAND"' DEBUG
+  fi
 fi

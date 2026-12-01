@@ -23,10 +23,10 @@ def lib(tmp_path):
 
 @pytest.fixture(autouse=True)
 def own_config(tmp_path, monkeypatch):
-    """The control room's files and control.env live in the test's folder; no real agents module is used."""
+    """The control room's files and control.env live in the test's folder, and so do the agent files."""
     monkeypatch.setenv("HC_CONTROL_PRESETS", str(tmp_path / "presets.json"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
-    monkeypatch.setitem(sys.modules, "hypercube.agents", None)   # "this version has no agents"
+    monkeypatch.setenv("HC_AGENTS_DIR", str(tmp_path / "agents"))
 
 
 def write(name: str, data, suffix=".json") -> Path:
@@ -215,7 +215,8 @@ def test_rooms_must_exist_be_ready_and_be_proven(lib):
 
 
 # ---------------- agents by reference ----------------
-def test_an_agent_reference_without_agents_fails_only_the_agent_gate(lib):
+def test_an_agent_reference_without_agents_fails_only_the_agent_gate(lib, monkeypatch):
+    monkeypatch.setitem(sys.modules, "hypercube.agents", None)   # "this version has no agents"
     write("byref", {"subject": {"harness": "pi", "model": "qwen"}, "agent": {"ref": "pi-local", "args": "--fast"}})
     out = ladder(lib, "byref")
     assert gate(out, "shape")["state"] == "ok"
@@ -253,7 +254,7 @@ def test_save_writes_a_file_that_show_prints_and_delete_removes(capsys):
     data = json.loads((Path(settings.presets_dir) / "pi-local.json").read_text())
     assert data == {"subject": {"harness": "pi", "model": "qwen"}, "tasks": ["fix-failing-tests"], "repeat": 3, "parallel": 1,
                     "order": "listed", "agent": {"adapter": "command", "command": CMD, "raw_prompt": False},
-                    "notes": "my model", "diagnostics": {"checkpoints": False, "phases": False, "grader_detail": False},
+                    "notes": "my model", "diagnostics": {"checkpoints": False, "phases": False, "grader_detail": False, "audit_scripts": False},
                     "warden": {"enabled": True}}
     cli.main(["preset", "show", "pi-local"])
     assert json.loads(capsys.readouterr().out) == data
@@ -455,8 +456,8 @@ def test_guide_is_short_and_has_a_whole_example(capsys):
 def test_writes_the_walls_counted_with_a_command_still_count_as_acting(tmp_path):
     from hypercube import presetfiles
     (tmp_path / "trace.jsonl").write_text("")
-    (tmp_path / "manifest.json").write_text(json.dumps({"agent_result": {"files_watched": {"by_commands": 3, "reported": 1}}}))
-    got = presetfiles.actions_of(tmp_path)
-    assert got["commands"] == 0 and got["writes"] == 4 and got["total"] == 4
+    (tmp_path / "manifest.json").write_text(json.dumps({"agent_result": {"files_watched": {"by_commands": 3, "unsure": 2, "reported": 1}}}))
+    got = presetfiles.actions_of(tmp_path)   # `reported` writes are file.write events in the trace, not counted twice
+    assert got["commands"] == 0 and got["writes"] == 5 and got["total"] == 5
     (tmp_path / "manifest.json").write_text("{not json")
     assert presetfiles.actions_of(tmp_path)["total"] == 0

@@ -368,3 +368,193 @@ def summarize(run_dir: Path) -> dict | None:
     return {"calls": len(calls), "tokens_in": tot("tokens_in"), "tokens_out": tot("tokens_out"),
             "seconds": round(tot("seconds"), 2), "errors": tot("errors"),
             "by_tag": dict(sorted(by_tag.items(), key=lambda kv: -kv[1]["calls"]))}
+
+
+# ---------------- the agent's tool calls, read back from model.jsonl ----------------
+# An agent in console mode is watched from the walls: its commands come from the room's audit hook and its own writes
+# from the file watcher, neither of which sees what its tools returned, nor which tool made a write when a command ran
+# at the same moment. The model log does: each reply names the tools called, and the next request carries what they
+# returned. These helpers read that back. They only ever add to what the walls saw; nothing here changes a figure.
+
+PATH_KEYS = ("path", "file_path", "filePath", "filename", "file", "target_file")
+COMMAND_KEYS = ("command", "cmd", "script", "commands")
+WRITE_HINTS = ("write", "edit", "create", "patch", "replace", "insert", "save", "apply", "append", "update")
+WRITE_ARGS = ("content", "contents", "new_string", "new_str", "old_string", "old_str", "edits", "patch", "diff",
+              "file_text", "text", "insert_line")
+
+
+def _args(raw) -> dict:
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        try:
+            v = json.loads(raw)
+            return v if isinstance(v, dict) else {}
+        except ValueError:
+            return {}
+    return {}
+
+
+def _text_of(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(_text_of(b.get("text") if isinstance(b, dict) and "text" in b else
+                                  b.get("content") if isinstance(b, dict) else b) for b in content
+                         if not (isinstance(b, dict) and b.get("type") in ("image", "image_url")))
+    if isinstance(content, dict):
+        return _text_of(content.get("text") or content.get("content") or "")
+    return "" if content is None else str(content)
+
+
+def _calls_in(response) -> list[dict]:
+    """[{id, name, args}] for the tool calls one logged response made, in either API's shape, streamed or not."""
+    if not isinstance(response, dict):
+        return []
+    out = []
+    choices = response.get("choices") or [{}]
+    msg = (choices[0] or {}).get("message") or {} if isinstance(choices[0], dict) else {}
+    for tc in response.get("tool_calls") or msg.get("tool_calls") or []:   # OpenAI: assembled stream, or a body
+        fn = tc.get("function") or {}
+        out.append({"id": tc.get("id"), "name": tc.get("name") or fn.get("name") or "",
+                    "args": _args(tc.get("arguments") if "arguments" in tc else fn.get("arguments"))})
+    if isinstance(response.get("content"), list):                         # Anthropic: blocks, streamed or not
+        for b in response["content"]:
+            if isinstance(b, dict) and b.get("type") == "tool_use":
+                out.append({"id": b.get("id"), "name": b.get("name") or "",
+                            "args": _args(b.get("input") if b.get("input") else b.get("input_json"))})
+    return out
+
+
+def _results_in(request) -> dict[str, str]:
+    """{tool call id: what it returned, as text} for the tool results a logged request carried back."""
+    out: dict[str, str] = {}
+    if not isinstance(request, dict):
+        return out
+    for m in request.get("messages") or []:
+        if not isinstance(m, dict):
+            continue
+        if m.get("role") == "tool" and m.get("tool_call_id"):
+            out[m["tool_call_id"]] = _text_of(m.get("content"))
+        elif isinstance(m.get("content"), list):
+            for b in m["content"]:
+                if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id"):
+                    out[b["tool_use_id"]] = _text_of(b.get("content"))
+    return out
+
+
+def tool_calls(run_dir: Path) -> list[dict]:
+    """Every tool call in a run's model log, in order: {id, name, args, at (when the reply naming it ended),
+    result (the text the agent sent back for it, or None), back (when the request carrying that result began)}."""
+    p = Path(run_dir) / "model.jsonl"
+    try:
+        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    recs = []
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict):
+            recs.append(r)
+    recs.sort(key=lambda r: r.get("start") or 0)
+    calls, by_id = [], {}
+    for r in recs:
+        for cid, text in _results_in(r.get("request")).items():
+            c = by_id.get(cid)
+            if c is not None and c["result"] is None:
+                c.update(result=text, back=r.get("start"))
+        for c in _calls_in(r.get("response")):
+            c.update(at=r.get("end") or r.get("start"), result=None, back=None)
+            calls.append(c)
+            if c["id"]:
+                by_id[c["id"]] = c
+    return calls
+
+
+def path_of(call: dict) -> str | None:
+    """The file a tool call names, if it names one."""
+    a = call.get("args") or {}
+    return next((a[k] for k in PATH_KEYS if isinstance(a.get(k), str) and a[k]), None)
+
+
+def command_of(call: dict) -> str | None:
+    """The shell command a tool call runs, if it runs one."""
+    a = call.get("args") or {}
+    v = next((a[k] for k in COMMAND_KEYS if a.get(k)), None)
+    if isinstance(v, list):
+        v = " ".join(str(x) for x in v)
+    return v if isinstance(v, str) and v.strip() else None
+
+
+def writes_file(call: dict) -> bool:
+    """Whether a tool call that names a file changes it: its name says so, or it carries what to write."""
+    if not path_of(call) or command_of(call):
+        return False
+    name = (call.get("name") or "").lower()
+    return any(h in name for h in WRITE_HINTS) or any(k in (call.get("args") or {}) for k in WRITE_ARGS)
+
+
+def same_path(written: str, named: str, cwd: str = "/workspace") -> bool:
+    """Whether the absolute path a wall saw is the one a tool call named (absolute, or relative to cwd)."""
+    named = named.strip()
+    if named.startswith("~"):
+        return False
+    if not named.startswith("/"):
+        named = cwd.rstrip("/") + "/" + named.removeprefix("./")
+    return written.rstrip("/") == named.rstrip("/")
+
+
+SLACK_S = 2.0
+
+
+def claimed_by(write: dict, calls: list[dict], cwd: str = "/workspace") -> dict | None:
+    """The file-writing tool call that made a write the walls saw ({path, t0, t1}), if the model log names one: it
+    names that path, and the write fell between the reply that asked for it and the request that reported it done."""
+    t0, t1 = write.get("t0") or write.get("t1"), write.get("t1")
+    for c in calls:
+        if not writes_file(c) or not same_path(write["path"], path_of(c), cwd):
+            continue
+        if c["at"] is not None and t1 is not None and t1 < c["at"] - SLACK_S:
+            continue
+        if c["back"] is not None and t0 is not None and t0 > c["back"] + SLACK_S:
+            continue
+        return c
+    return None
+
+
+def _norm(cmd: str) -> str:
+    return " ".join((cmd or "").split())
+
+
+def command_outputs(run_dir: Path, events: list[dict], actor: str = "agent") -> dict[int, str]:
+    """{seq of an exec.end with no output on record: the text the agent's shell tool got back for it}. Console mode's
+    walls see a command run but not what it printed; the model log has it as the tool's result. A command is matched
+    to the shell tool call that ran it by its text, within the time that call was open; each call is used once."""
+    calls = [c for c in tool_calls(run_dir) if command_of(c) and c["result"] is not None]
+    if not calls:
+        return {}
+    used: set[int] = set()
+    out: dict[int, str] = {}
+    for e in events:
+        d = e.get("data") or {}
+        if e.get("source") != actor or e.get("kind") != "exec.end" or d.get("stdout") or d.get("stderr"):
+            continue
+        cmd, end = _norm(d.get("cmd") or ""), e.get("ts") or 0
+        start = end - (d.get("duration") or 0)
+        for i, c in enumerate(calls):
+            if i in used:
+                continue
+            ran = _norm(command_of(c))
+            if not cmd or not (cmd == ran or cmd in ran):
+                continue
+            if c["at"] is not None and start < c["at"] - SLACK_S:
+                continue
+            if c["back"] is not None and end > c["back"] + SLACK_S:
+                continue
+            used.add(i)
+            out[e["seq"]] = c["result"]
+            break
+    return out

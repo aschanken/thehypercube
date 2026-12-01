@@ -221,7 +221,7 @@ def validate(raw: dict, task_ids) -> dict:
 
     # harness diagnostics: off unless asked for, exactly as on `hypercube run`
     dg = raw.get("diagnostics") if isinstance(raw.get("diagnostics"), dict) else {}
-    out["diagnostics"] = {k: bool(dg.get(k)) for k in ("checkpoints", "phases", "grader_detail")}
+    out["diagnostics"] = {k: bool(dg.get(k)) for k in ("checkpoints", "phases", "grader_detail", "audit_scripts")}
     upstream = str(dg.get("model_log") or "").strip()
     if upstream and not re.match(r"^https?://", upstream):
         err["diagnostics.model_log"] = "the model server's http(s) address, such as http://127.0.0.1:8091"
@@ -259,7 +259,8 @@ def argv(config: dict, campaign_id: str, python: str = sys.executable) -> list[s
     elif a["adapter"] == "openai-tools":
         cmd += ["--endpoint", a["endpoint"], "--model", a["model"], "--max-steps", str(a["max_steps"])]
     dg = config.get("diagnostics") or {}          # a campaign saved before diagnostics has none
-    cmd += [f for f, k in (("--checkpoints", "checkpoints"), ("--phases", "phases"), ("--grader-detail", "grader_detail")) if dg.get(k)]
+    cmd += [f for f, k in (("--checkpoints", "checkpoints"), ("--phases", "phases"), ("--grader-detail", "grader_detail"),
+                                 ("--audit-scripts", "audit_scripts")) if dg.get(k)]
     cmd += ["--model-log", dg["model_log"]] if dg.get("model_log") else []
     cmd += ["--model-server", config["model_server"]] if config.get("model_server") else []
     if config["order"] == "shuffled":

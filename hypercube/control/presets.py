@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 # in a file of this machine's own, never in the repository: a launch in the room whose model is whatever its server
 # is serving. The kit's launcher asks for the model when a run starts, so an entry never names one; what is resolved
 # here is the subject's name, read live each time the presets are listed, so the series is filed under the right model.
-DIAGNOSTICS = ("checkpoints", "phases", "grader_detail")
+DIAGNOSTICS = ("checkpoints", "phases", "grader_detail", "audit_scripts")
 _URL = re.compile(r"^https?://")
 
 

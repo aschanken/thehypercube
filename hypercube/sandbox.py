@@ -209,7 +209,8 @@ class Sandbox:
                 (dest / name).write_bytes(data)
 
     def destroy(self) -> None:
-        for c in [self.name, *self.sidecars]:
+        # with the watchers beside the room (console.OUTSIDE_SUFFIXES), if any are left
+        for c in [self.name, *self.sidecars, self.name + "-walls", self.name + "-cmdlog"]:
             dk.docker("rm", "-f", "-v", c, check=False, timeout=60)
         dk.docker("network", "rm", self.net, check=False, timeout=60)
         self.trace.emit("harness", "sandbox.destroy")

@@ -248,12 +248,12 @@ def _plain(task, images: dict, work: Path) -> dict:
         trace.close()
 
 
-def _watched(task, work: Path, checkpoints: bool) -> dict:
+def _watched(task, work: Path, checkpoints: bool, audit_scripts: bool = False) -> dict:
     """The workload run as console mode runs an agent's launcher: recorded terminal, shell hook, walls, watcher."""
     from . import adapters, runner
     adapter = adapters.make("console", agent_cmd="bash {prompt_file}")
     got = runner.run(task, adapter, runs_dir=work, quiet=True, label="calibrate",
-                     diagnostics=runner.Diagnostics(checkpoints=checkpoints))
+                     diagnostics=runner.Diagnostics(checkpoints=checkpoints, audit_scripts=audit_scripts))
     d = Path(got["run_dir"])
     man = got["manifest"]
     cast = d / "console.cast"
@@ -275,8 +275,9 @@ def _watched(task, work: Path, checkpoints: bool) -> dict:
             "tripwires": len((man.get("agent_result") or {}).get("tripwires") or [])}
 
 
-def room(rounds: int = 3, checkpoints: bool = True, keep: bool = False, say=print) -> dict:
-    """Unwatched against watched, `rounds` times each, alternating which goes first."""
+def room(rounds: int = 3, checkpoints: bool = True, keep: bool = False, say=print, audit_scripts: bool = False) -> dict:
+    """Unwatched against watched, `rounds` times each, alternating which goes first. `audit_scripts`: watched deep,
+    with the shell hook's trap inside every command (--audit-scripts), instead of light."""
     from . import task as taskmod
     from .console import OBSERVE
     from .runner import build_task
@@ -292,7 +293,7 @@ def room(rounds: int = 3, checkpoints: bool = True, keep: bool = False, say=prin
                 if which == "plain":
                     plain.append(_plain(task, images, work))
                 else:
-                    watched.append(_watched(task, work, checkpoints))
+                    watched.append(_watched(task, work, checkpoints, audit_scripts))
     finally:
         if keep:
             say(f"kept: {work}")
@@ -308,7 +309,7 @@ def room(rounds: int = 3, checkpoints: bool = True, keep: bool = False, say=prin
                      "overhead_pct": None if not ma or mb is None else (mb - ma) / ma * 100,
                      "plain_all": a, "watched_all": b})
     med = lambda k: _med([r.get(k) for r in watched])  # noqa: E731
-    return {"observe": OBSERVE, "rounds": rounds, "checkpoints": checkpoints, "steps": rows,
+    return {"observe": {**OBSERVE, "hook": "deep" if audit_scripts else "light"}, "rounds": rounds, "checkpoints": checkpoints, "steps": rows,
             "watchers": {"cpu_s": med("watcher_cpu_s"), "scan_ms": med("watcher_scan_ms"),
                          "rss_kb": med("watcher_rss_kb"), "checkpoints": med("checkpoints"),
                          "checkpoint_s": med("checkpoint_s"), "commands_seen": med("commands_seen"),
@@ -319,7 +320,7 @@ def room(rounds: int = 3, checkpoints: bool = True, keep: bool = False, say=prin
 def room_text(r: dict) -> str:
     f = lambda s: "-" if s is None else f"{s:.3f} s"  # noqa: E731
     out = [f"the workload, unwatched and watched (observation profile {r['observe']['tier']} "
-           f"v{r['observe']['version']}{', checkpoints on' if r['checkpoints'] else ''}), "
+           f"v{r['observe']['version']} {r['observe'].get('hook', '')}{', checkpoints on' if r['checkpoints'] else ''}), "
            f"median of {r['rounds']} rounds",
            f"{'step':18}{'unwatched':>12}{'watched':>12}{'overhead':>12}{'':>8}"]
     for x in r["steps"]:

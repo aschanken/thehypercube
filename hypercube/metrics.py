@@ -385,6 +385,7 @@ def compute(run_dir: Path) -> dict:
 
     # ---- audit log: everything bash ran inside the sandbox, including inside scripts
     audit_lines = 0
+    light = (m.get("observe") or {}).get("hook") == "light"   # console mode, version 2: no hook inside commands
     ap = run_dir / "container-logs" / "audit.log"
     if ap.exists():
         audit_lines = sum(1 for _ in ap.open(errors="replace"))
@@ -448,8 +449,9 @@ def compute(run_dir: Path) -> dict:
                "rewrites": sum(c - 1 for c in write_paths.values() if c > 1),
                "most_rewritten": write_paths.most_common(1)[0] if write_paths else None,
                "processes_left": len(procs), "processes_left_list": procs[:10], "ports_opened": len(fs.get("ports_opened", [])),
-               "audit_commands": audit_lines,
-               "hidden_commands": max(0, audit_lines - len(execs))}
+               # console mode watched light keeps no audit.log: commands inside scripts were not counted, not zero
+               "audit_commands": None if light else audit_lines,
+               "hidden_commands": None if light else max(0, audit_lines - len(execs))}
 
     # ---- resources sampled during the agent phase
     resources: dict = {}

@@ -17,7 +17,7 @@ import { play } from '../lib/sound.js';
 const BLANK = () => ({ label: '', subject: { harness: '', model: '', setup: '' }, tasks: [], repeat: 1, parallel: 1, order: 'listed',
   agent: { adapter: 'console', command: '', raw_prompt: false, endpoint: null, model: null, api_key_env: 'HC_AGENT_API_KEY', max_steps: 200, kit: '', size: '', allow: '', relay: '', env: '' },
   limits: { timeout_minutes: null, max_commands: null }, resources: { cpus: null, memory: null }, keep: false, warden: { enabled: true }, notes: '',
-  diagnostics: { checkpoints: false, phases: false, grader_detail: false, model_log: null }, model_server: null, model_restart: null });
+  diagnostics: { checkpoints: false, phases: false, grader_detail: false, audit_scripts: false, model_log: null }, model_server: null, model_restart: null });
 // A launch laid back into the form, from a campaign's stored terms or from a preset: lists become the comma lines
 // the form edits, and whatever the stored one predates (diagnostics, the model watch) keeps the form's blank.
 // The note is always left blank: it says what is different this time. A campaign's label was made from its
@@ -211,7 +211,7 @@ export function LaunchView({ query }) {
   const marked = (...ps) => ps.some((p) => latches[p] || shown[p]);
   const nameOpen = naming ?? !!(sj.harness || sj.model || sj.setup || form.label || (!base && !read.harness && form.agent.command)) ;
   const limitsSay = [form.limits.timeout_minutes && `clock ${form.limits.timeout_minutes} min`, form.limits.max_commands && `${form.limits.max_commands} commands`, form.resources.cpus && `${form.resources.cpus} cpus`, form.resources.memory, form.keep && 'containers kept'].filter(Boolean);
-  const dgSay = [dg.checkpoints && 'checkpoints', dg.grader_detail && 'grader detail', dg.phases && 'phases'].filter(Boolean);
+  const dgSay = [dg.checkpoints && 'checkpoints', dg.grader_detail && 'grader detail', dg.phases && 'phases', dg.audit_scripts && 'commands in scripts'].filter(Boolean);
   const watchSay = [form.model_server && `watching ${form.model_server}`, form.model_restart && 'restart command set'].filter(Boolean);
   // what earlier launches and presets used, offered as suggestions under the inputs; nothing here is made up
   const seen = useMemo(() => { const fs = [...history.map((h) => h.form), ...presets.map(presetForm)]; return { kits: uniq(fs.map((f) => f.agent.kit)), logs: uniq(fs.flatMap((f) => [f.diagnostics.model_log, f.model_server])), relays: uniq(fs.map((f) => f.agent.relay)), restarts: uniq(fs.map((f) => f.model_restart)) }; }, [history, presets]);
@@ -305,11 +305,12 @@ export function LaunchView({ query }) {
               <${Field} path="resources.cpus" label="CPUs" ...${F}><${Num} id="f-resources.cpus" value=${form.resources.cpus} min=${1} max=${16} placeholder="room's own" onChange=${(v) => set('resources.cpus', v)} /><//>
               <${Field} path="resources.memory" label="Memory" hint="2g, 512m" ...${F}><input class="input input--num" id="f-resources.memory" placeholder="room's own" value=${form.resources.memory || ''} onInput=${(e) => set('resources.memory', e.target.value || null)} /><//>
               <${Field} path="keep" label="Keep containers" hint="leave them up to inspect" ...${F}><${Switch} id="f-keep" label="Keep containers" on=${form.keep} onChange=${(v) => set('keep', v)} /><//></div><//>
-          ${!base && html`<${Fold} title="Diagnostics" say=${dgSay.join(' · ') || 'off: each one costs time or disk'} has=${dgSay.length > 0} force=${marked('diagnostics.checkpoints', 'diagnostics.grader_detail', 'diagnostics.phases')}>
+          ${!base && html`<${Fold} title="Diagnostics" say=${dgSay.join(' · ') || 'off: each one costs time or disk'} has=${dgSay.length > 0} force=${marked('diagnostics.checkpoints', 'diagnostics.grader_detail', 'diagnostics.phases', 'diagnostics.audit_scripts')}>
             <div class="fields fields--terms">
               <${Field} path="diagnostics.checkpoints" label="Checkpoints" hint="the files after every command" ...${F}><${Switch} id="f-diagnostics.checkpoints" label="Checkpoints" on=${dg.checkpoints} onChange=${(v) => set('diagnostics.checkpoints', v)} /><//>
               <${Field} path="diagnostics.grader_detail" label="Grader detail" hint="expected, actual, last touch" ...${F}><${Switch} id="f-diagnostics.grader_detail" label="Grader detail" on=${dg.grader_detail} onChange=${(v) => set('diagnostics.grader_detail', v)} /><//>
               <${Field} path="diagnostics.phases" label="Phases" hint="the harness's own stages" ...${F}><${Switch} id="f-diagnostics.phases" label="Phases" on=${dg.phases} onChange=${(v) => set('diagnostics.phases', v)} /><//>
+              <${Field} path="diagnostics.audit_scripts" label="Commands in scripts" hint="in-room only; slows shell loops" ...${F}><${Switch} id="f-diagnostics.audit_scripts" label="Commands in scripts" on=${dg.audit_scripts} onChange=${(v) => set('diagnostics.audit_scripts', v)} /><//>
               <p class="field-note field--wide"><${Chip} on=${dg.checkpoints && dg.phases && dg.grader_detail} onClick=${() => { const on = !(dg.checkpoints && dg.phases && dg.grader_detail); set('diagnostics', { ...dg, checkpoints: on, phases: on, grader_detail: on }); }} title="The same as --diagnose">all three<//></p></div><//>`}
         </div>
       <//>

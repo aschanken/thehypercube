@@ -53,6 +53,7 @@ class Diagnostics:
     grader_detail: bool = False            # full assertion, expected, actual and output for each failed check
     budget_exempt_tags: list[str] = field(default_factory=list)  # experiments only: the run is not comparable
     model_log: str | None = None           # upstream URL: record every model call through a host-side proxy
+    audit_scripts: bool = False            # console mode: the shell hook logs every command inside scripts too (deep)
 
     def describe(self) -> dict:
         d = {k: v for k, v in asdict(self).items() if v not in (None, False, [], ())}
@@ -239,8 +240,8 @@ def usage_of(reported: dict, run_dir: Path) -> dict:
 
 def console_observe() -> dict:
     """How console mode watches the agent (console.OBSERVE), imported only when a console run needs it."""
-    from .console import OBSERVE
-    return OBSERVE
+    from .console import OBSERVE, watch_outside
+    return {**OBSERVE, **({"where": "outside"} if watch_outside() else {})}
 
 
 def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | None = None,
@@ -274,7 +275,8 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
                 "task": {"id": task.id, "version": task.version, "title": task.spec["title"],
                          "category": task.spec["category"], "difficulty": task.spec["difficulty"]},
                 "sandbox_rev": SANDBOX_REV, "agent": adapter.describe(),
-                **({"mode": "console", "observe": dict(console_observe())} if adapter.name == "console" else {}),
+                **({"mode": "console", "observe": {**console_observe(), "hook": "deep" if diag.audit_scripts else "light"}}
+                   if adapter.name == "console" else {}),
                 "limits": dict(task.limits), "resources": resources,
                 "network": task.network, "host": {"platform": platform.platform(), "python": platform.python_version()},
                 "started": datetime.now(timezone.utc).isoformat()}
@@ -352,6 +354,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         sb.open_for_agent(deadline, budget)
         sb.budget_exempt_tags = set(diag.budget_exempt_tags)
         ctx = AgentContext(task, sb, run_dir, transcript, deadline, budget)
+        ctx.observe = manifest.get("observe")
         sampler = Sampler(run_dir / "resources.jsonl", run_id, [sb.name, *sb.sidecars])
         ctx.sampler = sampler
         sampler.start()

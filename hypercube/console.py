@@ -42,7 +42,39 @@ KIT_MOUNT = "/opt/agent"
 # version with any change to what the room does to watch (the shell hook, the watchers, where they run, the names the
 # agent can see), so series watched one way are never pooled with series watched another.
 #   1: the bash hook (BASH_ENV, a DEBUG trap) and the file watcher, log follower and checkpoints inside the room
-OBSERVE = {"tier": "hooked", "version": 1}
+#   2: light by default: the per-command trap runs only in a long-lived shell, not inside `bash -c` or a script
+#      (LIGHT_MARK); `hook` in the manifest says which ran, light or deep (--audit-scripts, version 1's hook). Writes
+#      made beside a command are settled against the model log at the end. `where: outside` when the watchers ran
+#      beside the room (HC_WATCH_OUTSIDE) rather than in it.
+OBSERVE = {"tier": "hooked", "version": 2}
+LIGHT_MARK = "/etc/hc/light"   # present in the room: audit.sh runs light (images/base/audit.sh)
+# HC_WATCH_OUTSIDE=1: the file watcher and the command-log follower run beside the room, each in a container of its
+# own in the host's process namespace (not privileged, no network, read-only), and reach the room's files through
+# /proc/<pid>/root, so no process of the suite's is in the room's process list or charged to its CPU. Recorded as
+# observe.where: outside. The containers are named after the room with these suffixes, and go with it.
+OUTSIDE_SUFFIXES = ("-walls", "-cmdlog")
+
+
+def watch_outside() -> bool:
+    return os.environ.get("HC_WATCH_OUTSIDE", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def room_root(container: str) -> str:
+    """/proc/<pid>/root of the room's first process, as seen from the host's process namespace."""
+    out = subprocess.run(["docker", "inspect", "-f", "{{.State.Pid}}", container], capture_output=True, text=True,
+                         timeout=30).stdout.strip()
+    if not out.isdigit() or out == "0":
+        raise RuntimeError(f"the room {container} is not running")
+    return f"/proc/{out}/root"
+
+
+def beside(container: str, suffix: str, argv: list[str]) -> list[str]:
+    """`docker run` for a watcher beside the room: the room's own image (so its tools are there), the host's process
+    namespace and nothing else; stdin is kept open, and closing it (or the room going) ends it."""
+    image = subprocess.run(["docker", "inspect", "-f", "{{.Image}}", container], capture_output=True, text=True,
+                           timeout=30).stdout.strip()
+    return ["docker", "run", "--rm", "-i", "--name", container + suffix, "--label", "hypercube=1", "--pid", "host",
+            "--network", "none", "--read-only", "--log-driver", "none", "--entrypoint", argv[0], image, *argv[1:]]
 DEFAULT_SIZE = (120, 36)
 CAST_LIMIT = int(os.environ.get("HC_CONSOLE_LIMIT", 24_000_000))  # bytes of terminal output kept per run
 
@@ -371,12 +403,15 @@ class Session:
 class WallWatch:
     """Follows the room's command log from the host while the agent works."""
 
-    def __init__(self, container: str, log: CommandLog, tripwires: "Tripwires | None" = None):
+    def __init__(self, container: str, log: CommandLog, tripwires: "Tripwires | None" = None, outside: bool = False):
         self.log, self.tripwires = log, tripwires
         self._stopping = False
-        self.proc = subprocess.Popen(
-            ["docker", "exec", "-e", "HC_AUDIT_OFF=1", container, "tail", "-n", "+1", "-F", "-s", "0.2",
-             "/var/log/hc/commands.log"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.name = container + OUTSIDE_SUFFIXES[1] if outside else None
+        tail = ["tail", "-n", "+1", "-F", "-s", "0.2"]
+        argv = (beside(container, OUTSIDE_SUFFIXES[1], [*tail, room_root(container) + "/var/log/hc/commands.log"])
+                if outside else ["docker", "exec", "-e", "HC_AUDIT_OFF=1", container, *tail, "/var/log/hc/commands.log"])
+        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE if outside else subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self._t = threading.Thread(target=self._pump, daemon=True)
         self._t.start()
 
@@ -395,6 +430,8 @@ class WallWatch:
             self.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             self.proc.kill()
+        if self.name:   # tail does not end when its stdin closes: the container beside the room is removed
+            subprocess.run(["docker", "rm", "-f", self.name], capture_output=True, timeout=30)
         self._t.join(timeout=5)
         self.log.close()
 
@@ -487,12 +524,19 @@ def near_command(t0: float, t1: float, windows: list, grace: float = GRACE_S) ->
     return False
 
 
+COUNTER = {"command": "by_commands", "unsure": "unsure", "other": "unattributed"}
+OTHERS_KEPT = 20000   # writes held for settling; a run that makes more is counted, not listed, past this
+
+
 class FileWatch:
     """Writes the agent's own tools make under the watched paths, which no shell command reports: a watcher in the room
-    (roomwatch.py, inotify) says what was written and which kinds of process were running then; the host keeps a
-    write as the agent's `file.write` (observed: wall, the shape a hatch write has) only when nothing but the agent's
-    own processes ran and no command started or ended around it. Everything else is counted, not reported: a write
-    a command made is that command's, and a write nobody can be sure of is nobody's."""
+    (roomwatch.py, inotify) says what was written and which kinds of process were running then. A write is the agent's
+    `file.write` (source agent, observed: wall, by: agent, the shape a hatch write has) only when nothing but the
+    agent's own processes ran and no command started or ended around it. Every other write waits for the end of the
+    run (settle), when the model log can still show it was one of the agent's file tools' (by: tool); a write nobody
+    can be sure of then goes on record as a `file.write` of source harness whose `by` says why it is not the agent's:
+    unsure (only the agent's processes ran, but a command started or ended within GRACE_S) or other (a service's, or
+    nobody can say). A command's write (its process was running) is counted only."""
 
     def __init__(self, trace: EventLog, log: CommandLog, roots: list[str], skip: list[str], *,
                  tripwires: Tripwires | None = None, on_write=None, key: str | None = None):
@@ -507,20 +551,30 @@ class FileWatch:
         self._lock = threading.Lock()
         self._stopping = False
         self._done = threading.Event()
+        self.chroot: str | None = None   # watching from outside: the room's root, /proc/<pid>/root
+        self.others: list[tuple] = []    # (write, verdict) for each write not plainly the agent's; settled at the end
         self.verdicts: list[tuple] = []  # (time, path, classes, verdict) per write judged; not recorded, for debugging
         self.info = {"ready": False, "watches": None, "missing": [], "writes_seen": 0, "reported": 0, "by_commands": 0,
-                     "unattributed": 0, "incomplete": [], "cpu_s": None, "rss_kb_peak": None, "scan_ms": None,
+                     "unsure": 0, "unattributed": 0, "claimed": 0, "incomplete": [], "cpu_s": None, "rss_kb_peak": None, "scan_ms": None,
                      "processes": None}
 
     def source(self) -> bytes:
-        cfg = {"roots": self.roots, "skip": self.skip, "key": self.key}
+        cfg = {"roots": self.roots, "skip": self.skip, "key": self.key, **({"chroot": self.chroot} if self.chroot else {})}
         body = f"CFG = {cfg!r}\n".encode() + (Path(__file__).with_name("roomwatch.py")).read_bytes()
         return str(len(body)).encode() + b"\n" + body
 
-    def start(self, container: str, ready_timeout: float = 30.0) -> bool:
-        self.proc = subprocess.Popen(["docker", "exec", "-i", "-e", "HC_AUDIT_OFF=1", container, "python3", "-I", "-u",
-                                      "-c", WATCH_LOADER], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.PIPE)
+    def start(self, container: str, ready_timeout: float = 30.0, outside: bool = False) -> bool:
+        py = ["python3", "-I", "-u", "-c", WATCH_LOADER]
+        if outside:
+            try:
+                self.chroot = room_root(container)
+            except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+                self.info["error"] = str(e)
+                return False
+        argv = (beside(container, OUTSIDE_SUFFIXES[0], py) if outside
+                else ["docker", "exec", "-i", "-e", "HC_AUDIT_OFF=1", container, *py])
+        self.info["where"] = "outside" if outside else "room"
+        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             self.proc.stdin.write(self.source())
             self.proc.stdin.flush()   # stdin stays open: closing it is how the watcher is told to stop
@@ -599,10 +653,13 @@ class FileWatch:
             self.tripwires.fire("wall-channel", "alarm", message, key=key)
 
     def judge(self, rec: dict) -> str:
-        """agent (the agent's own write), command (a command's), or other (a service's, or nobody can say)."""
+        """agent (the agent's own write), command (a command's process was running), unsure (only the agent's own
+        processes ran, but a command started or ended within GRACE_S of it), or other (a service's, or nobody can say)."""
         cls = set(rec["classes"])
-        if "c" in cls or near_command(rec["t0"], rec["t1"], self.log.windows):
+        if "c" in cls:
             return "command"
+        if near_command(rec["t0"], rec["t1"], self.log.windows):
+            return "unsure" if cls == {"g"} else "command"
         if cls != {"g"}:
             return "other"
         return "agent"
@@ -617,19 +674,22 @@ class FileWatch:
             self.verdicts.append((rec["t1"], rec["path"], rec["classes"], who))
             if who == "agent":
                 ev = self.trace.emit("agent", "file.write", _at=rec["t1"], path=rec["path"], bytes=rec["bytes"],
-                                     preview=rec["preview"], observed="wall")
+                                     preview=rec["preview"], observed="wall", by="agent")
                 self.info["reported"] += 1
                 if self.on_write:
                     self.on_write(ev["seq"])
-            else:
-                self.info["by_commands" if who == "command" else "unattributed"] += 1
+            else:   # held until the run ends, when the model log can say whose it was (settle)
+                if len(self.others) < OTHERS_KEPT:
+                    self.others.append((rec, who))
+                self.info[COUNTER[who]] += 1
 
     def _judge_loop(self) -> None:
         while not self._done.wait(0.2):
             self.decide()
 
-    def stop(self, settle: float = HOLD_S) -> dict:
-        """Tell the watcher to finish (it reports what it still holds), then judge every write left."""
+    def stop(self, settle: float = HOLD_S, model_dir: Path | None = None) -> dict:
+        """Tell the watcher to finish (it reports what it still holds), then judge every write left. `model_dir`:
+        the run folder, when it holds the run's model log (model.jsonl), to settle the writes left in doubt."""
         self._stopping = True
         if self.proc is not None:
             try:
@@ -643,7 +703,29 @@ class FileWatch:
             self._done.wait(5)
             time.sleep(settle)
         self.decide(force=True)
+        self.settle(model_dir)
         return self.summary()
+
+    def settle(self, model_dir: Path | None) -> None:
+        """Put the writes that were not plainly the agent's on record, once the run is over. A write the model log
+        shows one of the agent's file tools making (modellog.claimed_by: that path, while that call was open) is the
+        agent's after all, though a command ran beside it: its `file.write` is emitted with by: tool. Of the rest, a
+        write nobody can be sure of goes on record as source harness with its `by`; a command's write is only
+        counted, since a build or an install makes thousands and the command itself is on record."""
+        from . import modellog
+        calls = [c for c in modellog.tool_calls(model_dir) if modellog.writes_file(c)] if model_dir else []
+        for rec, who in self.others:
+            c = modellog.claimed_by(rec, calls) if calls else None
+            if c is not None:
+                self.trace.emit("agent", "file.write", _at=rec["t1"], path=rec["path"], bytes=rec["bytes"],
+                                preview=rec["preview"], observed="wall", by="tool", tool=c["name"])
+                self.info[COUNTER[who]] -= 1
+                self.info["reported"] += 1
+                self.info["claimed"] += 1
+            elif who != "command":
+                self.trace.emit("harness", "file.write", _at=rec["t1"], path=rec["path"], bytes=rec["bytes"],
+                                observed="wall", by=who)
+        self.others = []
 
     def summary(self) -> dict:
         return dict(self.info)
