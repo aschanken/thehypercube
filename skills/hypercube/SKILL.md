@@ -235,7 +235,9 @@ All off by default; `run` and `campaign start` take the same ones.
 - In-room watching is light by default: the shell hook adds no trap inside the agent's commands, and its writes and
   command output are completed from the model log (`--model-log`). `--audit-scripts` watches deep (every command
   inside scripts; slows shell loops). `HC_WATCH_OUTSIDE=1` on the machine runs the watchers beside the room instead of
-  in it. Each is recorded in the manifest's `observe`, and series watched differently are not pooled.
+  in it. `HC_WATCH_TIER=quiet` drops the hook altogether and reads commands from the kernel beside the room
+  (privileged). Each is recorded in the manifest's `observe`, and series watched differently are not pooled. The
+  prompt is at `/run/task/prompt.md` (`{prompt_file}`) and the room's hostname is its id.
 
 - **Campaign page:** `$BASE/#/campaign/<id>`. The Archive (`#/archive`)
   compares series of a subject, and subjects against each other. To hand someone a comparison, give the address

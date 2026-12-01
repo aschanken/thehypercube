@@ -385,7 +385,7 @@ def compute(run_dir: Path) -> dict:
 
     # ---- audit log: everything bash ran inside the sandbox, including inside scripts
     audit_lines = 0
-    light = (m.get("observe") or {}).get("hook") == "light"   # console mode, version 2: no hook inside commands
+    light = (m.get("observe") or {}).get("hook") in ("light", "none")   # console mode, version 2: no hook inside commands
     ap = run_dir / "container-logs" / "audit.log"
     if ap.exists():
         audit_lines = sum(1 for _ in ap.open(errors="replace"))

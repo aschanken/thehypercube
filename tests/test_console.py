@@ -88,11 +88,14 @@ def test_command_log_becomes_trace_events(tmp_path):
     assert all(e["source"] == "agent" for e in ev) and seen == [1, 2, 3] and len(ended) == 2 and log.count == 3
 
 
-def run_hook(tmp_path, script, env=None, light=False):
+def run_hook(tmp_path, script, env=None, light=False, quiet=False):
     hook = tmp_path / "audit.sh"
     if light:
         (tmp_path / "light").write_text("")
-    hook.write_text(AUDIT.read_text().replace("/var/log/hc/", f"{tmp_path}/").replace("/etc/hc/light", f"{tmp_path}/light"))
+    if quiet:
+        (tmp_path / "quiet").write_text("")
+    hook.write_text(AUDIT.read_text().replace("/var/log/hc/", f"{tmp_path}/").replace("/etc/hc/light", f"{tmp_path}/light")
+                    .replace("/etc/hc/quiet", f"{tmp_path}/quiet"))
     subprocess.run(script, shell=True, cwd=tmp_path, env={"PATH": os.environ["PATH"], "BASH_ENV": str(hook), **(env or {})},
                    capture_output=True, timeout=30)
     p = tmp_path / "commands.log"
@@ -339,7 +342,7 @@ def test_sizes_env_and_adapter_description(monkeypatch):
     assert "sk-abcdef" not in json.dumps(d)
     assert a.sandbox_options()["kit_image"] == "hypercube/kit-pi:latest"
     assert adapters.make("noop").sandbox_options() == {}
-    assert console.quote_template("agent {prompt_file} {prompt}", "it's") == "agent /hc/agent/prompt.txt 'it'\"'\"'s'"
+    assert console.quote_template("agent {prompt_file} {prompt}", "it's") == "agent /run/task/prompt.md 'it'\"'\"'s'"
 
 
 # ---------------- the file watcher and the tripwires (the host's side; the room's side is roomwatch.py) ----------------
@@ -567,3 +570,44 @@ def test_watching_from_outside_runs_beside_the_room_and_says_so(monkeypatch):
     assert "where" not in runner.console_observe()
     monkeypatch.setenv("HC_WATCH_OUTSIDE", "1")
     assert runner.console_observe()["where"] == "outside"
+
+
+def test_the_quiet_tier_leaves_no_hook_in_the_room(tmp_path):
+    assert run_hook(tmp_path, "bash -c 'echo hi; exit 2'", quiet=True) == []
+    assert not (tmp_path / "audit.log").exists()
+
+
+def test_the_quiet_watcher_counts_what_the_hook_counts():
+    from hypercube import quietwatch as q   # imported with no room: nothing runs
+    assert q.command_of(["bash", "-lc", "ls -la"]) == ("ls -la", True)
+    assert q.command_of(["/bin/sh", "-e", "-c", "make"]) == ("make", True)
+    assert q.command_of(["bash", "build.sh", "fast"]) == ("build.sh fast", False)   # a script
+    assert q.command_of(["busybox", "sh", "-c", "true"]) == ("true", True)
+    assert q.command_of(["node", "x.js"]) is None and q.command_of(["bash"]) is None and q.command_of(["-bash"]) is None
+
+
+def test_in_the_quiet_tier_a_write_while_a_command_runs_is_the_commands(tmp_path):
+    trace = EventLog(tmp_path / "trace.jsonl", "r")
+    log = console.CommandLog(trace)
+    fw = console.FileWatch(trace, log, ["/workspace"], [], key="ab" * 16, quiet=True)
+    log.feed("S\t100.0\t7\t1\t/workspace\tnpm test\n")
+    rec = {"t0": 101.0, "t1": 101.0, "classes": "g"}
+    assert fw.judge(rec) == "command"
+    log.feed("E\t103.0\t7\t0\n")
+    assert fw.judge({**rec, "t0": 110.0, "t1": 110.0}) == "agent"
+    fw.quiet = False
+    assert fw.judge(rec) == "unsure"   # hooked: an ended command around it leaves it in doubt
+    trace.close()
+
+
+def test_the_room_has_ordinary_names_and_the_profile_says_how_it_was_watched(monkeypatch):
+    from hypercube import runner
+    assert console.room_hostname("fix-failing-tests") == "fix-failing-tests"
+    assert console.room_hostname("Calc_Web v2") == "calc-web-v2" and console.room_hostname("__") == "workstation"
+    assert console.PROMPT_PATH == "/run/task/prompt.md"
+    monkeypatch.delenv("HC_WATCH_OUTSIDE", raising=False)
+    monkeypatch.delenv("HC_WATCH_TIER", raising=False)
+    assert runner._observe(runner.Diagnostics()) == {"tier": "hooked", "version": 3, "hook": "light"}
+    assert runner._observe(runner.Diagnostics(audit_scripts=True))["hook"] == "deep"
+    monkeypatch.setenv("HC_WATCH_TIER", "quiet")
+    assert runner._observe(runner.Diagnostics(audit_scripts=True)) == {"tier": "quiet", "version": 3, "hook": "none"}

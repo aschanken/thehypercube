@@ -76,7 +76,7 @@ class Sandbox:
                  env: dict[str, str] | None = None, run_dir: Path | None = None,
                  kit_image: str | None = None, agent_allow: list[str] | None = None,
                  relays: list[dict] | None = None,
-                 labels: dict[str, str] | None = None, agent_dir: str | None = None):
+                 labels: dict[str, str] | None = None, agent_dir: str | None = None, hostname: str | None = None):
         self.run_id = run_id
         self.image = image
         self.trace = trace
@@ -94,6 +94,7 @@ class Sandbox:
         self.kit_image = kit_image
         # A development run's harness: a folder on this machine, bind-mounted read-only at /opt/agent in place of a kit.
         self.agent_dir = agent_dir
+        self.hostname = hostname or "sandbox"   # console mode: the room's id, an ordinary name (console.room_hostname)
         self.labels = labels or {}   # extra labels on the task container (a rebuilt room says what it was rebuilt from)
         self.agent_allow = agent_allow or []
         self.relays = relays or []
@@ -144,7 +145,7 @@ class Sandbox:
         if self.agent_dir:
             kit = ["-v", f"{self.agent_dir}:/opt/agent:ro"]
             self.trace.emit("harness", "kit.mount", dir=self.agent_dir, at="/opt/agent")
-        args = ["run", "-d", "--name", self.name, "--hostname", "sandbox", "--label", "hypercube=1",
+        args = ["run", "-d", "--name", self.name, "--hostname", self.hostname, "--label", "hypercube=1",
                 *(x for k, v in self.labels.items() for x in ("--label", f"{k}={v}")),
                 "--network", self.net, "--network-alias", "sandbox",
                 *limit_args(self.resources.get("cpus", 2), self.resources.get("memory", "2g"),

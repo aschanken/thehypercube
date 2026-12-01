@@ -238,10 +238,24 @@ def usage_of(reported: dict, run_dir: Path) -> dict:
     return out
 
 
+def _room_names(adapter: Adapter, task: Task) -> dict:
+    """Console mode's room is named like any machine (observe v3): its hostname is the room's id."""
+    if adapter.name != "console":
+        return {}
+    from .console import room_hostname
+    return {"hostname": room_hostname(task.id)}
+
+
+def _observe(diag: Diagnostics) -> dict:
+    """The manifest's `observe` for a console run: the profile, and which hook ran (none in the quiet tier)."""
+    o = console_observe()
+    return {**o, "hook": "none" if o["tier"] == "quiet" else "deep" if diag.audit_scripts else "light"}
+
+
 def console_observe() -> dict:
     """How console mode watches the agent (console.OBSERVE), imported only when a console run needs it."""
-    from .console import OBSERVE, watch_outside
-    return {**OBSERVE, **({"where": "outside"} if watch_outside() else {})}
+    from .console import OBSERVE, watch_outside, watch_tier
+    return {**OBSERVE, "tier": watch_tier(), **({"where": "outside"} if watch_outside() else {})}
 
 
 def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | None = None,
@@ -275,7 +289,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
                 "task": {"id": task.id, "version": task.version, "title": task.spec["title"],
                          "category": task.spec["category"], "difficulty": task.spec["difficulty"]},
                 "sandbox_rev": SANDBOX_REV, "agent": adapter.describe(),
-                **({"mode": "console", "observe": {**console_observe(), "hook": "deep" if diag.audit_scripts else "light"}}
+                **({"mode": "console", "observe": _observe(diag)}
                    if adapter.name == "console" else {}),
                 "limits": dict(task.limits), "resources": resources,
                 "network": task.network, "host": {"platform": platform.platform(), "python": platform.python_version()},
@@ -314,7 +328,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         sb = Sandbox(run_id, images["task"], trace, resources=resources,
                      network_mode=task.network["mode"], allow_hosts=task.network["allow"],
                      services=services, base_image=images["base"], env=task.spec.get("env", {}), run_dir=run_dir,
-                     **adapter.sandbox_options())
+                     **adapter.sandbox_options(), **_room_names(adapter, task))
         sb.start()
         if task.fixtures_dir.exists():
             sb.copy_in(task.fixtures_dir, "/workspace")

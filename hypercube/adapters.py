@@ -341,8 +341,10 @@ class ConsoleAdapter(Adapter):
         prompt = ctx.task.prompt
         (ctx.run_dir / "prompt.txt").write_text(prompt)
         sb.write_file(console.PROMPT_PATH, prompt.encode(), actor="harness")
-        if (ctx.observe or {}).get("hook") == "light":   # no per-command trap inside the agent's commands
-            sb.exec(f"touch {console.LIGHT_MARK}", actor="harness", log=False, timeout=20)
+        hook = (ctx.observe or {}).get("hook")
+        if hook in ("light", "none"):   # light: no trap inside the agent's commands; none (quiet tier): no hook at all
+            mark = console.LIGHT_MARK if hook == "light" else console.QUIET_MARK
+            sb.exec(f"touch {mark}", actor="harness", log=False, timeout=20)
         cmd = console.quote_template(self.template, prompt)
         path = None
         if self.kit or self.agent_dir:
@@ -367,10 +369,11 @@ class ConsoleAdapter(Adapter):
 
         log = console.CommandLog(sb.trace, on_command, cps.request)
         outside = (ctx.observe or {}).get("where") == "outside"
-        watch = console.WallWatch(sb.name, log, trips, outside=outside)
+        quiet = (ctx.observe or {}).get("tier") == "quiet"
+        watch = console.QuietWatch(sb.name, log, trips) if quiet else console.WallWatch(sb.name, log, trips, outside=outside)
         from .checkpoints import config as cp_config
         files = console.FileWatch(sb.trace, log, ctx.task.watch, cp_config(ctx.task)["skip"], tripwires=trips,
-                                  on_write=lambda seq: cps.request(seq, console.WRITE_BURST_S))
+                                  on_write=lambda seq: cps.request(seq, console.WRITE_BURST_S), quiet=quiet)
         files.start(sb.name, outside=outside)
         ctx.transcript.emit("adapter", "agent.start", cmd=self.template, mode="console")
         session = console.Session(sb.name, cmd, cast, console.LineTap(ctx.transcript, secrets), env=self.env, path=path)
@@ -384,7 +387,7 @@ class ConsoleAdapter(Adapter):
                 break
             time.sleep(0.25)
         code = session.finish()
-        watch.stop()
+        quiet_info = watch.stop()
         wall = files.stop(model_dir=ctx.run_dir if (ctx.run_dir / "model.jsonl").exists() else None)
         cps.stop()
         sb.command_count = min(log.count, ctx.max_commands) if ctx.max_commands else log.count
@@ -392,7 +395,8 @@ class ConsoleAdapter(Adapter):
         self.last_watch = files
         return {"status": status, "exit_code": code, "console": {"events": cast.events, "bytes": cast.bytes,
                                                                 "capped": cast.capped}, "commands_seen": log.count,
-                "files_watched": wall, "tripwires": trips.fired}
+                "files_watched": wall, "tripwires": trips.fired,
+                **({"commands_watched": quiet_info} if quiet else {})}
 
 
 def check_agent_dir(path: str) -> str:
