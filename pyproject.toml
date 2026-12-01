@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "thehypercube"
-version = "0.41.0"
+version = "0.41.1"
 description = "Sandboxed, fully logged evaluation suite for task-oriented agents and harnesses"
 requires-python = ">=3.10"
 dependencies = ["pyyaml>=6", "jsonschema>=4"]
