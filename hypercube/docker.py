@@ -75,9 +75,9 @@ def has_buildx() -> bool:
 
 
 def build(context: Path, tag: str, build_args: dict[str, str] | None = None,
-          log_path: Path | None = None, quiet: bool = True) -> None:
+          log_path: Path | None = None, quiet: bool = True, extra_args: list[str] | None = None) -> None:
     """Build an image. Build-time proxy and CA settings never reach the runtime container."""
-    args = ["build", "-t", tag] + (["--progress=plain"] if has_buildx() else [])
+    args = ["build", "-t", tag] + (["--progress=plain"] if has_buildx() else []) + list(extra_args or [])
     for k, v in (build_args or {}).items():
         args += ["--build-arg", f"{k}={v}"]
     if settings.build_proxy:

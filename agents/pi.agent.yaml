@@ -1,0 +1,15 @@
+# pi, the coding agent, from the kit in kits/pi (its README says what building it needs).
+harness: pi
+title: pi coding agent
+source:
+  kit: pi
+  build: kits/pi/fetch.sh && HYPERCUBE="${HYPERCUBE:-hypercube}" kits/pi/build.sh
+launcher:
+  # pi-room writes pi's settings for the room's model, finds the project folder, and runs pi headless in JSON mode,
+  # printing what it does to the console. The second argument is pi's thinking level.
+  command: pi-room {prompt_file} {thinking}
+  args: {thinking: xhigh}
+  env:
+    PI_ROOM_MODEL: ${HC_MODEL_ID}    # the model the server says it serves, asked on the host; empty means pi-room asks
+model:
+  protocol: openai

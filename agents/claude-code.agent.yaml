@@ -1,0 +1,20 @@
+# Claude Code, headless, from npm at an exact version. Its calls go through the model recorder to the API.
+harness: claude
+title: Claude Code
+source:
+  npm: "@anthropic-ai/claude-code@2.1.332"
+launcher:
+  command: claude -p {prompt} --model {model} --dangerously-skip-permissions --output-format text
+  args: {model: claude-sonnet-5-5}
+  home: /tmp/agent-home
+  workdir: project
+  env:
+    ANTHROPIC_BASE_URL: ${HC_MODEL_BASE}
+    IS_SANDBOX: "1"                     # the room runs it as root; this lets it skip its permission prompts there
+    DISABLE_AUTOUPDATER: "1"
+    DISABLE_TELEMETRY: "1"
+    DISABLE_ERROR_REPORTING: "1"
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+model:
+  protocol: anthropic                   # install it with --model-server https://api.anthropic.com
+needs_env: [ANTHROPIC_API_KEY]

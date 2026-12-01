@@ -39,5 +39,9 @@ A whole preset file, local/presets/pi-local.json (the JSON `hypercube preset sho
 }
 ```
 
+An installed agent (`hypercube agent list`) can stand in for the adapter, command and kit:
+`"agent": {"ref": "pi", "args": {"thinking": "high"}}`. The gate `agent` fails until that agent is installed
+(`hypercube agent install pi --model-server <url>`), and a campaign refuses it the same way.
+
 Other commands: `hypercube preset list` (every preset and its state), `hypercube preset show <name>`,
 `hypercube preset delete <name>`.

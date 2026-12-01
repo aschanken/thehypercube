@@ -134,6 +134,20 @@ def build_task(task: Task, log_dir: Path | None = None) -> dict:
         return out
 
 
+def _model_id(upstream: str) -> dict:
+    """HC_MODEL_ID: the model a server on this machine or the LAN says it serves, asked here on the host so the agent's
+    launcher need not ask (an agent file writes it as ${HC_MODEL_ID}). Nothing for a paid API or a server that does not
+    answer."""
+    from . import inference
+    try:
+        if not inference.local(upstream):
+            return {}
+        mid, _ = inference.served_model(upstream)
+    except Exception:   # a name the model server gives must never cost a run
+        return {}
+    return {"HC_MODEL_ID": mid} if mid else {}
+
+
 def _start_recorder(diag: Diagnostics, adapter: Adapter, run_dir: Path, trace: EventLog):
     """--model-log: a host-side pass-through proxy; the agent is pointed at it, its code untouched."""
     if not diag.model_log:
@@ -145,6 +159,7 @@ def _start_recorder(diag: Diagnostics, adapter: Adapter, run_dir: Path, trace: E
         # bridge address on this machine) and the room calls it through a relay, as model-host.
         rec = ModelRecorder(diag.model_log, run_dir, trace, bind=dk.bridge_gateway(), advertise="model-host")
         env = rec.start()
+        env.update(_model_id(diag.model_log))
         adapter.relays = [*adapter.relays, {"port": rec.port, "host": "host.docker.internal", "to_port": rec.port}]
         adapter.env = {**adapter.env, **env}
         trace.emit("harness", "model_log.start", upstream=diag.model_log, url=env["HC_MODEL_URL"], via="relay")

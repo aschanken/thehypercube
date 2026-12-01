@@ -34,6 +34,7 @@ from .live import RunFeed
 from .operator import Operators, sdk_brain
 from . import preset_routes
 from . import room_routes
+from . import agent_routes
 from .presets import Presets
 from .reports import Reports, key_for
 from .store import NotFound, Store, mask
@@ -634,6 +635,7 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
         return HTMLResponse(html, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     room_routes.register(app, store, campaigns)   # the Dock's rooms: add, prove, inspect, uninstall, delete
+    agent_routes.register(app, store, campaigns, presets)   # the Dock's agents: add, install, uninstall, delete
 
     # ---------------- the interface ----------------
     @app.get("/{path:path}")

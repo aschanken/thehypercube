@@ -145,7 +145,7 @@ class Store:
         s = {
             "run_id": d.name, "task": task.get("id") or live.get("task"), "title": task.get("title") or live.get("title"),
             "category": task.get("category"), "difficulty": task.get("difficulty"),
-            "label": label, "subject": subject_of(label, agent), "baseline": agent.get("adapter") in BASELINES or label == subjectsmod.SMOKE_LABEL,
+            "label": label, "subject": subject_of(label, agent), "baseline": agent.get("adapter") in BASELINES or label in subjectsmod.CHECK_LABELS,
             "agent": {k: agent.get(k) for k in ("adapter", "model", "command", "endpoint") if agent.get(k)},
             "campaign": man.get("campaign") or live.get("campaign"),
             "started": _iso(started), "started_ts": started, "ended": _iso(ended), "ended_ts": ended,

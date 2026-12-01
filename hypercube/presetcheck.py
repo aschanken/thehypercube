@@ -57,7 +57,7 @@ def agents_module():
 
 
 def is_ref(agent) -> bool:
-    return isinstance(agent, dict) and "ref" in agent
+    return isinstance(agent, dict) and "ref" in agent and "adapter" not in agent   # a resolved one keeps its ref
 
 
 def resolve_agent(raw: dict) -> tuple[dict, Gate, bool]:
@@ -581,7 +581,9 @@ def overlay(config: dict, a, given: set[str]) -> dict:
     """The preset's config with every flag given on the command line put over it."""
     c = copy.deepcopy(config)
     agent = c.get("agent") if isinstance(c.get("agent"), dict) else {}
-    if "agent" in given and (agent.get("adapter") != a.agent or is_ref(agent)):
+    if "agent_ref" in given and getattr(a, "agent_ref", None):
+        agent = {"ref": a.agent_ref, "args": dict(x.split("=", 1) for x in getattr(a, "agent_arg", None) or [] if "=" in x)}
+    elif "agent" in given and (agent.get("adapter") != a.agent or is_ref(agent)):
         agent = {"adapter": a.agent}
     put = {"agent_cmd": "command", "agent_kit": "kit", "console_size": "size", "agent_relay": "relay", "agent_env": "env",
            "raw_prompt": "raw_prompt", "endpoint": "endpoint", "max_steps": "max_steps"}

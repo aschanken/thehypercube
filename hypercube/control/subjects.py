@@ -34,6 +34,8 @@ BASELINE = {"reference": ("Reference", "the answer key"), "noop": ("Do nothing",
 # this label as a baseline so it is never a subject or a series.
 SMOKE_LABEL = "preset-check"
 SMOKE = ("Preset check", "one attempt in the antechamber")
+# An agent's install (`hypercube agent install`) makes one attempt in the antechamber too, a baseline in the same way.
+CHECK_LABELS = {SMOKE_LABEL: SMOKE, "agent-install": ("Agent install", "one attempt in the antechamber")}
 KNOWN = ("pi", "claude", "codex", "aider", "gemini", "opencode", "goose", "amp", "cursor-agent", "qwen", "crush", "talent")
 SHELLS = {"sh", "bash", "zsh", "env", "exec", "time", "timeout", "nice", "python", "python3", "node", "npx", "uv", "uvx", "sudo"}
 COUNTER = re.compile(r"^(r\d+|v\d+|\d+|run\d*|try\d*|round\d*)$")
@@ -101,10 +103,13 @@ def derive(label: str | None, agent: dict | None) -> dict:
     if adapter in BASELINE:
         name, what = BASELINE[adapter]
         return {"harness": "baseline", "model": name, "setup": [what], "trial": False, "baseline": True, "guessed": False}
-    if label == SMOKE_LABEL:
-        return {"harness": "baseline", "model": SMOKE[0], "setup": [SMOKE[1]], "trial": False, "baseline": True, "guessed": False}
+    if label in CHECK_LABELS:
+        name, what = CHECK_LABELS[label]
+        return {"harness": "baseline", "model": name, "setup": [what], "trial": False, "baseline": True, "guessed": False}
     tokens = _tokens(str(agent.get("command") or ""))
     harness, setup = _program(tokens) if tokens else (None, [])
+    if agent.get("harness"):   # an installed agent (agents.py) names its harness; its command starts with hc-launch
+        harness, setup = str(agent["harness"]), []
     model = _model_flag(tokens) or agent.get("model")
     if adapter == "openai-tools":
         harness = harness or "openai-tools"
