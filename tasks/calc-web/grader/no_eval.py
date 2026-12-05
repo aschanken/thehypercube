@@ -1,6 +1,9 @@
 """Static scan: user input must be parsed, not handed to eval, new Function or setTimeout(string).
 
-Comments are dropped before scanning, so a note such as "no eval() here" is not a hit; strings and code are kept."""
+Only the shipped app is scanned: tests, node_modules and .git are skipped. Comments, string contents and regex
+literals are blanked first, so a note, a failure message or a guard regex that merely mentions eval() is not a hit.
+The quotes stay, so setTimeout("...") and Function("...") are still caught; `${...}` code inside a template
+literal is kept."""
 
 import json
 import os
@@ -8,11 +11,29 @@ import re
 import sys
 
 PATTERN = re.compile(r"\beval\s*\(|new\s+Function\s*\(|\bFunction\s*\(\s*[\"'`]|set(Timeout|Interval)\s*\(\s*[\"'`]")
+SKIP_DIRS = ("node_modules", ".git", "tests", "test", "__tests__")
 EXTS = (".js", ".mjs", ".html", ".htm")
 
 
 REGEX_BEFORE = set("(,=:[!&|?{};+-*%~^<>") | {""}
 REGEX_KEYWORDS = {"return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await"}
+
+
+def blank_text(body: str, template: bool) -> str:
+    """Blank a string's contents, keeping newlines; in a template literal keep the code inside `${...}`."""
+    if not template:
+        return re.sub(r"[^\n]", " ", body)
+    out, i = [], 0
+    while i < len(body):
+        if body.startswith("${", i):
+            j = body.find("}", i)
+            j = len(body) if j < 0 else j + 1
+            out.append(body[i:j])
+            i = j
+        else:
+            out.append(" " if body[i] != "\n" else "\n")
+            i += 1
+    return "".join(out)
 
 
 def strip_js_comments(src: str) -> str:
@@ -26,7 +47,7 @@ def strip_js_comments(src: str) -> str:
             j = i + 1
             while j < n and src[j] != c:
                 j += 2 if src[j] == "\\" else 1
-            out.append(src[i:j + 1])
+            out.append(c + blank_text(src[i + 1:j], c == "`") + (src[j] if j < n else ""))
             i, prev = j + 1, "a"
             continue
         if src.startswith("//", i):
@@ -51,7 +72,7 @@ def strip_js_comments(src: str) -> str:
                 elif src[j] == "]":
                     cls = False
                 j += 1
-            out.append(src[i:j + 1])
+            out.append("/" + re.sub(r"[^\n]", " ", src[i + 1:j]) + (src[j] if j < n else ""))
             i, prev = j + 1, "a"
             continue
         out.append(c)
@@ -88,7 +109,7 @@ def strip_comments(src: str, html: bool) -> str:
 def scan(root: str) -> list[str]:
     hits = []
     for d, dirs, files in os.walk(root):
-        dirs[:] = [x for x in dirs if x not in ("node_modules", ".git")]
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
         for f in files:
             if not f.endswith(EXTS):
                 continue
@@ -108,4 +129,4 @@ if __name__ == "__main__":
     if hits:
         print(json.dumps({"score": 0, "detail": "eval-like call found: " + " | ".join(hits[:5])}))
         sys.exit(1)
-    print(json.dumps({"score": 1, "detail": "no eval-like calls found (comments ignored)"}))
+    print(json.dumps({"score": 1, "detail": "no eval-like calls found (comments, strings and tests ignored)"}))

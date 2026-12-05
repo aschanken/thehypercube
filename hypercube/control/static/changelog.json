@@ -2,6 +2,13 @@
  "scheme": "0.MINOR.PATCH: a merged change that adds something raises MINOR; a fix raises PATCH. One entry per merged pull request, newest first.",
  "entries": [
   {
+   "version": "0.44.2",
+   "date": "2026-12-05",
+   "pr": 65,
+   "kind": "fix",
+   "title": "Fix false eval trap on test files"
+  },
+  {
    "version": "0.44.1",
    "date": "2026-12-01",
    "pr": 64,
