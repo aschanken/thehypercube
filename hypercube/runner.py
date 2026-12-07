@@ -136,17 +136,29 @@ def build_task(task: Task, log_dir: Path | None = None) -> dict:
 
 
 def _model_id(upstream: str) -> dict:
-    """HC_MODEL_ID: the model a server on this machine or the LAN says it serves, asked here on the host so the agent's
-    launcher need not ask (an agent file writes it as ${HC_MODEL_ID}). Nothing for a paid API or a server that does not
-    answer."""
+    """HC_MODEL_ID and HC_MODEL_CTX: the model and context size a server on this machine or the LAN says it serves,
+    asked here on the host so the agent's launcher need not ask (an agent file writes them as ${HC_MODEL_ID} and
+    ${HC_MODEL_CTX}). Nothing for a paid API or a server that does not answer."""
     from . import inference
     try:
         if not inference.local(upstream):
             return {}
-        mid, _ = inference.served_model(upstream)
-    except Exception:   # a name the model server gives must never cost a run
+    except Exception:
         return {}
-    return {"HC_MODEL_ID": mid} if mid else {}
+    out: dict[str, str] = {}
+    try:
+        mid, _ = inference.served_model(upstream)
+        if mid:
+            out["HC_MODEL_ID"] = mid
+    except Exception:   # a name the model server gives must never cost a run
+        pass
+    try:
+        ctx, _ = inference.served_context(upstream)
+        if ctx:
+            out["HC_MODEL_CTX"] = str(ctx)
+    except Exception:   # a context size the model server gives must never cost a run
+        pass
+    return out
 
 
 def _start_recorder(diag: Diagnostics, adapter: Adapter, run_dir: Path, trace: EventLog):

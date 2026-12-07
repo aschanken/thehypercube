@@ -11,5 +11,6 @@ launcher:
   args: {thinking: xhigh}
   env:
     PI_ROOM_MODEL: ${HC_MODEL_ID}    # the model the server says it serves, asked on the host; empty means pi-room asks
+    PI_ROOM_CTX: ${HC_MODEL_CTX}     # the context size the server reports on /props, asked on the host; empty means pi-room uses its default
 model:
   protocol: openai

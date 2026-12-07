@@ -288,3 +288,24 @@ def test_the_dock_adds_lists_installs_and_deletes_agents(dock):
     assert c.delete("/api/agents/doortest").json()["deleted"] == "doortest"
     assert not (local / "doortest.agent.yaml").exists()
     assert c.get("/api/agents/nobody").status_code == 404 and c.get("/api/agents/Bad%20Id").status_code == 404
+
+
+def test_hc_launch_expands_hc_model_ctx_and_stock_pi_passes_it(tmp_path):
+    pi_text = (Path(__file__).resolve().parent.parent / "agents" / "pi.agent.yaml").read_text()
+    spec, problems = ag.parse(pi_text)
+    assert problems == []
+    assert spec["launcher"]["env"]["PI_ROOM_CTX"] == "${HC_MODEL_CTX}"
+    script = ag.launcher_script(spec)
+    assert 'export PI_ROOM_CTX="${HC_MODEL_CTX}"' in script
+    body = script.replace("/workspace", str(tmp_path)).replace("/opt/agent/bin:", "")
+    launcher = tmp_path / "hc-launch"
+    launcher.write_text(body)
+    out = subprocess.run(["bash", str(launcher), "bash", "-c", 'printf "%s|%s" "$PI_ROOM_MODEL" "$PI_ROOM_CTX"'],
+                         capture_output=True, text=True,
+                         env={"PATH": os.environ["PATH"], "HC_MODEL_ID": "m-1", "HC_MODEL_CTX": "65536"})
+    assert out.returncode == 0, out.stderr
+    assert out.stdout == "m-1|65536"
+    out_empty = subprocess.run(["bash", str(launcher), "bash", "-c", 'printf "%s|%s" "$PI_ROOM_MODEL" "$PI_ROOM_CTX"'],
+                               capture_output=True, text=True, env={"PATH": os.environ["PATH"]})
+    assert out_empty.returncode == 0, out_empty.stderr
+    assert out_empty.stdout == "|"

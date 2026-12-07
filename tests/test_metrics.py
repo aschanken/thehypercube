@@ -154,3 +154,50 @@ def test_show_keeps_strings_that_contain_null(tmp_path):
                                                          "agent": {"adapter": "command", "command": "pi -p x 2>/dev/null"},
                                                          "limits": {"timeout_minutes": 10, "max_commands": 100}}))
     assert "r  task=t" in report.show(tmp_path, recompute=True)
+
+
+def _write_minimal_run(run_dir, model_lines):
+    t0 = 1000.0
+    trace = [{"ts": t0, "source": "harness", "kind": "agent.start", "data": {}},
+             {"ts": t0 + 5, "source": "harness", "kind": "agent.end", "data": {}}]
+    (run_dir / "trace.jsonl").write_text("".join(json.dumps(e) + "\n" for e in trace))
+    (run_dir / "manifest.json").write_text(json.dumps({"run_id": "r", "task": {"id": "t"},
+                                                         "agent": {"adapter": "console"},
+                                                         "limits": {"timeout_minutes": 10}}))
+    (run_dir / "model.jsonl").write_text("".join(json.dumps(x) + "\n" for x in model_lines))
+
+
+def test_compute_openai_recorder_cache_metrics_without_double_counting(tmp_path):
+    _write_minimal_run(tmp_path, [{
+        "path": "/v1/chat/completions", "latency_s": 1.0,
+        "response": {"usage": {"prompt_tokens": 100, "completion_tokens": 20,
+                               "prompt_tokens_details": {"cached_tokens": 60}}},
+        "usage": {"in": 100, "out": 20, "cache_read": 60, "cache_write": None},
+    }])
+    m = metrics.compute(tmp_path)["model"]
+    assert m["source"] == "recorder"
+    assert m["input"] == 40
+    assert m["output"] == 20
+    assert m["cache_read"] == 60
+    assert m["cache_write"] == 0
+    assert m["total_tokens"] == 120
+    assert m["fresh_tokens"] == 60
+    assert m["cache_hit_rate"] == 0.6
+
+
+def test_compute_anthropic_recorder_cache_metrics(tmp_path):
+    _write_minimal_run(tmp_path, [{
+        "path": "/v1/messages", "latency_s": 1.0,
+        "response": {"usage": {"input_tokens": 100, "output_tokens": 20,
+                               "cache_read_input_tokens": 60, "cache_creation_input_tokens": 5}},
+        "usage": {"in": 100, "out": 20, "cache_read": 60, "cache_write": 5},
+    }])
+    m = metrics.compute(tmp_path)["model"]
+    assert m["source"] == "recorder"
+    assert m["input"] == 100
+    assert m["output"] == 20
+    assert m["cache_read"] == 60
+    assert m["cache_write"] == 5
+    assert m["total_tokens"] == 185
+    assert m["fresh_tokens"] == 125
+    assert m["cache_hit_rate"] == round(60 / 165, 4)

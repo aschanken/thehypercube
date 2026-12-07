@@ -203,3 +203,118 @@ def test_every_manifest_carries_the_sandbox_revision_and_whether_the_room_was_oo
     task, eng, w, runs = harness
     m = manifest(runner.run(task, Agent(seconds=1), runs_dir=runs, quiet=True))
     assert m["sandbox_rev"] == 3 and m["oom_killed"] is False
+
+
+def serve_json(routes: dict[str, tuple[int, bytes]]):
+    """A server returning (status, raw_body) per path (default 404)."""
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            code, body = routes.get(self.path, (404, b'{"error": "not found"}'))
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def test_served_context_reads_props_and_handles_missing_or_bad_servers():
+    # llama.cpp /props with default_generation_settings.n_ctx (even when url includes /v1)
+    srv, base = serve_json({"/props": (200, json.dumps({"default_generation_settings": {"n_ctx": 98304}}).encode())})
+    try:
+        assert inference.served_context(base + "/v1") == (98304, "answers")
+        assert inference.served_context(base) == (98304, "answers")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    # top-level n_ctx fallback
+    srv, base = serve_json({"/props": (200, json.dumps({"n_ctx": 32768}).encode())})
+    try:
+        assert inference.served_context(base) == (32768, "answers")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    # 404 (non-llama.cpp server) and 503 (still loading)
+    srv, base = serve_json({})
+    try:
+        assert inference.served_context(base) == (None, "HTTP 404")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    srv, base = serve_json({"/props": (503, b"{}")})
+    try:
+        assert inference.served_context(base) == (None, "HTTP 503 (still loading its model)")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    # malformed / boolean / non-positive / missing n_ctx
+    for body in (b'{"default_generation_settings": {"n_ctx": true}}',
+                 b'{"default_generation_settings": {"n_ctx": false}}',
+                 b'{"default_generation_settings": {"n_ctx": 0}}',
+                 b'{"default_generation_settings": {"n_ctx": -4096}}',
+                 b'{"default_generation_settings": {"n_ctx": "8192"}}',
+                 b'{}',
+                 b'null',
+                 b'[]'):
+        srv, base = serve_json({"/props": (200, body)})
+        try:
+            assert inference.served_context(base) == (None, "answers, but reports no context size")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    srv, base = serve_json({"/props": (200, b"{not json")})
+    try:
+        ctx, reason = inference.served_context(base)
+        assert ctx is None and reason
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    # dead port
+    ctx, reason = inference.served_context(f"http://127.0.0.1:{free_port()}/v1", timeout=2)
+    assert ctx is None and "refused" in reason.lower()
+
+
+def test_runner_model_id_sets_model_and_context_independently(monkeypatch):
+    srv, base = serve_json({
+        "/v1/models": (200, json.dumps({"data": [{"id": "qwen-coder"}]}).encode()),
+        "/props": (200, json.dumps({"default_generation_settings": {"n_ctx": 65536}}).encode()),
+    })
+    try:
+        assert runner._model_id(base + "/v1") == {"HC_MODEL_ID": "qwen-coder", "HC_MODEL_CTX": "65536"}
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    # /props 404 never drops HC_MODEL_ID
+    srv, base = serve_json({"/v1/models": (200, json.dumps({"data": [{"id": "qwen-coder"}]}).encode())})
+    try:
+        assert runner._model_id(base + "/v1") == {"HC_MODEL_ID": "qwen-coder"}
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    # /v1/models failure never drops HC_MODEL_CTX
+    srv, base = serve_json({"/props": (200, json.dumps({"default_generation_settings": {"n_ctx": 131072}}).encode())})
+    try:
+        assert runner._model_id(base + "/v1") == {"HC_MODEL_CTX": "131072"}
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    # paid API is not queried
+    monkeypatch.setattr(inference, "served_model", lambda *a, **k: (_ for _ in ()).throw(AssertionError("called")))
+    monkeypatch.setattr(inference, "served_context", lambda *a, **k: (_ for _ in ()).throw(AssertionError("called")))
+    assert runner._model_id("https://api.openai.com/v1") == {}
