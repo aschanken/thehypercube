@@ -39,7 +39,7 @@ fetch_bin() {
   mkdir -p "$stage/$name-extract"
   tar -xzf "$stage/$name.tar.gz" -C "$stage/$name-extract"
   local found
-  found="$(find "$stage/$name-extract" -type f -name "$name" | head -n 1)"
+  found="$(find "$stage/$name-extract" -type f -name "$name" | awk 'NR == 1 { print }')"
   [ -n "$found" ] && [ -f "$found" ] || die "the $name archive holds no $name binary"
   cp "$found" "$stage/node/bin/$name"
   chmod 0755 "$stage/node/bin/$name"

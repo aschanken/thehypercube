@@ -54,22 +54,6 @@ const models = {
         cost,
       }],
     },
-    "room-compact": {
-      name: "room llama.cpp compactor",
-      baseUrl: url,
-      api: "openai-completions",
-      apiKey: "none",
-      compat,
-      models: [{
-        id: model,
-        name: `${model} (compact)`,
-        reasoning: true,
-        thinkingLevelMap: { minimal: "low", low: "low", medium: "low", high: "low", xhigh: "low", max: "low" },
-        contextWindow: ctx,
-        maxTokens: 8192,
-        cost,
-      }],
-    },
   },
 };
 const settings = {
@@ -80,7 +64,6 @@ const settings = {
     enabled: true,
     reserveTokens: 16384,
     keepRecentTokens: 24000,
-    modelOverrides: { [`room/${model}`]: `room-compact/${model}` },
   },
 };
 fs.writeFileSync(path.join(dir, "models.json"), JSON.stringify(models, null, 2) + "\n");

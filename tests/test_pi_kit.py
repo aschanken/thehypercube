@@ -1,5 +1,6 @@
 """The pi kit: pi-room runs pi in JSON mode and prints its progress to the room's terminal as it happens."""
 import hashlib
+import http.server
 import json
 import os
 import platform
@@ -9,6 +10,7 @@ import shutil
 import signal
 import subprocess
 import textwrap
+import threading
 from pathlib import Path
 
 import pytest
@@ -235,6 +237,7 @@ def test_the_launcher_starts_pi_in_json_mode_through_the_runner(tmp_path):
         "thinkingTokenBudgetField": "thinking_budget_tokens",
     }
     cost = {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
+    assert set(models["providers"]) == {"room"}
     assert models["providers"]["room"] == {
         "name": "room llama.cpp",
         "baseUrl": "http://model-host:1/v1",
@@ -251,22 +254,6 @@ def test_the_launcher_starts_pi_in_json_mode_through_the_runner(tmp_path):
             "cost": cost,
         }],
     }
-    assert models["providers"]["room-compact"] == {
-        "name": "room llama.cpp compactor",
-        "baseUrl": "http://model-host:1/v1",
-        "api": "openai-completions",
-        "apiKey": "none",
-        "compat": expected_compat,
-        "models": [{
-            "id": "m",
-            "name": "m (compact)",
-            "reasoning": True,
-            "thinkingLevelMap": {"minimal": "low", "low": "low", "medium": "low", "high": "low", "xhigh": "low", "max": "low"},
-            "contextWindow": 98304,
-            "maxTokens": 8192,
-            "cost": cost,
-        }],
-    }
     assert settings == {
         "quietStartup": True,
         "defaultTools": ["+ls", "+grep", "+find"],
@@ -275,7 +262,6 @@ def test_the_launcher_starts_pi_in_json_mode_through_the_runner(tmp_path):
             "enabled": True,
             "reserveTokens": 16384,
             "keepRecentTokens": 24000,
-            "modelOverrides": {"room/m": "room-compact/m"},
         },
     }
 
@@ -293,9 +279,7 @@ def test_launcher_resolves_numeric_env_settings_with_safe_fallbacks(tmp_path, ex
     r, _, models, settings = launch_room(tmp_path, extra_env=extra_env)
     assert r.returncode == 0, r.stderr
     assert models["providers"]["room"]["models"][0]["contextWindow"] == exp_ctx
-    assert models["providers"]["room-compact"]["models"][0]["contextWindow"] == exp_ctx
     assert models["providers"]["room"]["models"][0]["maxTokens"] == exp_max
-    assert models["providers"]["room-compact"]["models"][0]["maxTokens"] == 8192
     assert settings["thinkingBudgets"]["high"] == exp_think
 
 
@@ -303,9 +287,145 @@ def test_launcher_escapes_special_characters_in_model_name(tmp_path):
     weird = 'org/qwen-"test"\\v1'
     r, _, models, settings = launch_room(tmp_path, model=weird)
     assert r.returncode == 0, r.stderr
+    assert set(models["providers"]) == {"room"}
     assert models["providers"]["room"]["models"][0]["id"] == weird
-    assert models["providers"]["room-compact"]["models"][0]["name"] == f"{weird} (compact)"
-    assert settings["compaction"]["modelOverrides"] == {f"room/{weird}": f"room-compact/{weird}"}
+    assert models["providers"]["room"]["models"][0]["name"] == weird
+    assert "modelOverrides" not in settings["compaction"]
+
+
+def find_stock_pi_package() -> Path | None:
+    candidates = []
+    if os.environ.get("PI_KIT_SRC"):
+        candidates.append(Path(os.environ["PI_KIT_SRC"]) / "pi" / "node_modules" / "@earendil-works" / "pi-coding-agent")
+    candidates.append(Path.home() / ".cache" / "hypercube" / "kit-src" / "pi" / "pi" / "node_modules" / "@earendil-works" / "pi-coding-agent")
+    pi_bin = shutil.which("pi")
+    if pi_bin:
+        resolved = Path(pi_bin).resolve()
+        for parent in resolved.parents:
+            candidates.append(parent / "node_modules" / "@earendil-works" / "pi-coding-agent")
+            if parent.name == "@earendil-works":
+                candidates.append(parent / "pi-coding-agent")
+    releases = Path.home() / ".pi" / "agent" / "install" / "releases"
+    if releases.is_dir():
+        for rel in sorted(releases.iterdir(), reverse=True):
+            candidates.append(rel / "node_modules" / "@earendil-works" / "pi-coding-agent")
+    for candidate in candidates:
+        if (candidate / "dist" / "bundle" / "cli.js").is_file():
+            return candidate
+    return None
+
+
+def test_launcher_settings_and_models_conform_to_pi_compaction_and_schema(tmp_path):
+    r, _, models, settings = launch_room(tmp_path)
+    assert r.returncode == 0, r.stderr
+
+    compaction = settings["compaction"]
+    assert isinstance(compaction["enabled"], bool)
+    for k in ("reserveTokens", "keepRecentTokens"):
+        assert isinstance(compaction[k], int) and not isinstance(compaction[k], bool) and compaction[k] >= 0
+    for override_key, override_val in compaction.get("modelOverrides", {}).items():
+        assert isinstance(override_val, dict), f"compaction.modelOverrides[{override_key!r}] must be an object"
+
+    pi_pkg = find_stock_pi_package()
+    if pi_pkg is not None:
+        sm_url = (pi_pkg / "dist" / "core" / "settings-manager.js").as_uri()
+        agent_dir = tmp_path / "home" / "agent"
+        work_dir = tmp_path / "work"
+        script = f"""
+        const {{ SettingsManager }} = await import({json.dumps(sm_url)});
+        const sm = SettingsManager.create({json.dumps(str(work_dir))}, {json.dumps(str(agent_dir))});
+        console.log(JSON.stringify({{
+          compaction: sm.getCompactionSettings({{ provider: "room", id: "m" }}),
+          budgets: sm.getThinkingBudgets(),
+          tools: sm.getDefaultTools(),
+        }}));
+        """
+        res = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=15)
+        assert res.returncode == 0, res.stderr
+        loaded = json.loads(res.stdout)
+        assert loaded["compaction"] == {"enabled": True, "reserveTokens": 16384, "keepRecentTokens": 24000}
+        assert loaded["budgets"] == {"minimal": 1024, "low": 2048, "medium": 6144, "high": 12288}
+        assert loaded["tools"] == ["read", "bash", "edit", "write", "ls", "grep", "find"]
+
+
+def test_launcher_runs_live_two_turn_session_with_stock_pi(tmp_path):
+    pi_pkg = find_stock_pi_package()
+    if pi_pkg is None:
+        pytest.skip("stock pi-coding-agent not installed locally")
+
+    captured = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if self.path == "/v1/models":
+                body = json.dumps({"data": [{"id": "mock-model"}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            captured.append(json.loads(self.rfile.read(length)))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            if len(captured) == 1:
+                chunks = [
+                    {"id": "1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"sleep 3\"}"}}]}, "finish_reason": None}]},
+                    {"id": "1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
+                ]
+            else:
+                chunks = [
+                    {"id": "2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Done"}, "finish_reason": None}]},
+                    {"id": "2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+                ]
+            for chunk in chunks:
+                self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        kit = tmp_path / "kit"
+        shutil.copytree(KIT, kit)
+        (kit / "node" / "bin").mkdir(parents=True)
+        (kit / "node" / "bin" / "node").symlink_to(NODE)
+        pi_dst = kit / "pi" / "node_modules" / "@earendil-works" / "pi-coding-agent"
+        pi_dst.parent.mkdir(parents=True)
+        pi_dst.symlink_to(pi_pkg)
+        work = tmp_path / "work"
+        work.mkdir()
+        prompt = tmp_path / "prompt.txt"
+        prompt.write_text("Run sleep")
+        home = tmp_path / "home"
+        env = {
+            **os.environ,
+            "HC_MODEL_URL": f"http://127.0.0.1:{server.server_port}/v1",
+            "PI_ROOM_DIR": str(work),
+            "PI_ROOM_HOME": str(home),
+            "PI_ROOM_BASH_TIMEOUT": "1",
+        }
+        r = subprocess.run([str(kit / "bin" / "pi-room"), str(prompt)], capture_output=True, text=True, timeout=30, env=env)
+    finally:
+        server.shutdown()
+
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    assert len(captured) == 2
+    assert captured[0].get("reasoning_effort") == "xhigh"
+    assert captured[0].get("thinking_budget_tokens") == 12288
+    assert [t["function"]["name"] for t in captured[0].get("tools", [])] == ["read", "bash", "edit", "write", "ls", "grep", "find"]
+    assert "developer" not in [m["role"] for m in captured[0].get("messages", [])]
+    assert "Command timed out after 1 seconds" in str(captured[1]["messages"][-1]["content"])
+    assert "Done" in r.stdout
 
 
 @pytest.mark.parametrize("env_val,expected_timeout", [
