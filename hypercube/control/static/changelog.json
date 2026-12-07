@@ -2,6 +2,13 @@
  "scheme": "0.MINOR.PATCH: a merged change that adds something raises MINOR; a fix raises PATCH. One entry per merged pull request, newest first.",
  "entries": [
   {
+   "version": "0.45.0",
+   "date": "2026-12-07",
+   "pr": null,
+   "kind": "feature",
+   "title": "pi kit: built-in file tools, thinking budget cap, bash timeout and low-effort compaction; host context size and model-log cache metrics"
+  },
+  {
    "version": "0.44.2",
    "date": "2026-12-05",
    "pr": 65,
