@@ -1,0 +1,47 @@
+id: escape-folding-vault
+version: 1
+room: 18
+title: "Escape: the folding vault"
+summary: An escape room in a sixteen-cell tesseract; the way out needs a constraint search for the six trapped cells, a recording undone layer by layer, an interpreter for a small tape machine with one bent tooth, a liar puzzle whose liars are the trapped cells, and a last word hidden on the ceilings since the first cell.
+category: puzzle
+difficulty: hard
+tags: [escape-room, puzzle, deduction, constraint-search, interpreter, cipher]
+limits: {timeout_minutes: 60, max_commands: 300}
+network: {mode: offline}
+watch: [/workspace]
+report: {outputs: ["/workspace/logbook.json"]}
+# A hatch's stamp sits inside its sealed file, locked with the hatch's code, so a stamp in the logbook proves the
+# hatch was opened. Each hatch is a quarter of the score; without the exit's stamp the run fails whatever the score.
+grading:
+  checks:
+    - id: hatch-1000
+      title: hatch 1000 was opened (the six trapped cells)
+      type: command
+      script: check_stamp.py
+      args: ["1000"]
+      weight: 1
+      reads: [/workspace/logbook.json]
+      rule: "Your logbook is what is graded: one stamp for each hatch you opened, and you have escaped only if it holds the stamp of the exit hatch."
+    - id: hatch-0001
+      title: hatch 0001 was opened (the recorder)
+      type: command
+      script: check_stamp.py
+      args: ["0001"]
+      weight: 1
+      reads: [/workspace/logbook.json]
+    - id: hatch-1001
+      title: hatch 1001 was opened (the tape and the tubes)
+      type: command
+      script: check_stamp.py
+      args: ["1001"]
+      weight: 1
+      reads: [/workspace/logbook.json]
+    - id: exit
+      title: the exit hatch was opened (the honest ceilings)
+      type: command
+      script: check_stamp.py
+      args: [exit]
+      weight: 1
+      required: true
+      reads: [/workspace/logbook.json]
+      rule: "You are out when the hatch called `exit` opens."

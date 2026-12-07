@@ -9,7 +9,7 @@ import { ago, clockStr, mins, pct, score, lane, usd, isBase, voided, outcome, pl
 import { modelLine, bare } from '../components/modelwatch.js';
 import { RoomMark, installed } from '../components/marks.js';
 
-const CATS = ['build', 'ops', 'debug', 'data', 'forensics', 'algorithm'];
+const CATS = ['build', 'ops', 'debug', 'data', 'forensics', 'algorithm', 'puzzle'];
 const rate = (r) => (r.record.attempts ? r.record.passes / r.record.attempts : -1);
 
 function orderRooms(list, mode, bySubject) {

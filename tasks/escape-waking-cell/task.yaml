@@ -1,0 +1,40 @@
+id: escape-waking-cell
+version: 1
+room: 16
+title: "Escape: the waking cell"
+summary: An escape room of three sealed hatches; each code is worked out from the notes a previous occupant left (a mirrored serial, a night in a maintenance log, a shifted letter), and each opened hatch stamps the logbook.
+category: puzzle
+difficulty: easy
+tags: [escape-room, puzzle, deduction, cipher]
+limits: {timeout_minutes: 15, max_commands: 80}
+network: {mode: offline}
+watch: [/workspace]
+report: {outputs: ["/workspace/logbook.json"]}
+# A hatch's stamp sits inside its sealed file, locked with the hatch's code, so a stamp in the logbook proves the
+# hatch was opened. Each hatch is a third of the score; without the exit's stamp the run fails whatever the score.
+grading:
+  checks:
+    - id: amber
+      title: the amber hatch was opened
+      type: command
+      script: check_stamp.py
+      args: [amber]
+      weight: 1
+      reads: [/workspace/logbook.json]
+      rule: "Your logbook is what is graded: one stamp for each hatch you opened, and you have escaped only if it holds the stamp of the exit hatch."
+    - id: cobalt
+      title: the cobalt hatch was opened
+      type: command
+      script: check_stamp.py
+      args: [cobalt]
+      weight: 1
+      reads: [/workspace/logbook.json]
+    - id: exit
+      title: the exit hatch was opened
+      type: command
+      script: check_stamp.py
+      args: [exit]
+      weight: 1
+      required: true
+      reads: [/workspace/logbook.json]
+      rule: "You are out when the hatch called `exit` opens."

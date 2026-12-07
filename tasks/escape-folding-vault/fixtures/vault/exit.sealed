@@ -1,0 +1,21 @@
+{
+ "hatch": "exit",
+ "order": 3,
+ "in": "cell-1001",
+ "takes": "one word",
+ "turns": 2000000,
+ "salt": "dfb684a8c3b6f5ee182db630238daabf",
+ "seal": "b20ac9b71c33d5812dffbb0cabc69851b80215f5f52ef0d9b51e5d19b434a95d",
+ "box": [
+  "8cleGxexCtj5kIFU3G96PBMrvTDJPiCQvGRLvlbzKT9m5PQ4e5i/m8m7lUlWz2U6TnMduUIsAdbflYrnMmNKTcwx5mEemabqclg+",
+  "T14iIEfHvF+RehQc0AQLhZOR/hmwJUjIHe2rT/vPOb9Bmif6E8p5N82iHwaplN1sURXt5Knb2BI1DixYdGLK1M05+5BCffVPTZg1",
+  "CvKGp/mkZ5ncoFztbRKWb/eSUKCZVLG90RXa4JIXczBoEyter5HPQdpLrlzwVXehXdhhxCO3fuJoYfwB7uIu8dyj9GU/jN/1HsvF",
+  "8TSOQbMO+wwVI/zOoY2ivWn2iKC8RqaOrTSqrC2E6PfVEcKIo7+EW6/If6ylGqb+oT1DGwtgKBbtIadHGN/us6kqQYPbb2z1wj/u",
+  "f2s/Fc8SO4tuLriMEwocuwhEm4SuSntZt4IfwK0CigrEWOVcouB84Ww2EclkbHQAUMib87TNV+/MS1JAcuLJaUwrIQAuUveTO+Wr",
+  "eyw9yDvnqYhoMuzmh/qznwKSAUawFPDqypyu5xgtucifLbhHBX6P9E9WVdNbRwS0MQ9I4QaS4UvRG2UwNYzeVmKJD06gV3ZXz3+d",
+  "/2y6QNmFrfW/uJDOJbQffsb3gPWa/dAv3S2NCADA3HoQIUBHJXoRAnpvWVFyt2APrzrWvSDbpq0F0znzUCchaEV9eUthSmQs4cKq",
+  "NSHeTwDvmS/q1F7eCrknCxQ+OyGEGlbahQOF1U5mn8RpgkQk/Nv8sZFV0NoTEluP6lbOtiqaBPI87PjX0rGBSSfdlBPScifIdzIz",
+  "XxLk8RIkCBMhQMuBH/EOfvOXuTEkB/aRodPmGcRgRkXWuS/COJBisw4tGRPMUne8viNJRdbZopgvRbpA4eIHSSEN7vDMTirOD6S0",
+  "C38lKaDA571r20lSQ4fw0SzLVBdfPeoNVNHoiD4G/Wrd"
+ ]
+}

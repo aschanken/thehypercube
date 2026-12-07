@@ -38,7 +38,7 @@ const presetForm = (p) => toForm(p.config || { label: p.label, agent: p.agent },
 const sig = (f) => JSON.stringify({ ...f, notes: '' });
 const getPath = (o, p) => p.split('.').reduce((a, k) => a?.[k], o);
 const setPath = (o, p, v) => { const c = structuredClone(o), ks = p.split('.'); let a = c; ks.slice(0, -1).forEach((k) => { a = a[k]; }); a[ks[ks.length - 1]] = v; return c; };
-const CATS = ['build', 'ops', 'debug', 'data', 'forensics', 'algorithm'];
+const CATS = ['build', 'ops', 'debug', 'data', 'forensics', 'algorithm', 'puzzle'];
 const uniq = (xs) => [...new Set(xs.filter(Boolean))];
 
 function Field({ path, label, hint, latches, unlatch, problems, wide, children }) {

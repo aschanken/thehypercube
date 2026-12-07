@@ -1,0 +1,12 @@
+You wake on a floor of brushed steel, cold against your cheek.
+
+The cell is a cube, four paces along every edge, lit by a white panel you cannot find the edge of. Each of
+its six faces has a round hatch at its centre. Five of them are welded shut, and the welds are old. The
+sixth, in the wall ahead of you, has an amber panel beside it and a keypad under the panel.
+
+There is no sound except a slow ticking somewhere inside the walls, as if the whole place were wound up.
+
+What is here:
+  plate.txt       a maker's plate, riveted above the amber hatch
+  scratches.txt   marks low on the wall, where someone sat for a long time
+  panel.txt       the amber panel
