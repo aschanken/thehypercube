@@ -213,7 +213,7 @@ def launch_room(tmp_path: Path, extra_env: dict | None = None, model: str = "m")
     home = tmp_path / "home"
     env = {**os.environ, "HC_MODEL_URL": "http://model-host:1/v1", "PI_ROOM_MODEL": model,
            "PI_ROOM_DIR": str(work), "PI_ROOM_HOME": str(home)}
-    for k in ("PI_ROOM_CTX", "HC_MODEL_CTX", "PI_ROOM_MAX_TOKENS", "PI_ROOM_THINK_BUDGET"):
+    for k in ("PI_ROOM_CTX", "HC_MODEL_CTX", "PI_ROOM_MAX_TOKENS", "PI_ROOM_THINK_BUDGET", "PI_ROOM_NO_PROMPT_HYGIENE"):
         env.pop(k, None)
     if extra_env:
         env.update(extra_env)
@@ -257,23 +257,25 @@ def test_the_launcher_starts_pi_in_json_mode_through_the_runner(tmp_path):
     assert settings == {
         "quietStartup": True,
         "defaultTools": ["+ls", "+grep", "+find"],
-        "thinkingBudgets": {"minimal": 1024, "low": 2048, "medium": 6144, "high": 12288},
+        "thinkingBudgets": {"minimal": 1024, "low": 2048, "medium": 6144, "high": 8192},
         "compaction": {
             "enabled": True,
             "reserveTokens": 16384,
             "keepRecentTokens": 24000,
         },
     }
+    staged_append = tmp_path / "home" / "agent" / "APPEND_SYSTEM.md"
+    assert staged_append.read_text() == (KIT / "lib" / "APPEND_SYSTEM.md").read_text()
 
 
 @pytest.mark.parametrize("extra_env,exp_ctx,exp_max,exp_think", [
-    ({"HC_MODEL_CTX": "81920"}, 81920, 32768, 12288),
-    ({"PI_ROOM_CTX": "", "HC_MODEL_CTX": "81920"}, 81920, 32768, 12288),
-    ({"PI_ROOM_CTX": "65536", "HC_MODEL_CTX": "81920"}, 65536, 32768, 12288),
-    ({"PI_ROOM_CTX": "bad", "HC_MODEL_CTX": "81920"}, 98304, 32768, 12288),
-    ({"PI_ROOM_CTX": "0", "PI_ROOM_MAX_TOKENS": "0", "PI_ROOM_THINK_BUDGET": "-5"}, 98304, 32768, 12288),
-    ({"PI_ROOM_MAX_TOKENS": "16384", "PI_ROOM_THINK_BUDGET": "8192"}, 98304, 16384, 8192),
-    ({"PI_ROOM_MAX_TOKENS": "not-a-num", "PI_ROOM_THINK_BUDGET": "12.5"}, 98304, 32768, 12288),
+    ({"HC_MODEL_CTX": "81920"}, 81920, 32768, 8192),
+    ({"PI_ROOM_CTX": "", "HC_MODEL_CTX": "81920"}, 81920, 32768, 8192),
+    ({"PI_ROOM_CTX": "65536", "HC_MODEL_CTX": "81920"}, 65536, 32768, 8192),
+    ({"PI_ROOM_CTX": "bad", "HC_MODEL_CTX": "81920"}, 98304, 32768, 8192),
+    ({"PI_ROOM_CTX": "0", "PI_ROOM_MAX_TOKENS": "0", "PI_ROOM_THINK_BUDGET": "-5"}, 98304, 32768, 8192),
+    ({"PI_ROOM_MAX_TOKENS": "16384", "PI_ROOM_THINK_BUDGET": "16384"}, 98304, 16384, 16384),
+    ({"PI_ROOM_MAX_TOKENS": "not-a-num", "PI_ROOM_THINK_BUDGET": "12.5"}, 98304, 32768, 8192),
 ])
 def test_launcher_resolves_numeric_env_settings_with_safe_fallbacks(tmp_path, extra_env, exp_ctx, exp_max, exp_think):
     r, _, models, settings = launch_room(tmp_path, extra_env=extra_env)
@@ -344,7 +346,7 @@ def test_launcher_settings_and_models_conform_to_pi_compaction_and_schema(tmp_pa
         assert res.returncode == 0, res.stderr
         loaded = json.loads(res.stdout)
         assert loaded["compaction"] == {"enabled": True, "reserveTokens": 16384, "keepRecentTokens": 24000}
-        assert loaded["budgets"] == {"minimal": 1024, "low": 2048, "medium": 6144, "high": 12288}
+        assert loaded["budgets"] == {"minimal": 1024, "low": 2048, "medium": 6144, "high": 8192}
         assert loaded["tools"] == ["read", "bash", "edit", "write", "ls", "grep", "find"]
 
 
@@ -421,10 +423,13 @@ def test_launcher_runs_live_two_turn_session_with_stock_pi(tmp_path):
     assert r.returncode == 0, (r.stdout, r.stderr)
     assert len(captured) == 2
     assert captured[0].get("reasoning_effort") == "xhigh"
-    assert captured[0].get("thinking_budget_tokens") == 12288
+    assert captured[0].get("thinking_budget_tokens") == 8192
     assert [t["function"]["name"] for t in captured[0].get("tools", [])] == ["read", "bash", "edit", "write", "ls", "grep", "find"]
     assert "developer" not in [m["role"] for m in captured[0].get("messages", [])]
-    assert "Command timed out after 1 seconds" in str(captured[1]["messages"][-1]["content"])
+    assert "<execution_hygiene>" in str(captured[0]["messages"][0]["content"])
+    tool_msg = str(captured[1]["messages"][-1]["content"])
+    assert "Command timed out after 1 seconds" in tool_msg
+    assert "[pi: tool=" in tool_msg and "| elapsed=" in tool_msg
     assert "Done" in r.stdout
 
 
@@ -556,6 +561,308 @@ def test_compaction_and_bash_timeout_guards_toggle_independently():
     assert no_compact["setCalls"] == []
 
 
+def run_guard_telemetry(events_js: str, extra_env: dict[str, str] | None = None) -> dict:
+    guard_url = (KIT / "lib" / "pi-room-guard.mjs").as_uri()
+    script = f"""
+    const mod = await import({json.dumps(guard_url)});
+    const handlers = {{}};
+    mod.default({{ on: (name, fn) => {{ handlers[name] = fn; }} }});
+    {events_js}
+    """
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("PI_ROOM_TELEMETRY", "PI_ROOM_CGROUP_ROOT", "PI_ROOM_HOST_CPUS", "PI_ROOM_HOST_MEM_BYTES", "PI_ROOM_COMPACT_THINKING")
+    }
+    if extra_env:
+        env.update(extra_env)
+    r = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=15, env=env)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_launcher_stages_and_disables_append_system_prompt(tmp_path):
+    append_src = KIT / "lib" / "APPEND_SYSTEM.md"
+    text = append_src.read_text()
+    assert "<execution_hygiene>" in text and "</execution_hygiene>" in text
+    assert not re.search(r"(euler|/workspace/solve|grader|/hc/|hypercube)", text, re.I)
+
+    r1, _, _, _ = launch_room(tmp_path)
+    assert r1.returncode == 0, r1.stderr
+    staged = tmp_path / "home" / "agent" / "APPEND_SYSTEM.md"
+    assert staged.read_text() == text
+
+    r2, _, _, _ = launch_room(tmp_path, extra_env={"PI_ROOM_NO_PROMPT_HYGIENE": "1"})
+    assert r2.returncode == 0, r2.stderr
+    assert not staged.exists()
+
+
+@pytest.mark.parametrize("tool_name", ["bash", "write", "edit"])
+def test_telemetry_footer_annotates_mutating_tools_and_preserves_structured_content(tmp_path, tool_name):
+    croot = tmp_path / "empty_cgroup"
+    croot.mkdir()
+    events_js = f"""
+    const evWithStructured = {{
+      toolName: {json.dumps(tool_name)},
+      toolCallId: 'c1',
+      content: [{{ type: 'text', text: 'ok\\n' }}],
+      structuredContent: {{ wall_time_seconds: 2.34, extra: 'keep' }},
+    }};
+    const res1 = handlers.tool_result(evWithStructured);
+
+    handlers.tool_execution_start({{ toolCallId: 'c2' }});
+    await new Promise((r) => setTimeout(r, 60));
+    const res2 = handlers.tool_result({{
+      toolName: {json.dumps(tool_name)},
+      toolCallId: 'c2',
+      content: [{{ type: 'text', text: '' }}],
+    }});
+    handlers.tool_execution_end({{ toolCallId: 'c2' }});
+
+    const res3 = handlers.tool_result({{
+      toolName: {json.dumps(tool_name)},
+      toolCallId: 'c3',
+      content: [{{ type: 'image', data: 'abc', mimeType: 'image/png' }}],
+    }});
+
+    const resNonArray = handlers.tool_result({{
+      toolName: {json.dumps(tool_name)},
+      toolCallId: 'c4',
+      content: 'not-an-array',
+    }});
+
+    console.log(JSON.stringify({{
+      res1,
+      hasStructuredKeyOnRes2: Object.prototype.hasOwnProperty.call(res2, 'structuredContent'),
+      res2,
+      res3,
+      resNonArray: resNonArray === undefined ? null : resNonArray,
+      origUnmutated: evWithStructured.content[0].text,
+    }}));
+    """
+    got = run_guard_telemetry(events_js, extra_env={"PI_ROOM_CGROUP_ROOT": str(croot)})
+    assert got["origUnmutated"] == "ok\n"
+    assert got["res1"]["structuredContent"] == {"wall_time_seconds": 2.34, "extra": "keep"}
+    lines1 = got["res1"]["content"][0]["text"].splitlines()
+    assert lines1[0] == "ok"
+    assert re.fullmatch(r"\[pi: tool=2\.3s \| elapsed=\d+s\]", lines1[1]), lines1
+
+    assert got["hasStructuredKeyOnRes2"] is False
+    m2 = re.fullmatch(r"\[pi: tool=(\d+\.\d)s \| elapsed=\d+s\]", got["res2"]["content"][0]["text"])
+    assert m2 and float(m2.group(1)) >= 0.0
+
+    assert len(got["res3"]["content"]) == 2
+    assert got["res3"]["content"][0]["type"] == "image"
+    assert re.fullmatch(r"\[pi: tool=0\.0s \| elapsed=\d+s\]", got["res3"]["content"][1]["text"])
+    assert got["resNonArray"] is None
+
+
+@pytest.mark.parametrize("tool_name", ["read", "ls", "grep", "find", "custom_tool"])
+def test_telemetry_leaves_readonly_and_other_tools_untouched(tmp_path, tool_name):
+    croot = tmp_path / "empty_cgroup"
+    croot.mkdir()
+    events_js = f"""
+    handlers.tool_execution_start({{ toolCallId: 'r1' }});
+    const out = handlers.tool_result({{
+      toolName: {json.dumps(tool_name)},
+      toolCallId: 'r1',
+      content: [{{ type: 'text', text: 'file contents' }}],
+      structuredContent: {{ text: 'file contents' }},
+    }});
+    handlers.tool_execution_end({{ toolCallId: 'r1' }});
+    console.log(JSON.stringify({{ untouched: out === undefined }}));
+    """
+    got = run_guard_telemetry(events_js, extra_env={"PI_ROOM_CGROUP_ROOT": str(croot)})
+    assert got["untouched"] is True
+
+
+@pytest.mark.parametrize("files,host_cpus,host_mem,expected_suffix", [
+    ({"cpu.max": "200000 100000\n", "memory.max": str(512 * 1024 * 1024) + "\n"}, "8", str(16 * 1024 ** 3),
+     " | cpu_limit=2/8 | mem_limit=512MiB]"),
+    ({"cpu.max": "150000 100000", "memory.max": str(2 * 1024 ** 3)}, "8", str(16 * 1024 ** 3),
+     " | cpu_limit=1.5/8 | mem_limit=2.0GiB]"),
+    ({"cpu.max": "max 100000\n", "memory.max": "max\n"}, "8", str(16 * 1024 ** 3),
+     "]"),
+    ({"cpu/cpu.cfs_quota_us": "300000\n", "cpu/cpu.cfs_period_us": "100000\n",
+      "memory/memory.limit_in_bytes": str(1024 ** 3) + "\n"}, "8", str(16 * 1024 ** 3),
+     " | cpu_limit=3/8 | mem_limit=1.0GiB]"),
+    ({"cpu/cpu.cfs_quota_us": "-1\n", "cpu/cpu.cfs_period_us": "100000\n",
+      "memory/memory.limit_in_bytes": "9223372036854771712\n"}, "8", str(16 * 1024 ** 3),
+     "]"),
+    ({"cpu.max": "800000 100000", "memory.max": str(16 * 1024 ** 3)}, "8", str(16 * 1024 ** 3),
+     "]"),
+    ({}, "8", str(16 * 1024 ** 3),
+     "]"),
+])
+def test_telemetry_cgroup_limits_v2_v1_and_unconstrained(tmp_path, files, host_cpus, host_mem, expected_suffix):
+    croot = tmp_path / "cgroup"
+    croot.mkdir()
+    for rel, content in files.items():
+        p = croot / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content)
+    events_js = """
+    const res = handlers.tool_result({
+      toolName: 'bash',
+      toolCallId: 'x',
+      content: [{ type: 'text', text: 'hi' }],
+    });
+    console.log(JSON.stringify({ text: res.content[0].text }));
+    """
+    got = run_guard_telemetry(
+        events_js,
+        extra_env={
+            "PI_ROOM_CGROUP_ROOT": str(croot),
+            "PI_ROOM_HOST_CPUS": host_cpus,
+            "PI_ROOM_HOST_MEM_BYTES": host_mem,
+        },
+    )
+    line = got["text"].splitlines()[1]
+    assert re.match(r"^\[pi: tool=0\.0s \| elapsed=\d+s", line), line
+    assert line.endswith(expected_suffix), (line, expected_suffix)
+
+
+def test_telemetry_toggles_independently_of_compaction_and_bash_timeout():
+    events_js = """
+    console.log(JSON.stringify({
+      hasToolCall: Boolean(handlers.tool_call),
+      hasToolResult: Boolean(handlers.tool_result),
+      hasToolStart: Boolean(handlers.tool_execution_start),
+      hasToolEnd: Boolean(handlers.tool_execution_end),
+      hasCompact: Boolean(handlers.session_before_compact),
+    }));
+    """
+    no_tel = run_guard_telemetry(events_js, extra_env={"PI_ROOM_TELEMETRY": "0"})
+    assert no_tel == {
+        "hasToolCall": True,
+        "hasToolResult": False,
+        "hasToolStart": False,
+        "hasToolEnd": False,
+        "hasCompact": True,
+    }
+
+    no_compact = run_guard_telemetry(events_js, extra_env={"PI_ROOM_COMPACT_THINKING": "0"})
+    assert no_compact == {
+        "hasToolCall": True,
+        "hasToolResult": True,
+        "hasToolStart": True,
+        "hasToolEnd": True,
+        "hasCompact": False,
+    }
+
+
+def test_telemetry_and_hygiene_in_live_stock_pi_session(tmp_path):
+    pi_pkg = find_stock_pi_package()
+    if pi_pkg is None:
+        pytest.skip("stock pi-coding-agent not installed locally")
+
+    captured = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if self.path == "/v1/models":
+                body = json.dumps({"data": [{"id": "mock-model"}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            captured.append(json.loads(self.rfile.read(length)))
+            idx = len(captured)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            if idx == 1:
+                chunks = [
+                    {"id": "1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [
+                        {"index": 0, "id": "call_w", "type": "function", "function": {"name": "write", "arguments": json.dumps({"path": "hello.txt", "content": "alpha\nbeta\n"})}},
+                    ]}, "finish_reason": None}]},
+                    {"id": "1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
+                ]
+            elif idx == 2:
+                chunks = [
+                    {"id": "2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [
+                        {"index": 0, "id": "call_r", "type": "function", "function": {"name": "read", "arguments": json.dumps({"path": "hello.txt"})}},
+                    ]}, "finish_reason": None}]},
+                    {"id": "2", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
+                ]
+            elif idx == 3:
+                chunks = [
+                    {"id": "3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [
+                        {"index": 0, "id": "call_b", "type": "function", "function": {"name": "bash", "arguments": json.dumps({"command": "echo ok"})}},
+                    ]}, "finish_reason": None}]},
+                    {"id": "3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
+                ]
+            else:
+                chunks = [
+                    {"id": "4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Finished"}, "finish_reason": None}]},
+                    {"id": "4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+                ]
+            for chunk in chunks:
+                self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        kit = tmp_path / "kit"
+        shutil.copytree(KIT, kit)
+        (kit / "node" / "bin").mkdir(parents=True)
+        (kit / "node" / "bin" / "node").symlink_to(NODE)
+        pi_dst = kit / "pi" / "node_modules" / "@earendil-works" / "pi-coding-agent"
+        pi_dst.parent.mkdir(parents=True)
+        pi_dst.symlink_to(pi_pkg)
+        work = tmp_path / "work"
+        work.mkdir()
+        prompt = tmp_path / "prompt.txt"
+        prompt.write_text("Write and read")
+        home = tmp_path / "home"
+        croot = tmp_path / "cgroup"
+        croot.mkdir()
+        (croot / "cpu.max").write_text("200000 100000\n")
+        (croot / "memory.max").write_text(str(512 * 1024 * 1024) + "\n")
+        env = {
+            **os.environ,
+            "HC_MODEL_URL": f"http://127.0.0.1:{server.server_port}/v1",
+            "PI_ROOM_DIR": str(work),
+            "PI_ROOM_HOME": str(home),
+            "PI_ROOM_CGROUP_ROOT": str(croot),
+            "PI_ROOM_HOST_CPUS": "8",
+            "PI_ROOM_HOST_MEM_BYTES": str(16 * 1024 ** 3),
+        }
+        r = subprocess.run([str(kit / "bin" / "pi-room"), str(prompt)], capture_output=True, text=True, timeout=30, env=env)
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        assert len(captured) == 4
+        assert "<execution_hygiene>" in str(captured[0]["messages"][0]["content"])
+        tool_msgs = [m for m in captured[-1]["messages"] if m.get("role") == "tool"]
+        assert len(tool_msgs) == 3
+        write_out, read_out, bash_out = (str(m["content"]) for m in tool_msgs)
+        assert "[pi: tool=" in write_out and "cpu_limit=2/8 | mem_limit=512MiB]" in write_out
+        assert read_out == "alpha\nbeta\n"
+        assert "[pi:" not in read_out
+        assert "ok\n[pi: tool=" in bash_out and "cpu_limit=2/8 | mem_limit=512MiB]" in bash_out
+
+        # Now verify PI_ROOM_NO_PROMPT_HYGIENE=1 removes APPEND_SYSTEM.md and omits <execution_hygiene>
+        captured.clear()
+        env_no_hygiene = {**env, "PI_ROOM_NO_PROMPT_HYGIENE": "1"}
+        r2 = subprocess.run([str(kit / "bin" / "pi-room"), str(prompt)], capture_output=True, text=True, timeout=30, env=env_no_hygiene)
+        assert r2.returncode == 0, (r2.stdout, r2.stderr)
+        assert "<execution_hygiene>" not in str(captured[0]["messages"][0]["content"])
+        assert not (home / "agent" / "APPEND_SYSTEM.md").exists()
+    finally:
+        server.shutdown()
+
+
 def test_launcher_lowers_thinking_during_live_compaction_and_restores(tmp_path):
     pi_pkg = find_stock_pi_package()
     if pi_pkg is None:
@@ -648,10 +955,10 @@ def test_launcher_lowers_thinking_during_live_compaction_and_restores(tmp_path):
 
     assert r.returncode == 0, (r.stdout, r.stderr)
     assert len(captured) == 4
-    assert (captured[0].get("reasoning_effort"), captured[0].get("thinking_budget_tokens")) == ("xhigh", 12288)
-    assert (captured[1].get("reasoning_effort"), captured[1].get("thinking_budget_tokens")) == ("xhigh", 12288)
+    assert (captured[0].get("reasoning_effort"), captured[0].get("thinking_budget_tokens")) == ("xhigh", 8192)
+    assert (captured[1].get("reasoning_effort"), captured[1].get("thinking_budget_tokens")) == ("xhigh", 8192)
     assert (captured[2].get("reasoning_effort"), captured[2].get("thinking_budget_tokens")) == ("low", 2048)
-    assert (captured[3].get("reasoning_effort"), captured[3].get("thinking_budget_tokens")) == ("xhigh", 12288)
+    assert (captured[3].get("reasoning_effort"), captured[3].get("thinking_budget_tokens")) == ("xhigh", 8192)
     assert "Recovered after compaction" in r.stdout
 
 
@@ -672,7 +979,12 @@ def test_the_build_lays_this_folders_launcher_over_the_runtime_without_touching_
     args = (out / "args").read_text().split()
     assert args[:2] == ["kit", "dir"] and args[3:] == ["--name", "pi-trial"] and not Path(args[2]).exists()
     assert (out / "kit" / "bin" / "pi-room").read_text() == (KIT / "bin" / "pi-room").read_text()
-    assert (out / "kit" / "lib" / "pi-room-run.mjs").is_file() and (out / "kit" / "lib" / "pi-room-guard.mjs").is_file() and (out / "kit" / "node" / "bin" / "node").read_text() == "n"
+    assert (
+        (out / "kit" / "lib" / "pi-room-run.mjs").is_file()
+        and (out / "kit" / "lib" / "pi-room-guard.mjs").is_file()
+        and (out / "kit" / "lib" / "APPEND_SYSTEM.md").is_file()
+        and (out / "kit" / "node" / "bin" / "node").read_text() == "n"
+    )
     assert (src / "bin" / "pi-room").read_text() == "stale" and not (src / "lib").exists()
 
 

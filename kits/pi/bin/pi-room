@@ -28,7 +28,7 @@ const posInt = (v, d) => {
 };
 const ctx = posInt(rawCtx, 98304);
 const maxTokens = posInt(rawMax, 32768);
-const thinkBudget = posInt(rawThink, 12288);
+const thinkBudget = posInt(rawThink, 8192);
 const compat = {
   thinkingFormat: "openai",
   supportsReasoningEffort: true,
@@ -69,6 +69,11 @@ const settings = {
 fs.writeFileSync(path.join(dir, "models.json"), JSON.stringify(models, null, 2) + "\n");
 fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(settings, null, 2) + "\n");
 ' "$PI_CODING_AGENT_DIR" "$url" "$model" "${PI_ROOM_CTX:-${HC_MODEL_CTX:-}}" "${PI_ROOM_MAX_TOKENS:-}" "${PI_ROOM_THINK_BUDGET:-}"
+if [ "${PI_ROOM_NO_PROMPT_HYGIENE:-0}" != "1" ] && [ -f "$K/lib/APPEND_SYSTEM.md" ]; then
+  cp "$K/lib/APPEND_SYSTEM.md" "$PI_CODING_AGENT_DIR/APPEND_SYSTEM.md"
+else
+  rm -f "$PI_CODING_AGENT_DIR/APPEND_SYSTEM.md"
+fi
 dir="${PI_ROOM_DIR:-/workspace}"
 shopt -s nullglob; entries=("$dir"/*)
 if [ ${#entries[@]} -eq 1 ] && [ -d "${entries[0]}" ]; then
