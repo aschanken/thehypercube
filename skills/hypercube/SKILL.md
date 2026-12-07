@@ -144,7 +144,7 @@ What in-room needs when you assemble it by hand (what an agent file says for you
   already the sandbox; turn it off in the launcher (LocalLad: `LOCALLAD_SANDBOX=off`). With a new harness, try one room first.
 - **A line to the model** (the room is offline). Recommended: `--model-log http://127.0.0.1:<port>`, a recording
   pass-through; the agent gets `HC_MODEL_URL` (OpenAI base ending `/v1`, reached as `model-host` in the room) and
-  `HC_MODEL_BASE`, and every call lands in `model.jsonl`. Or `--agent-relay <port>`: the room reaches
+  `HC_MODEL_BASE` (plus `HC_MODEL_ID` and `HC_MODEL_CTX` when a local server reports them), and every call lands in `model.jsonl`. Or `--agent-relay <port>`: the room reaches
   `http://model-host:<port>/v1` directly, which needs the server listening on an address Docker can reach, not only
   127.0.0.1. Don't change how a model server listens without asking the owner. For a commercial API,
   `--agent-allow api.anthropic.com` opens that host only, through the logged proxy. Hypercube never starts a model

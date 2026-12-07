@@ -884,7 +884,8 @@ the console launch it stands for; a campaign refuses an agent that is not instal
 `agent install --build`, and from the Dock only for stock agents.
 
 In the room the launcher gets `HC_MODEL_URL` and `HC_MODEL_BASE` (the model recorder) and `HC_MODEL_ID`, the model
-the server says it serves, asked on the host so the agent need not ask. `hypercube agent show <id>` prints the launch
+the server says it serves, and `HC_MODEL_CTX` (the context window a local `/props` endpoint reports, when present), asked
+on the host so the agent need not ask. `hypercube agent show <id>` prints the launch
 and the `hc-launch` an agent stands for.
 
 ## Presets as files

@@ -119,6 +119,30 @@ def served_model(url: str, timeout: float = 3.0) -> tuple[str | None, str]:
         return None, f"{type(reason).__name__}: {reason}" if not isinstance(reason, str) else reason
 
 
+def served_context(url: str, timeout: float = 3.0) -> tuple[int | None, str]:
+    """(the context size a llama.cpp server reports on /props, what was seen). None when nothing answers or no positive
+    integer n_ctx is reported. Never through a proxy."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        parts = urllib.parse.urlsplit(url)
+        props = f"{parts.scheme}://{parts.netloc}/props"
+        with opener.open(urllib.request.Request(props, headers={"User-Agent": "hypercube-model-watch"}), timeout=timeout) as r:
+            data = json.loads(r.read(1_000_000).decode("utf-8", "replace"))
+        n_ctx = (
+            (data.get("default_generation_settings") or {}).get("n_ctx")
+            if isinstance(data, dict) and isinstance(data.get("default_generation_settings"), dict)
+            else (data.get("n_ctx") if isinstance(data, dict) else None)
+        )
+        if isinstance(n_ctx, int) and not isinstance(n_ctx, bool) and n_ctx > 0:
+            return n_ctx, "answers"
+        return None, "answers, but reports no context size"
+    except urllib.error.HTTPError as e:
+        return None, f"HTTP {e.code}" + (" (still loading its model)" if e.code == 503 else "")
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
+        reason = getattr(e, "reason", e)
+        return None, f"{type(reason).__name__}: {reason}" if not isinstance(reason, str) else reason
+
+
 class Watch:
     """Probes one model server from a thread for as long as a `hypercube run` process lives.
 

@@ -171,3 +171,31 @@ def test_calibration_calls_keep_the_upstreams_scheme_port_and_path():
     assert isinstance(c, http.client.HTTPSConnection) and (c.host, c.port, prefix) == ("models.example.com", 443, "/proxy")
     c, prefix = _connect("http://127.0.0.1:8080", 5)
     assert type(c) is http.client.HTTPConnection and (c.port, prefix) == (8080, "")
+
+
+def test_summarize_normalizes_openai_and_anthropic_cache_tokens(tmp_path):
+    from hypercube.modellog import summarize
+    lines = [
+        # OpenAI: prompt_tokens=100 includes cached_tokens=60
+        {"tag": "planner", "path": "/v1/chat/completions", "latency_s": 1.2,
+         "response": {"usage": {"prompt_tokens": 100, "completion_tokens": 20,
+                                "prompt_tokens_details": {"cached_tokens": 60}}},
+         "usage": {"in": 100, "out": 20, "cache_read": 60, "cache_write": None}},
+        # Anthropic: input_tokens=100 is already uncached; cache_read=60, cache_write=5
+        {"tag": "builder", "path": "/v1/messages", "latency_s": 0.8,
+         "response": {"usage": {"input_tokens": 100, "output_tokens": 20,
+                                "cache_read_input_tokens": 60, "cache_creation_input_tokens": 5}},
+         "usage": {"in": 100, "out": 20, "cache_read": 60, "cache_write": 5}},
+    ]
+    (tmp_path / "model.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
+    s = summarize(tmp_path)
+    assert s["calls"] == 2
+    assert s["tokens_in"] == 200
+    assert s["tokens_out"] == 40
+    assert s["cache_read"] == 120
+    assert s["cache_write"] == 5
+    assert s["input_uncached"] == 140
+    assert s["by_tag"]["planner"]["input_uncached"] == 40
+    assert s["by_tag"]["planner"]["cache_read"] == 60
+    assert s["by_tag"]["builder"]["input_uncached"] == 100
+    assert s["by_tag"]["builder"]["cache_write"] == 5

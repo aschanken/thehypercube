@@ -16,7 +16,7 @@ agent's id is refused rather than shadowing it.
       args: {thinking: xhigh}        # defaults; a preset may override them
       home: /tmp/agent-home          # HOME for the agent (the kit is read-only); files are written under it
       workdir: project               # workspace (/workspace) or project (the one project folder inside it)
-      env: {SOME_OFFLINE: "1"}       # ${HC_MODEL_URL}, ${HC_MODEL_BASE}, ${HC_MODEL_ID} and ${HOME} are filled in
+      env: {SOME_OFFLINE: "1"}       # ${HC_MODEL_URL}, ${HC_MODEL_BASE}, ${HC_MODEL_ID}, ${HC_MODEL_CTX} and ${HOME} are filled in
       files: {.config/agent.json: '{"baseUrl": "${HC_MODEL_URL}"}'}
     model: {protocol: openai}        # openai, anthropic, or none
     needs_env: []                    # names of variables passed through from the control room, never values
@@ -78,7 +78,7 @@ NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 ARG = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 ARG_VALUE = re.compile(r"^[A-Za-z0-9._:/=+@,%-]{1,128}$")
 FILLED = ("prompt_file", "prompt", "workdir", "bin")     # what the console fills in at the start of a run
-EXPAND = re.compile(r"\$\{(HC_MODEL_URL|HC_MODEL_BASE|HC_MODEL_ID|HOME)\}")
+EXPAND = re.compile(r"\$\{(HC_MODEL_URL|HC_MODEL_BASE|HC_MODEL_ID|HC_MODEL_CTX|HOME)\}")
 EXACT = re.compile(r"^(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*@\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
 HOST_NAME = re.compile(r"^[A-Za-z0-9*]([A-Za-z0-9.*-]{0,251}[A-Za-z0-9])?$")
 RELAY = re.compile(r"^\d{1,5}(=[A-Za-z0-9.-]{1,253}:\d{1,5})?$")
@@ -386,7 +386,7 @@ def launch(a: Agent, given_args: dict | None = None) -> dict:
 
 
 def _sh(value) -> str:
-    """A value for bash: literal, except ${HC_MODEL_URL}, ${HC_MODEL_BASE}, ${HC_MODEL_ID} and ${HOME}."""
+    """A value for bash: literal, except ${HC_MODEL_URL}, ${HC_MODEL_BASE}, ${HC_MODEL_ID}, ${HC_MODEL_CTX} and ${HOME}."""
     text, out, at = str(value), [], 0
     for m in EXPAND.finditer(text):
         if m.start() > at:

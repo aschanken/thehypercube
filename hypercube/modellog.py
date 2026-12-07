@@ -344,7 +344,8 @@ class ModelRecorder:
 
 
 def summarize(run_dir: Path) -> dict | None:
-    """metrics.json's model.calls / tokens_in / tokens_out / seconds / errors / by_tag, from model.jsonl."""
+    """metrics.json's model.calls / tokens_in / tokens_out / cache_read / cache_write / input_uncached / seconds /
+    errors / by_tag, from model.jsonl."""
     p = Path(run_dir) / "model.jsonl"
     if not p.exists():
         return None
@@ -357,16 +358,30 @@ def summarize(run_dir: Path) -> dict | None:
     by_tag: dict[str, dict] = {}
     for c in calls:
         row = by_tag.setdefault(c.get("tag") or "(untagged)",
-                                {"calls": 0, "tokens_in": 0, "tokens_out": 0, "seconds": 0.0, "errors": 0})
+                                {"calls": 0, "tokens_in": 0, "tokens_out": 0, "cache_read": 0,
+                                 "cache_write": 0, "input_uncached": 0, "seconds": 0.0, "errors": 0})
         u = c.get("usage") or {}
+        raw_in = u.get("in") or 0
+        cr = u.get("cache_read") or 0
+        cw = u.get("cache_write") or 0
+        resp_u = (c.get("response") or {}).get("usage") if isinstance(c.get("response"), dict) else None
+        is_anthropic = (
+            (isinstance(resp_u, dict) and "input_tokens" in resp_u and "prompt_tokens" not in resp_u)
+            or str(c.get("path") or "").split("?")[0].rstrip("/").endswith("/messages")
+        )
+        uncached_in = raw_in if is_anthropic else max(0, raw_in - cr)
         row["calls"] += 1
-        row["tokens_in"] += u.get("in") or 0
+        row["tokens_in"] += raw_in
         row["tokens_out"] += u.get("out") or 0
+        row["cache_read"] += cr
+        row["cache_write"] += cw
+        row["input_uncached"] += uncached_in
         row["seconds"] = round(row["seconds"] + (c.get("latency_s") or 0), 3)
         row["errors"] += 1 if c.get("error") else 0
     tot = lambda k: sum(r[k] for r in by_tag.values())  # noqa: E731
     return {"calls": len(calls), "tokens_in": tot("tokens_in"), "tokens_out": tot("tokens_out"),
-            "seconds": round(tot("seconds"), 2), "errors": tot("errors"),
+            "cache_read": tot("cache_read"), "cache_write": tot("cache_write"),
+            "input_uncached": tot("input_uncached"), "seconds": round(tot("seconds"), 2), "errors": tot("errors"),
             "by_tag": dict(sorted(by_tag.items(), key=lambda kv: -kv[1]["calls"]))}
 
 

@@ -415,8 +415,8 @@ def compute(run_dir: Path) -> dict:
         model["by_model_tag"] = rec["by_tag"]
         in_model_s = rec["seconds"]
         if not model["requests"]:
-            model.update({"requests": rec["calls"], "input": rec["tokens_in"], "output": rec["tokens_out"],
-                          "source": "recorder"})
+            model.update({"requests": rec["calls"], "input": rec["input_uncached"], "output": rec["tokens_out"],
+                          "cache_read": rec["cache_read"], "cache_write": rec["cache_write"], "source": "recorder"})
     model["total_tokens"] = model["input"] + model["output"] + model["cache_read"] + model["cache_write"]
     # Cache reads are cheap and dominate long agent loops; "fresh" tokens compare harnesses more fairly.
     model["fresh_tokens"] = model["input"] + model["output"] + model["cache_write"]
