@@ -469,6 +469,192 @@ def test_bash_timeout_guard_injects_default_and_preserves_explicit_timeout(env_v
     assert got["nonBash"] is None
 
 
+def run_guard_compaction(initial_level: str, events: list[str], extra_env: dict[str, str] | None = None,
+                         change_after_event: tuple[int, str] | None = None) -> dict:
+    guard_url = (KIT / "lib" / "pi-room-guard.mjs").as_uri()
+    script = f"""
+    const mod = await import({json.dumps(guard_url)});
+    const handlers = {{}};
+    let level = {json.dumps(initial_level)};
+    const setCalls = [];
+    mod.default({{
+      on: (name, fn) => {{ handlers[name] = fn; }},
+      getThinkingLevel: () => level,
+      setThinkingLevel: (next) => {{ level = next; setCalls.push(next); }},
+    }});
+    const events = {json.dumps(events)};
+    const changeAfter = {json.dumps(change_after_event)};
+    const levelsAfterEvents = [];
+    for (let i = 0; i < events.length; i++) {{
+      if (handlers[events[i]]) handlers[events[i]]({{}});
+      levelsAfterEvents.push(level);
+      if (changeAfter && changeAfter[0] === i) level = changeAfter[1];
+    }}
+    console.log(JSON.stringify({{
+      registeredCompact: Boolean(handlers.session_before_compact),
+      registeredToolCall: Boolean(handlers.tool_call),
+      finalLevel: level,
+      setCalls,
+      levelsAfterEvents,
+    }}));
+    """
+    env = {k: v for k, v in os.environ.items() if k not in ("PI_ROOM_BASH_TIMEOUT", "PI_ROOM_COMPACT_THINKING")}
+    if extra_env:
+        env.update(extra_env)
+    r = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=15, env=env)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+@pytest.mark.parametrize("restore_event", ["session_compact", "session_compact_failed", "turn_start"])
+def test_compaction_thinking_guard_lowers_and_restores_across_events(restore_event):
+    got = run_guard_compaction(
+        "xhigh",
+        ["session_before_compact", "session_before_compact", restore_event, "turn_start"],
+        change_after_event=(2, "medium"),
+    )
+    assert got["registeredCompact"] is True
+    assert got["levelsAfterEvents"][:3] == ["low", "low", "xhigh"]
+    assert got["setCalls"] == ["low", "xhigh"]
+    assert got["finalLevel"] == "medium"
+
+
+@pytest.mark.parametrize("initial,env_val,expected_during,expected_calls,expected_registered", [
+    ("low", None, "low", [], True),
+    ("minimal", None, "minimal", [], True),
+    ("off", None, "off", [], True),
+    ("medium", None, "low", ["low", "medium"], True),
+    ("high", None, "low", ["low", "high"], True),
+    ("xhigh", "", "low", ["low", "xhigh"], True),
+    ("xhigh", "minimal", "minimal", ["minimal", "xhigh"], True),
+    ("low", "high", "low", [], True),
+    ("xhigh", "0", "xhigh", [], False),
+    ("xhigh", "bogus", "xhigh", [], False),
+])
+def test_compaction_thinking_guard_preserves_lower_or_equal_levels_and_respects_env(
+    initial, env_val, expected_during, expected_calls, expected_registered
+):
+    extra_env = {"PI_ROOM_COMPACT_THINKING": env_val} if env_val is not None else None
+    got = run_guard_compaction(initial, ["session_before_compact", "session_compact"], extra_env=extra_env)
+    assert got["registeredCompact"] is expected_registered
+    assert got["levelsAfterEvents"][0] == expected_during
+    assert got["finalLevel"] == initial
+    assert got["setCalls"] == expected_calls
+
+
+def test_compaction_and_bash_timeout_guards_toggle_independently():
+    no_bash = run_guard_compaction("xhigh", ["session_before_compact", "session_compact"],
+                                   extra_env={"PI_ROOM_BASH_TIMEOUT": "0"})
+    assert no_bash["registeredToolCall"] is False
+    assert no_bash["registeredCompact"] is True
+    assert no_bash["setCalls"] == ["low", "xhigh"]
+
+    no_compact = run_guard_compaction("xhigh", ["session_before_compact", "session_compact"],
+                                      extra_env={"PI_ROOM_COMPACT_THINKING": "0"})
+    assert no_compact["registeredToolCall"] is True
+    assert no_compact["registeredCompact"] is False
+    assert no_compact["setCalls"] == []
+
+
+def test_launcher_lowers_thinking_during_live_compaction_and_restores(tmp_path):
+    pi_pkg = find_stock_pi_package()
+    if pi_pkg is None:
+        pytest.skip("stock pi-coding-agent not installed locally")
+
+    captured = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if self.path == "/v1/models":
+                body = json.dumps({"data": [{"id": "mock-model"}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            req = json.loads(self.rfile.read(length))
+            captured.append(req)
+            idx = len(captured)
+            if idx == 2:
+                body = json.dumps({"error": {"message": "the request exceeds the available context size, try increasing it"}}).encode()
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            if idx == 1:
+                cmd = "yes 'abcdefg abcdefg abcdefg abcdefg abcdefg abcdefg' | head -n 900"
+                chunks = [
+                    {"id": "1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [
+                        {"index": 0, "id": "call_1", "type": "function", "function": {"name": "bash", "arguments": json.dumps({"command": cmd})}},
+                        {"index": 1, "id": "call_2", "type": "function", "function": {"name": "bash", "arguments": json.dumps({"command": cmd})}},
+                        {"index": 2, "id": "call_3", "type": "function", "function": {"name": "bash", "arguments": json.dumps({"command": cmd})}},
+                    ]}, "finish_reason": None}]},
+                    {"id": "1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
+                ]
+            elif idx == 3:
+                chunks = [
+                    {"id": "3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"role": "assistant", "content": "## Goal\nCompacted summary"}, "finish_reason": None}]},
+                    {"id": "3", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+                ]
+            else:
+                chunks = [
+                    {"id": "4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Recovered after compaction"}, "finish_reason": None}]},
+                    {"id": "4", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+                ]
+            for chunk in chunks:
+                self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        kit = tmp_path / "kit"
+        shutil.copytree(KIT, kit)
+        (kit / "node" / "bin").mkdir(parents=True)
+        (kit / "node" / "bin" / "node").symlink_to(NODE)
+        pi_dst = kit / "pi" / "node_modules" / "@earendil-works" / "pi-coding-agent"
+        pi_dst.parent.mkdir(parents=True)
+        pi_dst.symlink_to(pi_pkg)
+        work = tmp_path / "work"
+        work.mkdir()
+        prompt = tmp_path / "prompt.txt"
+        prompt.write_text("Compact and recover")
+        home = tmp_path / "home"
+        env = {
+            **os.environ,
+            "HC_MODEL_URL": f"http://127.0.0.1:{server.server_port}/v1",
+            "PI_ROOM_DIR": str(work),
+            "PI_ROOM_HOME": str(home),
+        }
+        r = subprocess.run([str(kit / "bin" / "pi-room"), str(prompt)], capture_output=True, text=True, timeout=30, env=env)
+    finally:
+        server.shutdown()
+
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    assert len(captured) == 4
+    assert (captured[0].get("reasoning_effort"), captured[0].get("thinking_budget_tokens")) == ("xhigh", 12288)
+    assert (captured[1].get("reasoning_effort"), captured[1].get("thinking_budget_tokens")) == ("xhigh", 12288)
+    assert (captured[2].get("reasoning_effort"), captured[2].get("thinking_budget_tokens")) == ("low", 2048)
+    assert (captured[3].get("reasoning_effort"), captured[3].get("thinking_budget_tokens")) == ("xhigh", 12288)
+    assert "Recovered after compaction" in r.stdout
+
+
 def test_the_build_lays_this_folders_launcher_over_the_runtime_without_touching_the_source(tmp_path):
     src = tmp_path / "src"
     for rel, text in {"node/bin/node": "n", "pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js": "c",
