@@ -1,0 +1,21 @@
+CEILINGS
+
+Every cell has one letter painted on its ceiling. We could see into most of them with a mirror on a pole,
+and the builders' drawings gave us the rest. They spell nothing. I have checked twice.        Ines
+
+    cell  0  (0000)   T
+    cell  1  (0001)   H
+    cell  2  (0010)   N
+    cell  3  (0011)   O
+    cell  4  (0100)   R
+    cell  5  (0101)   E
+    cell  6  (0110)   X
+    cell  7  (0111)   E
+    cell  8  (1000)   S
+    cell  9  (1001)   H
+    cell 10  (1010)   O
+    cell 11  (1011)   I
+    cell 12  (1100)   L
+    cell 13  (1101)   D
+    cell 14  (1110)   T
+    cell 15  (1111)   S

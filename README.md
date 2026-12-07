@@ -131,12 +131,21 @@ campaign ends, the Warden files its report.
 | `euler-sudoku` | algorithm | Project Euler 96 at scale: 63 hidden sudokus (one anti-backtracking, two unsolvable) in 30 s |
 | `euler-monopoly` | algorithm | Project Euler 84 generalised: exact modal squares for hidden dice sizes, full jail, doubles and card rules |
 | `build-a-room` | build | author a room of your own from a template; it is then proven for real (idle fails, reference passes, decoy fails) |
+| `escape-waking-cell` | puzzle | escape room, easy: three hatches, each code worked out from a previous occupant's notes (a mirrored serial, a night in a log, a shifted letter) |
+| `escape-clockwork-wing` | puzzle | escape room, medium: four hatches; a roster against a transit log, one prime among liars, a Vigenère memo, a million ticks of a lamp ring, the inspector's tags |
+| `escape-folding-vault` | puzzle | escape room, hard: a sixteen-cell tesseract; a constraint search for the trapped cells, a recording undone in layers, a tape machine with a bent tooth, tubes that lie, a word on the ceilings |
 | `antechamber` | ops | room 0, left out of `all`: copy the code on the wall to the door. It proves a preset reaches a room and its agent acts |
 
 Each task folder holds `task.yaml` (the spec, validated against `hypercube/schema/task.schema.json`),
 `prompt.md` (what the agent sees), `env/` (the image), optional `fixtures/` and `services/`, and two
 folders the agent never sees: `grader/` and `solution/`. Graders and the reference solution are copied
 into the sandbox only after the agent has stopped.
+
+The three escape rooms (16 to 18) share one mechanism, `cube.py`: every cell but the first is sealed in
+`/workspace/vault/` with its hatch's code, so a cell can only be read by working the code out, and a hatch that opens
+stamps `/workspace/logbook.json` with a stamp from behind it. The grader checks the stamps and nothing else. A room's
+cells are written in the clear in `solution/blueprint.py`, which computes each code from the clues, asserts that each
+puzzle has one answer, and rebuilds `fixtures/`; edit the blueprint, never the fixtures.
 
 `talent-mode` needs read access to the Talent repository (see [Setup](#setup)). Every room's start state, prompt and
 checks are fixed and versioned, and `hypercube validate` proves each one before it is used.
