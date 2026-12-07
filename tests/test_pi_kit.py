@@ -106,6 +106,30 @@ def test_file_tools_name_the_file_and_a_long_write_shows_signs_of_life(tmp_path)
     assert "x" * 100 not in r.stdout
 
 
+def test_ls_grep_and_find_calls_are_formatted_readably(tmp_path):
+    body = (
+        "emit({type:'tool_execution_start', toolCallId:'1', toolName:'ls', args:{path:'src'}});\n"
+        "emit({type:'tool_execution_start', toolCallId:'2', toolName:'ls', args:{}});\n"
+        "emit({type:'tool_execution_start', toolCallId:'3', toolName:'grep', args:{pattern:'TODO', path:'src'}});\n"
+        "emit({type:'tool_execution_start', toolCallId:'4', toolName:'grep', args:{pattern:'TODO'}});\n"
+        "emit({type:'tool_execution_start', toolCallId:'5', toolName:'find', args:{pattern:'*.py', path:'tests'}});\n"
+        "emit({type:'tool_execution_start', toolCallId:'6', toolName:'find', args:{}});\n"
+    )
+    r = run(tmp_path, body)
+    assert r.returncode == 0, r.stderr
+    shown = re.sub(r"\x1b\[[0-9;]*m", "", r.stdout)
+    for expected in (
+        "▶ ls  src",
+        "▶ ls  .",
+        "▶ grep  TODO in src",
+        "▶ grep  TODO",
+        "▶ find  *.py in tests",
+        "▶ find  .",
+    ):
+        assert expected in shown, (expected, shown)
+    assert "{" not in shown
+
+
 def test_long_output_keeps_its_head_and_tail(tmp_path):
     text = "\n".join(f"line {i}" for i in range(200)) + "\n" + "y" * 5000
     r = run(tmp_path, "emit({type:'tool_execution_end', toolName:'bash', isError:true, result:{content:[{type:'text', text:" + json.dumps(text) + "}]}});\n")
@@ -170,25 +194,159 @@ def test_a_signal_is_passed_on_to_pi(tmp_path):
     assert p.returncode == 143 and b"pi got it" in out
 
 
-def test_the_launcher_starts_pi_in_json_mode_through_the_runner(tmp_path):
+def launch_room(tmp_path: Path, extra_env: dict | None = None, model: str = "m"):
     kit = tmp_path / "kit"
-    shutil.copytree(KIT, kit)
-    (kit / "node" / "bin").mkdir(parents=True)
-    (kit / "node" / "bin" / "node").symlink_to(NODE)
-    cli = kit / "pi" / "node_modules" / "@earendil-works" / "pi-coding-agent" / "dist" / "bundle" / "cli.js"
-    cli.parent.mkdir(parents=True)
-    (cli.parent / "package.json").write_text('{"type": "module"}')
-    cli.write_text("process.stdout.write(JSON.stringify({type:'message_update', assistantMessageEvent:{type:'text_delta', contentIndex:0, delta:process.argv.slice(2).join(' ')}}) + '\\n');\n")
+    if not kit.exists():
+        shutil.copytree(KIT, kit)
+        (kit / "node" / "bin").mkdir(parents=True)
+        (kit / "node" / "bin" / "node").symlink_to(NODE)
+        cli = kit / "pi" / "node_modules" / "@earendil-works" / "pi-coding-agent" / "dist" / "bundle" / "cli.js"
+        cli.parent.mkdir(parents=True)
+        (cli.parent / "package.json").write_text('{"type": "module"}')
+        cli.write_text("process.stdout.write(JSON.stringify({type:'message_update', assistantMessageEvent:{type:'text_delta', contentIndex:0, delta:process.argv.slice(2).join(' ')}}) + '\\n');\n")
     work = tmp_path / "work"
-    work.mkdir()
+    work.mkdir(exist_ok=True)
     prompt = tmp_path / "prompt.txt"
     prompt.write_text("Fix it")
-    env = {**os.environ, "HC_MODEL_URL": "http://model-host:1/v1", "PI_ROOM_MODEL": "m", "PI_ROOM_DIR": str(work), "PI_ROOM_HOME": str(tmp_path / "home")}
+    home = tmp_path / "home"
+    env = {**os.environ, "HC_MODEL_URL": "http://model-host:1/v1", "PI_ROOM_MODEL": model,
+           "PI_ROOM_DIR": str(work), "PI_ROOM_HOME": str(home)}
+    for k in ("PI_ROOM_CTX", "HC_MODEL_CTX", "PI_ROOM_MAX_TOKENS", "PI_ROOM_THINK_BUDGET"):
+        env.pop(k, None)
+    if extra_env:
+        env.update(extra_env)
     r = subprocess.run([str(kit / "bin" / "pi-room"), str(prompt)], capture_output=True, text=True, timeout=30, env=env)
+    models = json.loads((home / "agent" / "models.json").read_text())
+    settings = json.loads((home / "agent" / "settings.json").read_text())
+    return r, kit, models, settings
+
+
+def test_the_launcher_starts_pi_in_json_mode_through_the_runner(tmp_path):
+    r, kit, models, settings = launch_room(tmp_path)
     assert r.returncode == 0, r.stderr
-    assert "--thinking xhigh" in r.stdout and "--mode json -p Fix it" in r.stdout
-    models = json.loads((tmp_path / "home" / "agent" / "models.json").read_text())
-    assert models["providers"]["room"]["baseUrl"] == "http://model-host:1/v1"
+    guard = str(kit / "lib" / "pi-room-guard.mjs")
+    assert f"--thinking xhigh --no-extensions -e {guard}" in r.stdout
+    assert "--mode json -p Fix it" in r.stdout
+
+    expected_compat = {
+        "thinkingFormat": "openai",
+        "supportsReasoningEffort": True,
+        "supportsDeveloperRole": False,
+        "thinkingTokenBudgetField": "thinking_budget_tokens",
+    }
+    cost = {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
+    assert models["providers"]["room"] == {
+        "name": "room llama.cpp",
+        "baseUrl": "http://model-host:1/v1",
+        "api": "openai-completions",
+        "apiKey": "none",
+        "compat": expected_compat,
+        "models": [{
+            "id": "m",
+            "name": "m",
+            "reasoning": True,
+            "thinkingLevelMap": {"minimal": "minimal", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max"},
+            "contextWindow": 98304,
+            "maxTokens": 32768,
+            "cost": cost,
+        }],
+    }
+    assert models["providers"]["room-compact"] == {
+        "name": "room llama.cpp compactor",
+        "baseUrl": "http://model-host:1/v1",
+        "api": "openai-completions",
+        "apiKey": "none",
+        "compat": expected_compat,
+        "models": [{
+            "id": "m",
+            "name": "m (compact)",
+            "reasoning": True,
+            "thinkingLevelMap": {"minimal": "low", "low": "low", "medium": "low", "high": "low", "xhigh": "low", "max": "low"},
+            "contextWindow": 98304,
+            "maxTokens": 8192,
+            "cost": cost,
+        }],
+    }
+    assert settings == {
+        "quietStartup": True,
+        "defaultTools": ["+ls", "+grep", "+find"],
+        "thinkingBudgets": {"minimal": 1024, "low": 2048, "medium": 6144, "high": 12288},
+        "compaction": {
+            "enabled": True,
+            "reserveTokens": 16384,
+            "keepRecentTokens": 24000,
+            "modelOverrides": {"room/m": "room-compact/m"},
+        },
+    }
+
+
+@pytest.mark.parametrize("extra_env,exp_ctx,exp_max,exp_think", [
+    ({"HC_MODEL_CTX": "81920"}, 81920, 32768, 12288),
+    ({"PI_ROOM_CTX": "", "HC_MODEL_CTX": "81920"}, 81920, 32768, 12288),
+    ({"PI_ROOM_CTX": "65536", "HC_MODEL_CTX": "81920"}, 65536, 32768, 12288),
+    ({"PI_ROOM_CTX": "bad", "HC_MODEL_CTX": "81920"}, 98304, 32768, 12288),
+    ({"PI_ROOM_CTX": "0", "PI_ROOM_MAX_TOKENS": "0", "PI_ROOM_THINK_BUDGET": "-5"}, 98304, 32768, 12288),
+    ({"PI_ROOM_MAX_TOKENS": "16384", "PI_ROOM_THINK_BUDGET": "8192"}, 98304, 16384, 8192),
+    ({"PI_ROOM_MAX_TOKENS": "not-a-num", "PI_ROOM_THINK_BUDGET": "12.5"}, 98304, 32768, 12288),
+])
+def test_launcher_resolves_numeric_env_settings_with_safe_fallbacks(tmp_path, extra_env, exp_ctx, exp_max, exp_think):
+    r, _, models, settings = launch_room(tmp_path, extra_env=extra_env)
+    assert r.returncode == 0, r.stderr
+    assert models["providers"]["room"]["models"][0]["contextWindow"] == exp_ctx
+    assert models["providers"]["room-compact"]["models"][0]["contextWindow"] == exp_ctx
+    assert models["providers"]["room"]["models"][0]["maxTokens"] == exp_max
+    assert models["providers"]["room-compact"]["models"][0]["maxTokens"] == 8192
+    assert settings["thinkingBudgets"]["high"] == exp_think
+
+
+def test_launcher_escapes_special_characters_in_model_name(tmp_path):
+    weird = 'org/qwen-"test"\\v1'
+    r, _, models, settings = launch_room(tmp_path, model=weird)
+    assert r.returncode == 0, r.stderr
+    assert models["providers"]["room"]["models"][0]["id"] == weird
+    assert models["providers"]["room-compact"]["models"][0]["name"] == f"{weird} (compact)"
+    assert settings["compaction"]["modelOverrides"] == {f"room/{weird}": f"room-compact/{weird}"}
+
+
+@pytest.mark.parametrize("env_val,expected_timeout", [
+    (None, 300),
+    ("", 300),
+    ("120", 120),
+    ("0", None),
+    ("-5", None),
+    ("abc", None),
+])
+def test_bash_timeout_guard_injects_default_and_preserves_explicit_timeout(env_val, expected_timeout):
+    guard_url = (KIT / "lib" / "pi-room-guard.mjs").as_uri()
+    script = f"""
+    const mod = await import({json.dumps(guard_url)});
+    const handlers = {{}};
+    mod.default({{ on: (name, fn) => {{ handlers[name] = fn; }} }});
+    const omitted = {{ toolName: 'bash', input: {{ command: 'sleep 1' }} }};
+    const explicit = {{ toolName: 'bash', input: {{ command: 'sleep 1', timeout: 45 }} }};
+    const nonBash = {{ toolName: 'read', input: {{ path: 'a.txt' }} }};
+    if (handlers.tool_call) {{
+      handlers.tool_call(omitted);
+      handlers.tool_call(explicit);
+      handlers.tool_call(nonBash);
+    }}
+    console.log(JSON.stringify({{
+      registered: Boolean(handlers.tool_call),
+      omitted: omitted.input.timeout ?? null,
+      explicit: explicit.input.timeout ?? null,
+      nonBash: nonBash.input.timeout ?? null,
+    }}));
+    """
+    env = {k: v for k, v in os.environ.items() if k != "PI_ROOM_BASH_TIMEOUT"}
+    if env_val is not None:
+        env["PI_ROOM_BASH_TIMEOUT"] = env_val
+    r = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=15, env=env)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got["registered"] is (expected_timeout is not None)
+    assert got["omitted"] == expected_timeout
+    assert got["explicit"] == 45
+    assert got["nonBash"] is None
 
 
 def test_the_build_lays_this_folders_launcher_over_the_runtime_without_touching_the_source(tmp_path):
@@ -208,7 +366,7 @@ def test_the_build_lays_this_folders_launcher_over_the_runtime_without_touching_
     args = (out / "args").read_text().split()
     assert args[:2] == ["kit", "dir"] and args[3:] == ["--name", "pi-trial"] and not Path(args[2]).exists()
     assert (out / "kit" / "bin" / "pi-room").read_text() == (KIT / "bin" / "pi-room").read_text()
-    assert (out / "kit" / "lib" / "pi-room-run.mjs").is_file() and (out / "kit" / "node" / "bin" / "node").read_text() == "n"
+    assert (out / "kit" / "lib" / "pi-room-run.mjs").is_file() and (out / "kit" / "lib" / "pi-room-guard.mjs").is_file() and (out / "kit" / "node" / "bin" / "node").read_text() == "n"
     assert (src / "bin" / "pi-room").read_text() == "stale" and not (src / "lib").exists()
 
 
@@ -295,12 +453,26 @@ def fake_node_release(tmp_path: Path) -> tuple[str, str]:
 LINUX_X86 = pytest.mark.skipif((platform.system(), platform.machine()) != ("Linux", "x86_64"), reason="fetch.sh is for linux x86_64")
 
 
+def fake_tool_release(tmp_path: Path, binary: str, folder: str) -> tuple[str, str]:
+    top = tmp_path / "release" / folder
+    top.mkdir(parents=True)
+    bin_path = top / binary
+    bin_path.write_text(f"#!/bin/sh\necho {binary}\n")
+    bin_path.chmod(0o755)
+    archive = tmp_path / f"{binary}.tar.gz"
+    subprocess.run(["tar", "-czf", str(archive), "-C", str(top.parent), top.name], check=True)
+    return archive.as_uri(), hashlib.sha256(archive.read_bytes()).hexdigest()
+
+
 def fetch(tmp_path: Path, **over) -> subprocess.CompletedProcess:
     url, digest = fake_node_release(tmp_path)
+    rg_url, rg_digest = fake_tool_release(tmp_path, "rg", "ripgrep-16.0.0-x86_64-unknown-linux-musl")
+    fd_url, fd_digest = fake_tool_release(tmp_path, "fd", "fd-v10.5.2-x86_64-unknown-linux-musl")
     lib = tmp_path / "libatomic.so.1"
     lib.write_text("lib")
     env = {**os.environ, "PI_KIT_SRC": str(tmp_path / "cache" / "pi"), "PI_KIT_NODE_URL": url,
-           "PI_KIT_NODE_SHA256": digest, "PI_KIT_LIBATOMIC": str(lib), **over}
+           "PI_KIT_NODE_SHA256": digest, "PI_KIT_RG_URL": rg_url, "PI_KIT_RG_SHA256": rg_digest,
+           "PI_KIT_FD_URL": fd_url, "PI_KIT_FD_SHA256": fd_digest, "PI_KIT_LIBATOMIC": str(lib), **over}
     return subprocess.run([str(KIT / "fetch.sh")], capture_output=True, text=True, timeout=60, env=env)
 
 
@@ -314,15 +486,22 @@ def test_fetch_lays_out_the_runtime_the_build_expects(tmp_path):
     assert r.returncode == 0, r.stderr
     src = tmp_path / "cache" / "pi"
     assert (src / "node" / "bin" / "node").is_file() and (src / "node" / "extra-lib" / "libatomic.so.1").read_text() == "lib"
+    for tool in ("rg", "fd"):
+        tool_bin = src / "node" / "bin" / tool
+        assert tool_bin.is_file() and os.access(tool_bin, os.X_OK)
     assert (src / "pi" / "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js").is_file()
     assert (src / "pi" / "package-lock.json").read_text() == (KIT / "runtime" / "package-lock.json").read_text()
     assert (src / "pi" / "npm-args").read_text().split()[:1] == ["ci"] and "--ignore-scripts" in (src / "pi" / "npm-args").read_text()
-    assert (src / "VERSION").read_text().startswith("pi ")
+    version_text = (src / "VERSION").read_text()
+    assert version_text.startswith("pi ") and "rg 16.0.0, fd v10.5.2, fetched " in version_text
     assert [p.name for p in (tmp_path / "cache").iterdir()] == ["pi"]      # no staging folder left behind
 
 
 @LINUX_X86
-@pytest.mark.parametrize("over,words", [({"PI_KIT_NODE_SHA256": "0" * 64}, "checksum"), ({"FAKE_NPM_FAILS": "1"}, ""),
+@pytest.mark.parametrize("over,words", [({"PI_KIT_NODE_SHA256": "0" * 64}, "checksum"),
+                                        ({"PI_KIT_RG_SHA256": "0" * 64}, "checksum"),
+                                        ({"PI_KIT_FD_SHA256": "0" * 64}, "checksum"),
+                                        ({"FAKE_NPM_FAILS": "1"}, ""),
                                         ({"PI_KIT_LIBATOMIC": "/nowhere"}, "libatomic")])
 def test_a_fetch_that_fails_leaves_nothing_behind(tmp_path, over, words):
     r = fetch(tmp_path, **over)

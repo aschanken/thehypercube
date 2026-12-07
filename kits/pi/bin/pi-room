@@ -16,14 +16,76 @@ url="${HC_MODEL_URL:-${HC_MODEL_BASE:-}}"
 case "$url" in */v1|*/v1/) url="${url%/}";; *) url="${url%/}/v1";; esac
 model="${PI_ROOM_MODEL:-$("$K/node/bin/node" -e 'fetch(process.argv[1]+"/models").then(r=>r.json()).then(j=>console.log(j.data?.[0]?.id??"")).catch(()=>console.log(""))' "$url")}"
 [ -n "$model" ] || model=local
-cat > "$PI_CODING_AGENT_DIR/models.json" <<JSON
-{"providers":{"room":{"name":"room llama.cpp","baseUrl":"$url","api":"openai-completions","apiKey":"none",
- "compat":{"thinkingFormat":"openai","supportsReasoningEffort":true},
- "models":[{"id":"$model","name":"$model","reasoning":true,
-  "thinkingLevelMap":{"minimal":null,"low":"low","medium":"medium","high":null,"xhigh":"xhigh","max":null},
-  "contextWindow":${PI_ROOM_CTX:-98304},"maxTokens":32768,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}}]}}}
-JSON
-echo '{"quietStartup":true}' > "$PI_CODING_AGENT_DIR/settings.json"
+"$K/node/bin/node" -e '
+const fs = require("node:fs");
+const path = require("node:path");
+const [dir, url, model, rawCtx, rawMax, rawThink] = process.argv.slice(1);
+const posInt = (v, d) => {
+  const s = String(v ?? "").trim();
+  if (!/^\d+$/.test(s)) return d;
+  const n = Number(s);
+  return Number.isSafeInteger(n) && n > 0 ? n : d;
+};
+const ctx = posInt(rawCtx, 98304);
+const maxTokens = posInt(rawMax, 32768);
+const thinkBudget = posInt(rawThink, 12288);
+const compat = {
+  thinkingFormat: "openai",
+  supportsReasoningEffort: true,
+  supportsDeveloperRole: false,
+  thinkingTokenBudgetField: "thinking_budget_tokens",
+};
+const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+const models = {
+  providers: {
+    room: {
+      name: "room llama.cpp",
+      baseUrl: url,
+      api: "openai-completions",
+      apiKey: "none",
+      compat,
+      models: [{
+        id: model,
+        name: model,
+        reasoning: true,
+        thinkingLevelMap: { minimal: "minimal", low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" },
+        contextWindow: ctx,
+        maxTokens,
+        cost,
+      }],
+    },
+    "room-compact": {
+      name: "room llama.cpp compactor",
+      baseUrl: url,
+      api: "openai-completions",
+      apiKey: "none",
+      compat,
+      models: [{
+        id: model,
+        name: `${model} (compact)`,
+        reasoning: true,
+        thinkingLevelMap: { minimal: "low", low: "low", medium: "low", high: "low", xhigh: "low", max: "low" },
+        contextWindow: ctx,
+        maxTokens: 8192,
+        cost,
+      }],
+    },
+  },
+};
+const settings = {
+  quietStartup: true,
+  defaultTools: ["+ls", "+grep", "+find"],
+  thinkingBudgets: { minimal: 1024, low: 2048, medium: 6144, high: thinkBudget },
+  compaction: {
+    enabled: true,
+    reserveTokens: 16384,
+    keepRecentTokens: 24000,
+    modelOverrides: { [`room/${model}`]: `room-compact/${model}` },
+  },
+};
+fs.writeFileSync(path.join(dir, "models.json"), JSON.stringify(models, null, 2) + "\n");
+fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(settings, null, 2) + "\n");
+' "$PI_CODING_AGENT_DIR" "$url" "$model" "${PI_ROOM_CTX:-${HC_MODEL_CTX:-}}" "${PI_ROOM_MAX_TOKENS:-}" "${PI_ROOM_THINK_BUDGET:-}"
 dir="${PI_ROOM_DIR:-/workspace}"
 shopt -s nullglob; entries=("$dir"/*)
 if [ ${#entries[@]} -eq 1 ] && [ -d "${entries[0]}" ]; then
@@ -32,5 +94,5 @@ fi
 cd "$dir"
 # exec, so that this launcher stays the only shell above pi: the room counts pi's own bash commands as top-level.
 exec "$K/node/bin/node" "$K/lib/pi-room-run.mjs" "$K/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" \
-  --provider room --model "$model" --thinking "$level" --no-extensions --no-session --no-mcp --offline \
+  --provider room --model "$model" --thinking "$level" --no-extensions -e "$K/lib/pi-room-guard.mjs" --no-session --no-mcp --offline \
   --mode json -p "$(cat "$prompt_file")" < /dev/null 2>&1

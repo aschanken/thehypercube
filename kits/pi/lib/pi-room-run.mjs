@@ -83,6 +83,8 @@ function call(name, args = {}) {
   if (name === 'write' && path) return `${path} (${String(args.content ?? '').replace(/\n$/, '').split('\n').length} lines)`;
   if (name === 'edit' && path) return Array.isArray(args.edits) ? `${path} (${args.edits.length} edits)` : path;
   if (name === 'read' && path) return args.offset ? `${path} from line ${Number(args.offset)}` : path;
+  if (name === 'ls') return path || '.';
+  if (name === 'grep' || name === 'find') return `${clean(args.pattern ?? '')}${path ? ` in ${path}` : ''}`.trim() || '.';
   return clip(clean(JSON.stringify(args)));
 }
 
