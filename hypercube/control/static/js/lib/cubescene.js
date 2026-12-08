@@ -199,7 +199,7 @@ export function createScene(canvas, { onHot, onOpen, still = false } = {}) {
     S.at = [(x0 + x1) / 2, top * 0.46, (z0 + z1) / 2];
     const corners = []; for (const x of [x0, x1]) for (const y of [0, top]) for (const z of [z0, z1]) corners.push([x, y, z]);
     const fits = (d) => { for (let k = 0; k < 12; k++) { const vp = mul(proj, lookAt(eyeAt(S.home[0] + (k * Math.PI) / 6, S.home[1], d), S.at).m);
-      for (const c of corners) { const w = vp[3] * c[0] + vp[7] * c[1] + vp[11] * c[2] + vp[15]; if (w <= 0 || Math.abs((vp[0] * c[0] + vp[4] * c[1] + vp[8] * c[2] + vp[12]) / w) > 0.9 || Math.abs((vp[1] * c[0] + vp[5] * c[1] + vp[9] * c[2] + vp[13]) / w) > 0.86) return false; } } return true; };
+      for (const c of corners) { const w = vp[3] * c[0] + vp[7] * c[1] + vp[11] * c[2] + vp[15]; if (w <= 0 || Math.abs((vp[0] * c[0] + vp[4] * c[1] + vp[8] * c[2] + vp[12]) / w) > 0.95 || Math.abs((vp[1] * c[0] + vp[5] * c[1] + vp[9] * c[2] + vp[13]) / w) > 0.93) return false; } } return true; };
     let lo = 2, hi = 90; for (let i = 0; i < 16; i++) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
     S.fitDist = hi;
     if (!S.distSet) { S.dist = S.fitDist; S.distSet = true; }
