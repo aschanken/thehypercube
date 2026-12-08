@@ -84,6 +84,15 @@ picks them up again when it comes back.
   it a quarter, part it and bring the view home; a click on a room opens its dossier (a finger points first and
   opens on the second touch). While the cube is held the lights dim. A browser without WebGL 2 gets a floor plan
   of the same rooms with the same links. A dossier shows its own room the same way, turning on its own.
+- **The idle shuffle.** While nothing else is moving the structure shifts, as it does in the films: rows and
+  columns of rooms slide along their rails into the vacancies, one or two slots, up to three lines at once, shift
+  after shift; then, after a pause, every shift is taken back, last first, so the rooms end where the order put
+  them. A new order or a room docking cuts a shuffle short and carries on from where the rooms are. The
+  crossed-arrows tool switches it off and on (the browser remembers); it is off while the cube is held and for
+  anyone who asks for reduced motion.
+- **The bays.** A room with a subject inside rides out to a docking bay. While a campaign works through its rooms
+  in the listed order, one at a time, the room it enters next waits in the bay beside it on a low amber light, so
+  the hand-off is one room going home and the next lighting up where it stands.
 - **The helm**, beside the structure, is the campaign that is running: how far along it is, one mark per attempt,
   what is left and roughly how long that takes (the mean of this campaign's own graded attempts, and the most the
   rooms' clocks allow), the occupied room, and its keys: **Call time**, **Hold after**, **Hold now**, **Stop**, and

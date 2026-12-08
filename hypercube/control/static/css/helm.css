@@ -78,7 +78,7 @@
 /* the cube's legend: a small pane of each room light */
 .swatch { width: 11px; height: 11px; flex: none; border: 1px solid #47535a; background: #12171a; }
 .swatch--pass { background: #7fe6bd; border-color: #b5f5da; box-shadow: 0 0 8px rgba(110, 240, 190, .6); } .swatch--fail { background: #ff4a34; border-color: #ff8f7f; box-shadow: 0 0 8px rgba(255, 70, 50, .6); }
-.swatch--live { background: #ffc35a; border-color: #ffe0a3; box-shadow: 0 0 8px rgba(255, 190, 80, .7); }
+.swatch--live { background: #ffc35a; border-color: #ffe0a3; box-shadow: 0 0 8px rgba(255, 190, 80, .7); } .swatch--next { background: #7a5a26; border-color: #c79a4a; }
 .cube-subject { overflow-wrap: anywhere; color: var(--ink); font-weight: 600; }
 .readout-go { justify-self: start; display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font: 600 var(--t-11)/1 var(--f-ui); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); transition: color var(--d-latch); }
 .readout-go:hover { color: var(--ink); } .readout-go .icon { transition: transform var(--d-latch) var(--e-latch); } .readout-go:hover .icon { transform: translateX(3px); }

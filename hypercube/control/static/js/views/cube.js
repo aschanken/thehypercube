@@ -49,6 +49,12 @@ export function CubeView() {
   const pips = (r) => (byRoom.get(r.id) || []).slice(0, 5).reverse().map((x) => (x.passed ? 'pass' : 'fail'));
   const focus = shown.find((r) => r.id === hot) || shown.find((r) => r.id === occupied[0]) || list[0];
   const subjects = (labels.data || []).filter((l) => !isBase(l));
+  // The room that goes in next waits in a bay beside the one that is occupied. Only where that is known: a campaign
+  // working through its rooms in the listed order, one at a time, with nothing asking it to stop.
+  const onDeck = useMemo(() => camps.filter((c) => c.status === 'running' && !c.pausing && !c.stopping && !hold.value?.held && c.config.order !== 'shuffled' && (c.config.parallel || 1) === 1).map((c) => {
+    const ids = c.config.tasks[0] === 'all' ? list.map((r) => r.id) : c.config.tasks, at = (c.progress?.done || 0) + (c.current || []).length;
+    return ids[Math.floor(at / (c.config.repeat || 1))];
+  }).filter((id) => id && !occupied.includes(id)), [camps, list, occupied.join(','), hold.value?.held]);
   const held = !!hold.value?.held, parked = camps.filter((c) => c.status === 'paused').reverse();      // paused campaigns go first when the cube is released
   const helmed = camps.some((c) => c.status === 'running') ? [] : parked.slice(0, 1).map((c) => c.id);      // the paused campaign the helm is showing is not listed again in the queue
   const recent = camps.filter((c) => c.status !== 'queued' && c.status !== 'paused' && c.status !== 'running').slice(0, 6);
@@ -75,8 +81,8 @@ export function CubeView() {
     <section class="cube-stage" aria-label="The structure">
       <header class="cube-stage-head"><div><h1 class="stencil">The structure</h1>
         <p class="cube-stage-sub">${held ? html`<b class="held-word">held: nothing new starts</b> · ` : ''}${live.length ? `${live.length} room${live.length > 1 ? 's' : ''} occupied` : 'No room occupied'} · ${subject ? html`a room's light shows how <b class="cube-subject">${subject}</b> fared` : "a room's light shows whether any subject got out"}</p></div>
-        <div class="legend"><span><i class="swatch swatch--live"></i> occupied</span><span><i class="swatch swatch--pass"></i> cleared</span><span><i class="swatch swatch--fail"></i> sealed</span><span><i class="swatch swatch--off"></i> unvisited</span></div></header>
-      <${Structure} rooms=${list} annex=${annex} entrance=${entrance} order=${order} docked=${occupied} lamp=${lampOf} hot=${hot} onHot=${setHot} href=${(r) => `#/room/${r.id}`} held=${held} roomOfRun=${(id) => live.find((r) => r.run_id === id)?.task} />
+        <div class="legend"><span><i class="swatch swatch--live"></i> occupied</span>${onDeck.length > 0 && html`<span title="The room the running campaign enters next waits in the bay beside the occupied one"><i class="swatch swatch--next"></i> next in</span>`}<span><i class="swatch swatch--pass"></i> cleared</span><span><i class="swatch swatch--fail"></i> sealed</span><span><i class="swatch swatch--off"></i> unvisited</span></div></header>
+      <${Structure} rooms=${list} annex=${annex} entrance=${entrance} order=${order} docked=${occupied} next=${onDeck} lamp=${lampOf} hot=${hot} onHot=${setHot} href=${(r) => `#/room/${r.id}`} held=${held} roomOfRun=${(id) => live.find((r) => r.run_id === id)?.task} />
       ${focus && html`<div class="readout" aria-live="polite">
         <${Numeral} n=${focus.designation} class="numeral--xl" />
         <div class="readout-body"><div class="readout-title" title=${focus.title}><span>${focus.title}</span><${RoomMark} room=${focus} word class="readout-mark" /></div><div class="readout-sub">${focus.summary}</div>

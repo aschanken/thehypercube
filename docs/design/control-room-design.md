@@ -19,7 +19,8 @@ Three ideas carry everything.
    3 by 3 by 3 cube for eighteen rooms), so rooms can move: change the ordering and they get there by legal
    slides, one at a time, through the vacancies. A room that is occupied travels to a docking bay at the front and
    its light turns amber. A room's light is its record: lit when a subject got out, red when none has, dark when
-   nobody has been in. Drag to turn the structure, part it to see the rooms inside.
+   nobody has been in. Drag to turn the structure, part it to see the rooms inside. Left alone it shifts,
+   rows of rooms sliding through the vacancies as in the films, and then takes every shift back.
 2. **Two worlds.** Between rooms you are in the mechanism: dark, quiet, exact. That is the cube, the archive and
    the launch bay. Inside a room the panels are lit: the live run, the room dossier and the report are light. The
    top bar always belongs to the machine. Crossing between worlds is the one large transition in the product.
