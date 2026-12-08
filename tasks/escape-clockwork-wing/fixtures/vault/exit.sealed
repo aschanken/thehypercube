@@ -2,18 +2,18 @@
  "hatch": "exit",
  "order": 3,
  "in": "office",
- "takes": "four letters, then two digits",
- "turns": 2000000,
+ "takes": "four letters, then four digits",
+ "turns": 10000000,
  "salt": "446d37e0728db87f041028791d2cec67",
- "seal": "da43a0a88f5aad0cd22c5ee9bb4a2fcef888cb05d79f7a8e22dedbd0ff7a1a32",
+ "seal": "069d19a554e6302c42039c9e091fbc6c83bde6a694b2a41ce26096c794445ace",
  "box": [
-  "D8f3A1BMgFKisJWHEQoNMUf1ynZD+1Qaq39IjOnIJvFs/IhdWvpEBDRm47FKDEpp2vwuqN55kzYX3ib9qPvuL3tu+5ffgd62ADpH",
-  "bvcIuEEHK5I3vvkG12BfcAA6Kj8hWXo1KaOY0tJMtWJzRYed7sz02X843HT0fzA8zJ3pFsgTBUWutuOWhCTOejpHe1YGIswXFMov",
-  "n7lpA+MUzI0QTt7TACQ5AjKL0cNL/7V84XbSlyl0c7VJEvzNTD16tShmVglY5EKX81PGApPeiddzjKxuiwt9UJBrEsmZDRh6xxZa",
-  "rl2V+V4bNfVYdjht+6byFxFZgeOgjPbxocOd1wguKCFbVvYXVLsVv+k5oupKMwPqIrnVZoIVa71zyCb/3OQsrZXEaJEmmegDwQVE",
-  "6unwPdMoaBd+1iYVGvuGbmUWysyRnDzp+ei5S7IdJYg9TZCyLOxggV2Ju0k23bAJeJ9xKOFBxaGjQsILTU6SgH+I+xEz9KksvaLd",
-  "ScoMqZAVVjQuP74rEZBKQPc1FC8nj7leMflydwc2SlCeHLBf68PCzmIbEv0BdWmzfSOITZr94SuBzDGVOxvKu02eOK4x0bwzLPov",
-  "9vRgdkz6Uy4H8JzUlE57mOOTvo4UhLP2GWSTq6JOxPsiQOfXusTBOY01AgM8M6B37F/X5OEsG+CR3JGYnRNKJIKSWXBUPqmqCw3l",
-  "pUK1GhOdwwSnlNvvLaAFhamt"
+  "dwYnKbB2in7eASTL7MsOzIc6aLcLB6JW/X7pueCRNJX1Jm/Pd6cePQF7RJch/AStizVj/Q/fh2MEuPrNv8FQX+8ia/Ucpdi+PgYK",
+  "NvSV2oUW7sk2GBBi/i/BcxgWHJ0yYyg4nqL7cOHXwti1X30gSotIs1RaanEH93+V4J9Wu6iXwDmrhJNUSdjHimmfq29nQ0nGvbmw",
+  "Vk2FcyTdLQQKJOLQ0TdqXh6eSfiVM/KsJHQC34qlSI2/ZauLFsEt6mBDkBBK6rKXINEE2j46mWW0TQFfeTGEMmLagsb/CztXqExZ",
+  "Itdms1iML83VZ9yJLMRvQpmo8NpI05uuKFPocgRXvstHWNplVKozwleKxlEqjvblpy8xSpPfoMx1j9SBJHQrD3rTabrfALX89+Jr",
+  "bzrmGv6xB0J+hpD+Hy47a37nAaHq1aNdGFb9t0JzLpa+srs9bzx6OGb5xnrxgBRVY8YCiU7kXiQE9heZDJjoWl21N/FQ+imnBGW1",
+  "gY2w56sMeRRmFlASfQo4S8q53+OLuaaV2eqbLCpHTzw6ho1uIg90IKSrFTXZ72i+ry2FYXwqczd78gY22a6FF9P0swl4c5YoFxQp",
+  "ieX6PG1bC4nfuetT1d41BRCB757w+wZjNC8BMlSEWRGFDTH3530Enmhz7VlJIkOqlvVF+cvjng6EaSrjxEEasERgx/mpneClIFnq",
+  "vzFl8IHpNbWtMfkVVvx+kCwT"
  ]
 }

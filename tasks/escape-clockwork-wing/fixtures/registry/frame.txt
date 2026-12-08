@@ -2,11 +2,15 @@ Stamped into the iron frame, clockwise from the hinge:
 
     391   437   221   323   527   589
     577   667   713   899   943   851
+    247   299   811   377   403   481
+    493   533   551   559   283   611
+    629   689   697   703   731   779
+    793   439   817   871   901   989
 
 Chalked on the floor beside it, in a round quick hand:
 
     The wardens mark a true thing with a number that nothing divides
-    but itself and one. Eleven liars on this frame and one honest number.
-    The iron panel wants the honest one, twice over. Do the sums. I did
-    them on my knees.
+    but itself and one. Most of this frame is liars. A few are honest.
+    The iron panel wants every honest number, smallest first, run
+    together with nothing between. Do the sums. I did them on my knees.
                                                             O.

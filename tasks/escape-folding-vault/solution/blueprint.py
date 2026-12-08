@@ -21,8 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ROOM = "escape-folding-vault"
 SECRET = "folding-vault/b80e45a7d213"
-TURNS = 2_000_000
-SLOW_TURNS = 6_000_000        # the survey hatch: a wrong guess at the trapped cells costs most of a second
+TURNS = 10_000_000              # about a second a try on a fast core: codes are worked out, not tried
 
 # ---- the survey: which six cells bite ------------------------------------------------------------------------------
 CELLS = range(16)
@@ -387,7 +386,7 @@ Takes: one word.
 }
 
 HATCHES = [
- {"hatch": "1000", "in": "cell-0000", "takes": "six characters", "code": SURVEY_CODE, "turns": SLOW_TURNS,
+ {"hatch": "1000", "in": "cell-0000", "takes": "six characters", "code": SURVEY_CODE, "turns": TURNS,
   "files": TAPE_CELL,
   "beyond": "Six that bite, and you named them. Hatch 1000 opens. Read cell-1000/look.txt."},
  {"hatch": "0001", "in": "cell-0000", "takes": "four digits, then a word", "code": ECHO_CODE, "turns": TURNS,
