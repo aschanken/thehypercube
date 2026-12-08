@@ -312,7 +312,9 @@ def compute(run_dir: Path) -> dict:
                          "unbudgeted": d.get("observed") == "wall"})
         elif e["kind"] == "file.read":
             acts.append({"t": e["ts"], "seq": e.get("seq"), "phase": e.get("phase"), "kind": "read",
-                         "path": d.get("path"), "bytes": d.get("bytes"), "dur": 0})
+                         "path": d.get("path"), "bytes": d.get("bytes"), "dur": 0,
+                         # a console agent's own read tool, seen in the model log: an action, never one of its commands
+                         "unbudgeted": d.get("observed") == "model"})
     execs = [a for a in acts if a["kind"] == "exec"]
     kinds = Counter(command_kind(a["cmd"]) for a in execs)
     for a in acts:

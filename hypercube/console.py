@@ -827,6 +827,13 @@ class FileWatch:
                 self.trace.emit("harness", "file.write", _at=rec["t1"], path=rec["path"], bytes=rec["bytes"],
                                 observed="wall", by=who)
         self.others = []
+        # The agent's own read tool touches no wall and runs no command: the model log is the only place it shows.
+        # Each such call goes on the tape as a `file.read` (observed: model), stamped when the reply naming it ended.
+        for c in (modellog.tool_calls(model_dir) if model_dir else []):
+            if modellog.reads_file(c):
+                self.trace.emit("agent", "file.read", _at=c["at"], path=modellog.path_of(c), observed="model",
+                                tool=c["name"], bytes=None if c["result"] is None else len(c["result"].encode()))
+                self.info["model_reads"] = self.info.get("model_reads", 0) + 1
 
     def summary(self) -> dict:
         return dict(self.info)
