@@ -2,6 +2,13 @@
  "scheme": "0.MINOR.PATCH: a merged change that adds something raises MINOR; a fix raises PATCH. One entry per merged pull request, newest first.",
  "entries": [
   {
+   "version": "0.50.0",
+   "date": "2026-12-08",
+   "pr": 71,
+   "kind": "feature",
+   "title": "Let the idle structure shift its rooms as in the films, and fix the Hold pop-up's text"
+  },
+  {
    "version": "0.49.0",
    "date": "2026-12-08",
    "pr": 70,
