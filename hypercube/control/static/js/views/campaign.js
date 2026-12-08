@@ -6,6 +6,7 @@ import { rooms, des, campaigns, liveRuns, reports, session, hold } from '../lib/
 import { Plate, Lamp, Numeral, Outcome, Btn, Icon, Async, useAsync, Tape, Stat } from '../components/ui.js';
 import { ago, clockStr, score, usd, compact, mins, FAILURE, outcome, campWord, plural, ms, lostModel } from '../lib/fmt.js';
 import { ModelNote, bare } from '../components/modelwatch.js';
+import { pathOf } from '../lib/path.js';
 
 export function CampaignView({ id }) {
   const st = useAsync(async () => { const c = await api.campaign(id); const [tapes, con] = await Promise.all([api.tapes(c.runs.map((r) => r.run_id)), api.console?.(id).catch(() => null)]); return { c, tapes, con }; }, [id]);
@@ -21,17 +22,8 @@ export function CampaignView({ id }) {
   return html`<div class="campaign"><${Async} state=${st} what="Tracing the path">${({ c: c0, tapes, con: con0 }) => {
     const con = con2 || con0;
     const c = { ...c0, ...(campaigns.value.find((x) => x.id === id) || {}), runs: c0.runs };
-    const cfg = c.config, list = rooms.value, ids = cfg.tasks[0] === 'all' ? list.map((r) => r.id) : cfg.tasks;
-    // The order the process works in: each room's attempts one after another (cli.cmd_run). A slot holds, in this
-    // order of preference: a graded attempt, the one under way, and only once the campaign is over an attempt that
-    // was cut off. While it can still resume, a cut-off attempt is not an outcome: its slot is still to run, and
-    // carries the cut-off run as a note.
-    const h0 = hold.value, ended = ['done', 'stopped', 'failed'].includes(c.status), paused = c.status === 'paused';
-    const plan = []; ids.forEach((t) => { for (let k = 0; k < cfg.repeat; k++) plan.push({ task: t, rep: k + 1 }); });
-    const byTask = new Map(); c.runs.forEach((r) => { const live = liveRuns.value.find((x) => x.run_id === r.run_id), v = live ? { ...r, ...live } : r, b = byTask.get(r.task) || byTask.set(r.task, { graded: [], live: [], cut: [] }).get(r.task); (v.live ? b.live : v.stopped || v.lost ? b.cut : b.graded).push(v); });
-    const steps = plan.map((p) => { const b = byTask.get(p.task) || { graded: [], live: [], cut: [] }; const run = b.graded.shift() || b.live.shift() || (ended ? b.cut.shift() : undefined); return { ...p, run }; });
-    if (!ended) byTask.forEach((b, t) => { const s = steps.find((x) => x.task === t && (!x.run || x.run.live)); if (s && b.cut.length) s.cut = b.cut; });
-    const next = !ended && cfg.order !== 'shuffled' ? steps.findIndex((x) => !x.run) : -1, toGo = steps.filter((x) => !x.run || x.run.live).length;
+    const cfg = c.config, list = rooms.value, h0 = hold.value, paused = c.status === 'paused';
+    const { ids, steps, next, toGo, ended } = pathOf(c, c.runs, list, liveRuns.value);      // the attempts in order, and the run that answers each (lib/path.js)
     const cutting = !!c.pausing && (c.pausing.now || !!h0?.now);
     const pick = next >= 0 && !cutting ? { ...steps[next], room: list.find((x) => x.id === steps[next].task) } : null, h = h0;
     const running = c.status === 'running', over = ended, done = c.runs.filter((r) => !r.live);
@@ -76,7 +68,7 @@ export function CampaignView({ id }) {
             <span class="pathroom-top"><${Numeral} n=${room?.designation} />${state === 'now' ? html`<${Lamp} state="live" pulse />` : state === 'pickup' ? html`<${Icon} name="lock" size=${14} />` : state !== 'ahead' && state !== 'never' && state !== 'held' ? html`<${Lamp} state=${state} />` : html`<span class="pathroom-n">${i + 1}</span>`}</span>
             <span class="pathroom-title" title=${room?.title}>${cfg.repeat > 1 ? html`<i class="pathroom-rep">${s.rep}/${cfg.repeat}</i> ` : ''}${room?.title}</span>
             ${r ? html`<span class="pathroom-tape"><${Tape} tape=${tapes[r.run_id]} lanes=${2} span=${r.live ? r.budget_s * 0.5 : undefined} /></span>
-              <span class="pathroom-out">${r.live ? html`<b>${r.phase === 'agent' ? 'subject inside' : r.phase}</b><span>${r.deadline ? `${clockStr(Math.max(0, r.deadline - Date.now() / 1000))} left` : clockStr(r.agent_s)} · ${r.commands} cmds</span>` : state === 'stopped' || state === 'lost' ? html`<b>${state}</b><span>${r.agent_s ? `${clockStr(r.agent_s)} · ` : ''}${r.commands != null ? `${r.commands} cmds · ` : ''}not graded</span>` : html`<b>${r.passed ? 'cleared' : 'sealed'} ${score(r.score)}</b><span>${clockStr(r.agent_s)} · ${r.commands} cmds${r.passed ? '' : ` · ${FAILURE[r.failure_class] || ''}`}</span>`}</span>`
+              <span class="pathroom-out">${r.live ? html`<b>${r.called ? 'time called' : r.phase === 'agent' ? 'subject inside' : r.phase}</b><span>${r.deadline ? `${clockStr(Math.max(0, r.deadline - Date.now() / 1000))} left` : clockStr(r.agent_s)} · ${r.commands} cmds</span>` : state === 'stopped' || state === 'lost' ? html`<b>${state}</b><span>${r.agent_s ? `${clockStr(r.agent_s)} · ` : ''}${r.commands != null ? `${r.commands} cmds · ` : ''}not graded</span>` : html`<b>${r.passed ? 'cleared' : 'sealed'} ${score(r.score)}</b><span>${clockStr(r.agent_s)} · ${r.commands} cmds${r.passed ? (r.called ? ' · time was called' : '') : ` · ${FAILURE[r.failure_class] || ''}`}</span>`}</span>`
               : html`<span class="pathroom-out"><b>${state === 'never' ? 'never entered' : state === 'pickup' ? (paused ? 'picks up here' : 'pauses here') : state === 'held' ? 'waiting' : 'ahead'}</b><span>${state === 'never' ? `the campaign ${c.status === 'done' ? 'ended' : c.status} first` : s.cut ? `${s.cut.some((x) => x.inference_lost) ? 'lost its model' : 'cut off'}${s.cut.length > 1 ? ` ${s.cut.length} times` : s.cut[0].agent_s ? ` at ${clockStr(s.cut[0].agent_s)}` : ''} · runs again from the start` : `${room?.limits.timeout_minutes} min on the clock`}</span></span>`}
             ${r?.live && c.pausing && html`<span class="pathroom-last">${cutting ? 'being cut off: runs again' : 'last attempt before the hold'}</span>`}
             ${state === 'now' && html`<span class="pathroom-enter">Enter the room <${Icon} name="arrow" /></span>`}

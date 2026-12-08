@@ -28,7 +28,7 @@ KIND_ORDER = ["explore", "edit", "edit_in_mixed", "run", "test", "install", "bui
 KIND_NAMES = {"edit_in_mixed": "edit (inside a mixed command)"}
 TOKEN_PARTS = ["output", "input", "cache write", "cache read"]
 FAILURE_WORDS = {
-    "timeout": "ran out of time", "agent_error": "the agent crashed", "command_budget": "used up its command budget",
+    "timeout": "ran out of time", "called": "time was called by the operator", "agent_error": "the agent crashed", "command_budget": "used up its command budget",
     "no_action": "did nothing", "loop": "got stuck repeating a command", "required_check": "failed a required check",
     "gave_up_early": "stopped early", "partial": "scored below the pass mark", "infra": "the harness had a problem",
     "oom": "ran out of memory",

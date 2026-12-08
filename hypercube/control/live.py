@@ -124,6 +124,8 @@ class Normalizer:
         if kind == "container.start" and src == "harness":
             self.container = d.get("name")
             return [{"type": "phase", "phase": "seal", "ts": ts, "t": None}]
+        if kind == "time.called" and src == "harness":   # the operator ended the attempt early; it is graded as it stands
+            return [{"type": "called", "ts": ts, "t": self._t(ts), "limit_s": d.get("limit_s")}]
         if kind == "run.stopped":
             return [{"type": "tripwire", "ts": ts, "t": self._t(ts), "severity": "alarm", "rule": "stopped",
                      "message": "the run was stopped", "action_id": None}]

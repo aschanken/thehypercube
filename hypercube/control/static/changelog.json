@@ -2,6 +2,13 @@
  "scheme": "0.MINOR.PATCH: a merged change that adds something raises MINOR; a fix raises PATCH. One entry per merged pull request, newest first.",
  "entries": [
   {
+   "version": "0.48.0",
+   "date": "2026-12-08",
+   "pr": 68,
+   "kind": "feature",
+   "title": "Rebuild the cube as lit rooms in a dark shaft, and put the running campaign's controls beside it"
+  },
+  {
    "version": "0.47.0",
    "date": "2026-12-07",
    "pr": 67,

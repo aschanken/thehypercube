@@ -85,3 +85,20 @@ function App() {
 
 boot();
 render(html`<${App} />`, document.getElementById('app'));
+
+// The inspection light: on a machine page, the plate under the pointer is lit from where the pointer is. One
+// listener, one write a frame; a finger has no pointer to follow, so touch gets none.
+if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
+  let lit = null, at = null, raf = 0;
+  const paint = () => {
+    raf = 0;
+    const el = at.target instanceof Element ? at.target.closest('.view--machine .plate, .view--machine .panel') : null;
+    if (lit && lit !== el) lit.classList.remove('is-lit');
+    lit = el;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    el.style.setProperty('--mx', `${Math.round(at.clientX - r.left)}px`); el.style.setProperty('--my', `${Math.round(at.clientY - r.top)}px`);
+    el.classList.add('is-lit');
+  };
+  addEventListener('pointermove', (e) => { at = e; raf ||= requestAnimationFrame(paint); }, { passive: true });
+}

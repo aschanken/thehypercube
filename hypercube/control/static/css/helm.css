@@ -1,0 +1,93 @@
+/* The helm: the running campaign and its controls on the cube page (components/helm.js), and the queue under it.
+   It is the one plate on the page that is switched on: a lit edge while a subject is inside, hatching while held. */
+.helm { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); padding-bottom: 0; border-color: var(--seam-2); }
+.helm.is-running { border-color: var(--lamp); box-shadow: var(--raise), 0 0 0 1px color-mix(in srgb, var(--lamp) 22%, transparent), 0 0 34px -12px color-mix(in srgb, var(--lamp) 55%, transparent); }
+.helm.is-holding { border-color: var(--lamp); background-image: repeating-linear-gradient(135deg, transparent 0 10px, color-mix(in srgb, var(--lamp) 7%, transparent) 10px 20px); }
+.helm.is-paused { background-image: repeating-linear-gradient(135deg, transparent 0 10px, rgba(116, 128, 127, .08) 10px 20px); }
+.helm > .plate-head { margin-bottom: calc(var(--s-3) * -1); }
+.helm-state { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; font: 600 var(--t-11)/1 var(--f-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); white-space: nowrap; }
+.helm.is-running .helm-state, .helm.is-holding .helm-state { color: var(--lamp); }
+.helm-name { display: flex; align-items: center; gap: 8px; min-width: 0; font: 800 var(--t-28)/1 var(--f-stencil); letter-spacing: .01em; text-transform: uppercase; }
+.helm-name .nm { flex: 1 1 auto; } .helm-name .icon { flex: none; color: var(--ink-3); transition: transform var(--d-latch) var(--e-latch), color var(--d-latch); }
+.helm-name:hover .icon { transform: translateX(3px); color: var(--ink); }
+
+/* four figures on one rail */
+.helm-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border: 1px solid var(--seam); background: var(--bg-2); }
+.helm-figs > div { min-width: 0; padding: 8px 8px 7px; border-left: 1px solid var(--seam); } .helm-figs > div:first-child { border-left: 0; }
+.helm-figs dt { font: 600 var(--t-10)/1.2 var(--f-ui); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.helm-figs dd { margin-top: 3px; font: 800 26px/1 var(--f-stencil); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.helm-figs small { font: 500 var(--t-12) var(--f-mono); color: var(--ink-3); } .helm-figs .is-pass dd { color: var(--pass); } .helm-figs .is-fail dd { color: var(--fail); }
+.helm-figs .helm-clock { font: 600 19px/26px var(--f-mono); letter-spacing: -.02em; }
+
+/* the path as a strip: one mark an attempt */
+.helm-strip { display: flex; flex-wrap: wrap; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.helm-strip li { display: flex; flex: 1 1 14px; max-width: 30px; min-width: 6px; }
+.helm-step { flex: 1; height: 16px; background: var(--panel-3); box-shadow: inset 0 0 0 1px var(--seam-2); transition: transform var(--d-latch) var(--e-latch), box-shadow var(--d-latch); }
+.helm-step:hover, .helm-step:focus-visible { transform: translateY(-2px); box-shadow: inset 0 0 0 1px var(--ink); }
+.helm-step.is-pass { background: var(--pass); box-shadow: none; } .helm-step.is-fail { background: var(--fail-wash); box-shadow: inset 0 0 0 2px var(--fail); }
+.helm-step.is-now { background: var(--lamp); box-shadow: 0 0 10px var(--lamp); animation: lamp 1.6s steps(2, jump-none) infinite; }
+.helm-step.is-stopped, .helm-step.is-lost { background: repeating-linear-gradient(135deg, var(--ink-3) 0 2px, transparent 2px 5px); }
+.helm-step.is-pickup { box-shadow: inset 0 0 0 2px var(--ink); } .helm-step.is-called { border-top: 3px solid var(--lamp); }
+.helm-strip.is-long { gap: 1px; } .helm-strip.is-long li { flex-basis: 5px; min-width: 3px; } .helm-strip.is-long .helm-step { height: 12px; }
+.helm-left { font-size: var(--t-12); line-height: 1.45; color: var(--ink-3); margin-top: -4px; } .helm-left b { color: var(--ink); font-weight: 600; }
+.helm-note { font-size: var(--t-12); line-height: 1.5; color: var(--ink-2); padding: 9px 11px; border: 1px solid var(--seam-2); background: var(--bg-2); overflow-wrap: anywhere; } .helm-note b { color: var(--ink); }
+.helm-note .lamp { margin-right: 6px; vertical-align: -1px; } .helm-note code { font: 500 var(--t-11) var(--f-mono); color: var(--ink); }
+.helm .occupied { padding: var(--s-3) 0 0; border-top: 1px solid var(--seam); } .helm .occupied.is-called .occupied-phase { color: var(--ink); }
+
+/* the keys: a block of four, each says what it does and what it costs */
+.helm-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--seam-2); border: 1px solid var(--seam-2); }
+.helm-keys:empty { display: none; }
+.helm-key { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; text-align: left; min-height: 52px; padding: 8px 11px; background: var(--panel-2); color: var(--ink); box-shadow: inset 0 1px 0 var(--edge); position: relative;
+  transition: background var(--d-latch), color var(--d-latch), transform var(--d-latch) var(--e-latch); }
+.helm-key:only-child { grid-column: 1 / -1; } .helm-key:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.helm-key::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--ink-3); transform: scaleY(0); transform-origin: bottom; transition: transform var(--d-latch) var(--e-latch); }
+.helm-key:hover:not([disabled]) { background: var(--panel-3); } .helm-key:hover:not([disabled])::after, .helm-key:focus-visible::after { transform: scaleY(1); }
+.helm-key:active:not([disabled]) { transform: translateY(1px); box-shadow: none; }
+.helm-key .icon { color: var(--ink-2); } .helm-key-text { display: grid; min-width: 0; gap: 2px; }
+.helm-key b { font: 700 var(--t-12)/1.1 var(--f-ui); letter-spacing: .08em; text-transform: uppercase; overflow-wrap: anywhere; }
+.helm-key small { font: 400 var(--t-11)/1.25 var(--f-ui); color: var(--ink-3); overflow-wrap: anywhere; }
+.helm-key[disabled] { cursor: not-allowed; } .helm-key[disabled] b, .helm-key[disabled] .icon { color: var(--ink-3); }
+.helm-key--danger:hover:not([disabled]) { background: var(--fail-wash); } .helm-key--danger::after { background: var(--fail); } .helm-key--danger:hover:not([disabled]) .icon, .helm-key--danger:hover:not([disabled]) b { color: var(--fail); }
+.helm-key--lamp { background: var(--lamp); color: var(--on-lamp); } .helm-key--lamp .icon, .helm-key--lamp small { color: var(--on-lamp); } .helm-key--lamp small { opacity: .75; }
+.helm-key--lamp:hover:not([disabled]) { background: color-mix(in srgb, var(--lamp) 88%, #fff); } .helm-key--lamp::after { display: none; }
+/* armed: the keys give way to what the press will cost, and the way back */
+.helm-arm { display: grid; gap: var(--s-3); padding: 11px 12px 12px; border: 1px solid var(--lamp); border-left-width: 3px; background: var(--lamp-wash); font-size: var(--t-12); line-height: 1.5; color: var(--ink-2); animation: arm var(--d-latch) var(--e-latch); overflow-wrap: anywhere; }
+.helm-arm b { color: var(--ink); } .helm-arm i { font-style: normal; color: var(--lamp); } .helm-arm.is-danger { border-color: var(--fail); background: var(--fail-wash); } .helm-arm.is-danger p > b:first-child { color: var(--fail); }
+.helm-arm-acts { display: flex; flex-wrap: wrap; gap: 8px; } .cube-rail .helm-arm-acts .btn { width: auto; margin: 0; flex: 1 1 auto; }
+@keyframes arm { from { transform: translateY(-4px); opacity: 0; } }
+
+/* the console, folded away */
+.helm-tail { margin: 0 calc(var(--s-4) * -1); border-top: 1px solid var(--seam); }
+.helm-tail-head { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 10px var(--s-4); text-align: left; font: 600 var(--t-11)/1.3 var(--f-ui); letter-spacing: .13em; text-transform: uppercase; color: var(--ink-3); min-width: 0; }
+.helm-tail-head:hover { color: var(--ink); } .helm-tail-head .icon { flex: none; align-self: center; transform: rotate(-90deg); transition: transform var(--d-latch) var(--e-latch); } .helm-tail.is-open .helm-tail-head .icon { transform: none; }
+.helm-tail-head small { font: 400 var(--t-11)/1.3 var(--f-ui); letter-spacing: 0; text-transform: none; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.helm-tail-text { margin: 0; max-height: 180px; overflow: auto; padding: 10px var(--s-4) 12px; background: var(--bg-2); border-top: 1px solid var(--seam); font: 400 var(--t-11)/1.5 var(--f-mono); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* the queue: a number, the name, and two small levers */
+.qrow { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; padding: 7px 0; border-top: 1px solid var(--seam); }
+.qrow:first-of-type { border-top: 0; }
+.qrow-n { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--seam-2); font: 600 var(--t-11)/1 var(--f-mono); color: var(--ink-2); } .qrow.is-paused .qrow-n { border: 0; }
+.qrow-main { display: grid; min-width: 0; gap: 1px; } .qrow-label { display: flex; min-width: 0; font-weight: 600; font-size: var(--t-13); } .qrow-main:hover .qrow-label { text-decoration: underline; text-underline-offset: 3px; }
+.qrow-sub { font: 400 var(--t-11)/1.3 var(--f-ui); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qrow-acts { display: flex; gap: 2px; } .qrow-acts .iconbtn { width: 28px; height: 28px; color: var(--ink-3); } .qrow-acts .iconbtn:hover { color: var(--ink); background: var(--panel-3); }
+.qrow-sure { grid-column: 2 / -1; display: flex; gap: 6px; flex-wrap: wrap; } .qrow.is-armed .qrow-main { grid-column: 2 / -1; }
+.cube-rail .qrow-sure .btn { width: auto; margin: 0; height: 28px; padding: 0 10px; } .qrow-err { grid-column: 1 / -1; }
+.queue-note { margin-top: 6px; font-size: var(--t-11); line-height: 1.4; color: var(--ink-3); }
+.queue-plate .state { padding: 0; }
+
+/* the cube's legend: a small pane of each room light */
+.swatch { width: 11px; height: 11px; flex: none; border: 1px solid #47535a; background: #12171a; }
+.swatch--pass { background: #7fe6bd; border-color: #b5f5da; box-shadow: 0 0 8px rgba(110, 240, 190, .6); } .swatch--fail { background: #ff4a34; border-color: #ff8f7f; box-shadow: 0 0 8px rgba(255, 70, 50, .6); }
+.swatch--live { background: #ffc35a; border-color: #ffe0a3; box-shadow: 0 0 8px rgba(255, 190, 80, .7); }
+.cube-subject { overflow-wrap: anywhere; color: var(--ink); font-weight: 600; }
+.readout-go { justify-self: start; display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font: 600 var(--t-11)/1 var(--f-ui); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); transition: color var(--d-latch); }
+.readout-go:hover { color: var(--ink); } .readout-go .icon { transition: transform var(--d-latch) var(--e-latch); } .readout-go:hover .icon { transform: translateX(3px); }
+
+/* time called, said wherever an attempt is shown: the run's own key, its verdict, and the small tag beside an outcome */
+.run-call { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.run-call.is-called { font: 600 var(--t-11)/1.3 var(--f-ui); letter-spacing: .1em; text-transform: uppercase; color: var(--lamp-ink); }
+.run-call.is-armed { grid-column: 1 / -1; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--fail); background: var(--fail-wash); animation: arm var(--d-latch) var(--e-latch); }
+.run-call-say { flex: 1 1 320px; min-width: 0; font-size: var(--t-13); line-height: 1.45; color: var(--ink-2); } .run-call-say b { color: var(--fail); } .run-call-say i { font-style: normal; font-weight: 600; color: var(--ink); } .run-call-say em { display: block; font-style: normal; color: var(--fail); }
+.verdict-called { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; font-size: var(--t-12); line-height: 1.4; color: var(--ink-2); } .verdict-called .icon { flex: none; align-self: center; }
+.verdict.is-called { border-style: dashed; }
+.outcome-called { padding: 2px 5px 1px; border: 1px dashed currentColor; font: 600 10px/1 var(--f-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }

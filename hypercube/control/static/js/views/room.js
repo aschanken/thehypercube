@@ -8,6 +8,7 @@ import { TrapDevice } from '../components/traps.js';
 import { RoomMark } from '../components/marks.js';
 import { Provenance } from '../components/provenance.js';
 import { ConsoleDeck } from '../components/console.js';
+import { Specimen } from '../components/structure.js';
 import { Numeral, Icon, Btn, Async, useAsync, Tape, Outcome, Lamp, Seg, Empty, Stat, Name } from '../components/ui.js';
 import { clockStr, score, usd, ago, mins, pct, isBase, voided, outcome, plural, FAILURE } from '../lib/fmt.js';
 
@@ -134,6 +135,7 @@ export function RoomView({ id }) {
       <a class="run-back" href="#/" aria-label="Back to the structure"><${Icon} name="back" /></a>
       <${Numeral} n=${rooms.value.find((r) => r.id === t.id)?.designation || String(t.room ?? '').padStart(2, '0')} class="numeral--hero" />
       <div class="dossier-id"><p class="label">Room ${rooms.value.find((r) => r.id === t.id)?.designation || String(t.room ?? '').padStart(2, '0')} · ${t.category} · ${t.difficulty} · v${t.version}</p><h1 class="wraps">${t.title}${t.provenance?.origin === 'added' && html`<span class="dossier-marks"><${RoomMark} prov=${t.provenance} word /></span>`}</h1><p class="dossier-sum">${t.summary}</p></div>
+      <${Specimen} id=${t.id} label=${rooms.value.find((r) => r.id === t.id)?.designation || String(t.room ?? '').padStart(2, '0')} state=${live ? 'live' : t.record.attempts ? (t.record.passes ? 'pass' : 'fail') : 'off'} />
       <div class="dossier-actions">${live && html`<${Btn} href=${`#/run/${live.run_id}`} kind="lamp"><${Lamp} state="live" pulse /> Occupied: watch<//>`}<${Btn} href=${`#/launch?room=${t.id}`} icon="arrow">Send a subject in<//></div>
     </header>
     <div class="dossier-facts">

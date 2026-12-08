@@ -151,6 +151,8 @@ class Store:
             "started": _iso(started), "started_ts": started, "ended": _iso(ended), "ended_ts": ended,
             "live": running, "lost": lost, "stopped": bool(man.get("stopped")),
             "paused": bool(man.get("paused")),
+            # time called by the operator: a finished run's {at, agent_s, limit_s}, or None; a live run's True/False
+            "called": (man.get("called") if man else bool(live.get("called"))) or (None if man else False),
             "inference_lost": man.get("inference_lost"),   # cut off because its model server stopped answering
             "phase": "lost" if lost else (live.get("phase") if running else "done"),
             "phase_started": live.get("phase_started") if running else None,

@@ -72,6 +72,21 @@ export function fixtureApi(framePump, params) {
     return { id: s.live_run, ev, cut };
   };
   const added = [];
+  // The board's campaigns answer the controls, in this page only: stopped, held, moved up the queue, time called.
+  // ?state=queue adds two made-up waiting campaigns, one with a name as long as real ones get.
+  const patch = new Map(), runPatch = new Map(), subs = new Set(), tell = (type, data) => subs.forEach((p) => p.push(type, data)), secs = () => clock() / 1000;
+  const waiting = (like) => [['c-fixture-wait-1', 'locallad-qwen3.8-27b-fable-735-882-in-room-fix-reliability', ['all'], 3, 42, 60], ['c-fixture-wait-2', 'pi-gemma4-e4b', ['calc-web', 'nginx-proxy', 'db-migration', 'log-forensics'], 2, 8, 120]]
+    .map(([id, label, tasks, repeat, total, ago]) => ({ ...like, id, label, created: new Date(clock() - ago * 1000).toISOString(), config: { ...like.config, label, tasks, repeat, order: 'in order', notes: null }, progress: { total, done: 0, passed: 0, failed: 0 } }));
+  async function camps() {
+    const base = await F('campaigns.json'), like = base.find((c) => c.status === 'queued') || base[0];
+    const list = [...added, ...(STATE === 'queue' ? waiting(like) : []), ...base].map((c) => ({ ...c, ...(patch.get(c.id) || {}) }));
+    const q = list.filter((c) => c.status === 'queued').sort((x, y) => (y.bumped || 0) - (x.bumped || 0) || String(x.created).localeCompare(String(y.created)));
+    return list.map((c) => ({ ...c, queue: c.status === 'queued' ? q.indexOf(c) + 1 : null }));
+  }
+  const amend = async (id, fields) => { patch.set(id, { ...(patch.get(id) || {}), ...fields }); const all = await camps(); all.filter((c) => c.id === id || c.status === 'queued').forEach((c) => tell('campaign', c)); return all.find((c) => c.id === id); };
+  const liveOf = async (cid) => (await F('runs.json')).filter((r) => r.live && r.campaign === cid).map((r) => ({ ...r, ...(runPatch.get(r.run_id) || {}) }));
+  const cutOff = async (cid, fields) => { for (const r of await liveOf(cid)) { runPatch.set(r.run_id, { live: false, phase: 'done', stopped: true, ...fields }); tell('run', { ...r, live: false, phase: 'done', stopped: true, ...fields }); } };
+  const holdNow = async () => { const all = await camps(); HOLD = { ...HOLD, running: all.filter((c) => c.status === 'running').map((c) => c.id), paused: all.filter((c) => c.status === 'paused').map((c) => c.id), queued: all.filter((c) => c.status === 'queued').length }; HOLD.quiet = !HOLD.running.length; tell('hold', HOLD); return HOLD; };
 
   const api = {
     async session() {
@@ -110,11 +125,11 @@ export function fixtureApi(framePump, params) {
     runConsole: async () => ({ available: false, live: false, reason: 'The design board has no recordings.' }), runCast: async () => '',
     tapes: async (ids) => { const t = await F('tapes.json'); return Object.fromEntries(ids.map((i) => [i, t[i] || []])); },
     async labels() { return STATE === 'empty' ? [] : F('labels.json'); },
-    async campaigns() { return STATE === 'empty' ? [] : [...added, ...(await F('campaigns.json'))]; },
+    async campaigns() { return STATE === 'empty' ? [] : camps(); },
     async campaign(id) {
-      const c = [...added, ...(await F('campaigns.json'))].find((x) => x.id === id);
+      const c = (await camps()).find((x) => x.id === id);
       if (!c) throw new Error(`404: no campaign ${id}`);
-      const runs = (await F('runs.json')).filter((r) => r.campaign === id).sort((a, b) => a.started.localeCompare(b.started));
+      const runs = (await F('runs.json')).filter((r) => r.campaign === id).map((r) => ({ ...r, ...(runPatch.get(r.run_id) || {}) })).sort((a, b) => a.started.localeCompare(b.started));
       return { ...c, runs };
     },
     async launch(config) {
@@ -123,7 +138,24 @@ export function fixtureApi(framePump, params) {
       added.unshift(c);
       return c;
     },
-    async stop(id) { return { id, status: 'stopped' }; },
+    async stop(id) {
+      const c = (await camps()).find((x) => x.id === id);
+      if (c?.status !== 'running') return amend(id, { status: 'stopped', ended: secs(), pausing: null, paused: null });
+      setTimeout(async () => { await cutOff(id); await amend(id, { status: 'stopped', stopping: false, current: [], ended: secs() }); holdNow(); }, 1600);
+      return amend(id, { stopping: true });
+    },
+    async next(id) {
+      const c = (await camps()).find((x) => x.id === id);
+      if (c?.status !== 'queued') throw new Error(`only a queued campaign can be moved up; this one is ${c?.status}`);
+      return amend(id, { bumped: Date.now() });
+    },
+    async callTime(runId) {
+      const r = (await F('runs.json')).find((x) => x.run_id === runId);
+      if (!r?.live || runPatch.get(runId)?.called) throw new Error('time was called on that attempt already');
+      runPatch.set(runId, { called: true }); tell('run', { ...r, called: true });
+      setTimeout(() => { runPatch.set(runId, { called: true, phase: 'grade' }); tell('run', { ...r, called: true, phase: 'grade' }); }, 2400);
+      return { run_id: runId, called: true };
+    },
     async forecast({ tasks = [], label = '', repeat = 1 }) {
       const [runs, rooms] = await Promise.all([F('runs.json'), F('tasks.json')]);
       const base = label.replace(/-\d+$|-low.*$|-r$/, '');
@@ -224,41 +256,58 @@ export function fixtureApi(framePump, params) {
     login: async () => ({ ok: true }),
     // the hold lives only in this page: the board has no server to keep it
     hold: async () => HOLD,
-    pause: async (now) => (HOLD = { ...HOLD, held: true, since: HOLD.since || Date.now() / 1000, now: !!now }),
-    resume: async () => (HOLD = { ...HOLD, held: false, since: null, now: false }),
+    async pause(now) {
+      HOLD = { ...HOLD, held: true, since: HOLD.since || secs(), now: !!(HOLD.now || now) };
+      for (const c of (await camps()).filter((x) => x.status === 'running')) {
+        await amend(c.id, { pausing: { now: !!now, asked: c.pausing?.asked || secs() } });
+        if (now) setTimeout(async () => { await cutOff(c.id, { paused: true }); await amend(c.id, { status: 'paused', pausing: null, was: c.current, current: [], requeued: 1, paused: { at: secs(), reason: 'paused', note: null } }); holdNow(); }, 1600);
+      }
+      return holdNow();
+    },
+    async resume() {
+      HOLD = { ...HOLD, held: false, since: null, now: false };
+      for (const c of await camps()) {
+        if (c.status === 'running' && c.pausing) await amend(c.id, { pausing: null });
+        if (c.status === 'paused') { await amend(c.id, { status: 'running', paused: null, current: c.was || [], resumes: (c.resumes || 0) + 1, resumed: secs() }); for (const r of (await F('runs.json')).filter((x) => x.live && x.campaign === c.id)) { runPatch.delete(r.run_id); tell('run', r); } }
+      }
+      return holdNow();
+    },
 
     // the whole cube: hello, then a pulse for each action the live run finishes
     stream(onBatch) {
       const pump = framePump(onBatch);
       let timer = 0, closed = false;
+      subs.add(pump);
       (async () => {
         const [campaigns, runs, live] = await Promise.all([api.campaigns(), F('runs.json'), liveInfo()]);
         if (closed) return;
         if (STATE === 'empty') { pump.push('hello', { campaigns: [], live: [], now: Date.now() / 1000 }); return; }
-        pump.push('hello', { campaigns, live: runs.filter((r) => r.live), now: Date.now() / 1000 });
+        pump.push('hello', { campaigns, live: runs.filter((r) => r.live), hold: await holdNow(), now: Date.now() / 1000 });
         const future = live.ev.future || [];
         let i = future.findIndex((e) => e[0] > live.cut + world());
         if (i < 0) i = future.length;
-        const summary = runs.find((r) => r.run_id === live.id);
+        const base = runs.find((r) => r.run_id === live.id), gone = () => runPatch.get(live.id)?.live === false;
         timer = setInterval(() => {
           const w = live.cut + world();
           while (i < future.length && future[i][0] <= w) {
             const [, type, d] = future[i++];
+            const summary = { ...base, ...(runPatch.get(live.id) || {}) };
+            if (gone() || summary.called) continue;                       // cut off, or time called: the recording no longer speaks for it
             if (type === 'action.end') pump.push('pulse', { run_id: live.id, ts: d.ts, kind: d.kind, exit_code: d.exit_code });
             if (type === 'phase') pump.push('run', { ...summary, phase: d.phase, live: d.phase !== 'done' });
-            if (type === 'budget') pump.push('run', { ...summary, commands: d.commands, agent_s: d.agent_s });
+            if (type === 'budget') { runPatch.set(live.id, { ...(runPatch.get(live.id) || {}), commands: d.commands, agent_s: d.agent_s }); pump.push('run', { ...summary, commands: d.commands, agent_s: d.agent_s }); }
             if (type === 'result') pump.push('run', { ...summary, live: false, phase: 'done', passed: d.passed, score: d.score, failure_class: d.failure_class, checks: d.checks });
           }
         }, 120);
       })();
-      return { close() { closed = true; clearInterval(timer); pump.close(); } };
+      return { close() { closed = true; clearInterval(timer); subs.delete(pump); pump.close(); } };
     },
 
     // one run. Live: everything so far arrives at once as backlog, then the rest in real time.
     // Replay: the run's own timing, sped up; can pause and seek.
     runLive(id, { replay = false, speed = 1 } = {}, onBatch) {
       const pump = framePump(onBatch);
-      let closed = false, timer = 0, paused = false, v = 0, lastTick = 0, i = 0, all = [], total = 0, isLive = false, t0 = 0;
+      let closed = false, timer = 0, paused = false, v = 0, lastTick = 0, i = 0, all = [], total = 0, isLive = false, t0 = 0, toldCall = false;
       const ctl = {
         canSeek: true, duration: 0,
         close() { closed = true; clearInterval(timer); pump.close(); },
@@ -296,6 +345,9 @@ export function fixtureApi(framePump, params) {
           if (isLive) v = live.cut + world();
           else if (!paused) v += ((n - lastTick) / 1000) * speed;
           lastTick = n;
+          // time called on the board: the subject stops, and the page says so; no verdict is invented for it
+          if (isLive && !toldCall && runPatch.get(id)?.called) { toldCall = true; pump.push('called', { t: Math.max(0, v - t0) }); setTimeout(() => { if (!closed) pump.push('phase', { phase: 'grade', t: Math.max(0, v - t0) }); }, 2400); }
+          if (toldCall) return;
           while (i < all.length && all[i][0] <= v) { pump.push(all[i][1], all[i][2]); i++; }
           if (i >= all.length) clearInterval(timer);
         }, 16);

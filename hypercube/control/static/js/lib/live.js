@@ -53,6 +53,7 @@ export function createRunStore() {
     Object.assign(s, {
       ready: true, error: null, link: 'live', died: false, stoppedAt: null, helloAt: performance.now(), serverNow: d.now || 0, agentTs: null, run: d.run, task: d.task, ghost: d.ghost ? { ...d.ghost, tape: d.ghost.marks || d.ghost.tape || [] } : null, replay: !!d.replay, rate: d.speed || 1,
       phase: null, phases: [], ended: false, result: null, anchor: { t: 0, at: performance.now() },
+      called: d.run.called ? { t: typeof d.run.called === 'object' ? d.run.called.agent_s : null } : null,   // time called by the operator
       budget: { commands: 0, max_commands: d.limits?.max_commands || d.task.limits.max_commands, agent_s: 0, budget_s: d.run.budget_s || d.task.limits.timeout_minutes * 60 },
       actions: [], byId: new Map(), running: null, tape: [], feed: [], cpu: [], mem: [], resource: null, files: new Map(),
       usage: { input: 0, output: 0, cache_read: 0, cache_write: 0, requests: 0, cost_usd: null },
@@ -121,6 +122,7 @@ export function createRunStore() {
           break;
         case 'host': s.host = d; break;
         case 'budget': mark(d.agent_s); s.budget = { ...s.budget, ...d }; break;
+        case 'called': s.called = { t: d.t }; push({ type: 'phase', phase: 'called', t: d.t }, backlog); if (!backlog) play('seal'); break;
         case 'tripwire':
           // "stopped" arrives as a tripwire, but it is the owner's hand, not the subject's doing: a plain line
           if (d.rule === 'stopped') { s.stoppedAt = d.t; push({ type: 'phase', phase: 'stopped', dead: true, t: d.t }, backlog); break; }

@@ -1227,12 +1227,17 @@ def test_the_interface_has_an_icon_and_survives_a_view_that_fails_to_draw(tmp_pa
     assert "useErrorBoundary" in app and "<${Guard} key=${route.path}>" in app
 
 
-def test_the_depth_tokens_do_not_take_a_name_the_cube_uses():
-    """The cube lifts a hovered room with its own --lift (a length). A global token of the same name, holding a
-    shadow, made every room's transform invalid: all fourteen collapsed onto one spot and only the last showed."""
-    css = Path(__file__).resolve().parents[1] / "hypercube" / "control" / "static" / "css"
-    assert "--lift:" not in (css / "tokens.css").read_text()
-    assert "var(--lift, 0px)" in (css / "views.css").read_text()
+def test_the_structure_is_drawn_by_the_scene_and_falls_back_to_a_floor_plan():
+    """The cube was CSS 3D once, and a global token that took the name of one of its own custom properties
+    (--lift) collapsed every room onto one spot. It is drawn on WebGL 2 now, so no room's place hangs on a style
+    sheet. What must hold instead: the old rules are gone rather than half left, and a browser without WebGL 2
+    still gets every room, as a floor plan with the same links."""
+    static = Path(__file__).resolve().parents[1] / "hypercube" / "control" / "static"
+    views, tokens = (static / "css" / "views.css").read_text(), (static / "css" / "tokens.css").read_text()
+    assert ".room3d" not in views and "var(--lift" not in views and "--lift:" not in tokens
+    scene, structure = (static / "js" / "lib" / "cubescene.js").read_text(), (static / "js" / "components" / "structure.js").read_text()
+    assert "getContext('webgl2'" in scene and "return null" in scene       # no WebGL 2: the scene says so, it does not throw
+    assert "createScene" in structure and 'class="plan"' in structure and ".plan-room" in views
 
 
 def test_the_changelog_and_the_version_agree():

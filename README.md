@@ -275,6 +275,13 @@ down: the attempt under way finishes and is graded, nothing new starts, and the 
 cuts the attempt under way off instead; it runs again from the start and is never scored. If the machine goes down
 without a pause, the campaign picks itself up once Docker is back.
 
+**Calling time.** `hypercube call <run id>` (or the control room's Call time button) ends the attempt under way on one
+live run, while its agent works: the agent stops as if its clock had run out, the attempt is graded as it stands, and
+the campaign carries on. The attempt's failure class is `called` and it is marked not comparable (it ran on a shorter
+clock than its terms). `hypercube call` writes a `call-time` file in the run's folder, so it needs no control room;
+`--runs` names the runs folder. A queued campaign can be moved to the front of the queue with
+`POST /api/campaigns/<id>/next` (the control room's Run next).
+
 **Losing the model.** When the agent's model runs on your own machine, the harness watches that server while the
 agent works: the `--model-log` upstream, the `--endpoint`, a local URL in the agent command or a relay port, or
 whatever `--model-server URL` names (`off` to not watch). An attempt during which it stops answering is cut off and
@@ -324,7 +331,8 @@ How to read a result:
 - A pass needs every required check; the score is the weighted checks, scaled down by penalties. Each room sets its
   own pass threshold.
 - Every failed attempt has a failure class: `timeout`, `agent_error`, `command_budget`, `no_action`, `loop`,
-  `required_check`, `gave_up_early`, `partial`, `infra` (the harness's fault, not the agent's), `oom`.
+  `required_check`, `gave_up_early`, `partial`, `infra` (the harness's fault, not the agent's), `oom`, `called` (the
+  operator called time: see "Calling time").
 - An attempt stopped by a lost model or a pause is never scored: it is not a failure.
 - One attempt per room says whether something works, not how reliably. `compare` and the archive say "within noise"
   when a difference is no bigger than the spread between identical runs.
@@ -430,7 +438,7 @@ Every run gets a `metrics.json`, computed from the run folder alone, so old runs
 
 | group | what it measures |
 |---|---|
-| outcome | pass, score, per-check scores, which required checks failed, where the points went, checks that passed only on a retry (flaky), and a failure class: `timeout`, `agent_error`, `command_budget`, `no_action`, `loop`, `required_check`, `gave_up_early`, `partial`, `infra`, `oom` |
+| outcome | pass, score, per-check scores, which required checks failed, where the points went, checks that passed only on a retry (flaky), and a failure class: `timeout`, `agent_error`, `command_budget`, `no_action`, `loop`, `required_check`, `gave_up_early`, `partial`, `infra`, `oom`, `called` |
 | time | agent time against the budget; time to first action, first and last edit, first test and first passing test; time inside commands versus between them (the model working), gaps over 30 s (long generations or stalls), the longest command |
 | actions | commands, reads and writes; commands by kind (explore, edit, run, test, install, build, vcs, service, network); failure rate, timeouts, commands repeated back to back and the longest such run, failure streaks, recoveries, edits hidden inside mixed commands, test runs and passes (decided by the runner's own summary, so a piped `pytest \| tail` that hides failures doesn't count), output volume |
 | model | requests; input, output and cache tokens; cache hit rate; cost; latency p50 and p95; tool calls by name and tool errors. From the built-in adapter, or parsed from a CLI agent's own JSON output (Claude Code `stream-json`, pi `--mode json` and similar) |

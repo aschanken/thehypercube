@@ -494,6 +494,8 @@ def compute(run_dir: Path) -> dict:
         fclass = "pass"
     elif m.get("oom_killed"):
         fclass = "oom"   # the room's memory limit killed something: not the agent's crash, whatever the exit code says
+    elif m.get("called"):
+        fclass = "called"   # the operator ended the attempt early: not the agent's clock running out
     elif ar.get("status") == "timeout" or (used_time or 0) >= 0.98:
         fclass = "timeout"
     elif ar.get("status") == "crash" or model["llm_errors"]:
@@ -514,7 +516,7 @@ def compute(run_dir: Path) -> dict:
     flaky = {c["id"]: (c.get("evidence") or {}).get("flaky") or [a.get("file") for a in (c.get("evidence") or {}).get("retried", [])]
              for c in checks if isinstance(c.get("evidence"), dict) and (c["evidence"].get("retried") or c["evidence"].get("flaky"))}
     outcome = {"passed": passed, "score": score, "failure_class": fclass, "required_failed": req_failed,
-               "comparable": m.get("comparable", True),
+               "comparable": m.get("comparable", True), "called": m.get("called"),
                "flaky_checks": flaky,
                "points_lost": weighted_lost[:5], "agent_status": ar.get("status"), "agent_exit": ar.get("exit_code"),
                "checks": {c["id"]: (None if c.get("skipped") else round(c.get("score", 0), 3)) for c in checks}}
