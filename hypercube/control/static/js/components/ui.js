@@ -21,6 +21,7 @@ const P = {
   warn: 'M8 2l6.5 11.5h-13zM8 6.5v3.5M8 12v.01', send: 'M2 8h10M8 4l4 4-4 4M14 3v10',
   edit: 'M3 13l1-4 7-7 3 3-7 7zM9.5 3.5l3 3', trash: 'M3 4h10M6 4V2h4v2M4.5 4l.5 10h6l.5-10', save: 'M3 2h8l2 2v10H3zM5 2v4h5V2M5 14v-4h6v4',
   clock: 'M8 4.5V8l2.5 1.5M14 8A6 6 0 112 8a6 6 0 0112 0z', sort: 'M4 3v10M2 11l2 2 2-2M9 4h5M9 8h4M9 12h2',
+  turnl: 'M13 12V8a3 3 0 00-3-3H3M6 2L3 5l3 3', turnr: 'M3 12V8a3 3 0 013-3h7M10 2l3 3-3 3', part: 'M6 2H2v4M10 2h4v4M14 10v4h-4M2 10v4h4M6 6h4v4H6z', 'close-up': 'M2 6h4V2M14 6h-4V2M10 14v-4h4M6 14v-4H2', home: 'M2 8l6-5.5L14 8M4 7v6.5h8V7', up: 'M4 10l4-4 4 4', skip: 'M3 3l7 5-7 5zM13 3v10',
   file: 'M4 2h5l3 3v9H4zM9 2v3h3', download: 'M8 2v8.5M4.5 7.5L8 11l3.5-3.5M3 14h10', intake: 'M8 1.5v7M5 5.5l3 3 3-3M2 9.5v4.5h12V9.5M5.5 11.5h5', expand: 'M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4', sun: 'M8 5a3 3 0 100 6 3 3 0 000-6zM8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5L13 13M3 13l1.5-1.5M11.5 4.5L13 3',
 };
 export const Icon = ({ name, size = 16, class: c }) => html`<svg class=${cx('icon', c)} width=${size} height=${size} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d=${P[name] || P.x} /></svg>`;

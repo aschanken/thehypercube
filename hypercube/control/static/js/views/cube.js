@@ -95,7 +95,7 @@ export function CubeView() {
       <header class="cube-stage-head"><div><h1 class="stencil">The structure</h1>
         <p class="cube-stage-sub">${held ? html`<b class="held-word">held: nothing new starts</b> · ` : ''}${live.length ? `${live.length} room${live.length > 1 ? 's' : ''} occupied` : 'No room occupied'} · ${subject ? html`lamps show <b>${subject}</b>` : 'lamps show whether any subject has cleared the room'} · drag to turn</p></div>
         <div class="legend"><span><${Lamp} state="live" /> occupied</span><span><${Lamp} state="pass" /> cleared</span><span><${Lamp} state="fail" /> sealed</span><span><${Lamp} state="off" /> unvisited</span></div></header>
-      <${Structure} rooms=${list} annex=${annex} entrance=${entrance} order=${order} docked=${occupied} lamp=${lampOf} hot=${hot} onHot=${setHot} href=${(r) => `#/room/${r.id}`} pips=${pips} roomOfRun=${(id) => live.find((r) => r.run_id === id)?.task} />
+      <${Structure} rooms=${list} annex=${annex} entrance=${entrance} order=${order} docked=${occupied} lamp=${lampOf} hot=${hot} onHot=${setHot} href=${(r) => `#/room/${r.id}`} held=${held} roomOfRun=${(id) => live.find((r) => r.run_id === id)?.task} />
       ${focus && html`<div class="readout" aria-live="polite">
         <${Numeral} n=${focus.designation} class="numeral--xl" />
         <div class="readout-body"><div class="readout-title" title=${focus.title}><span>${focus.title}</span><${RoomMark} room=${focus} word class="readout-mark" /></div><div class="readout-sub">${focus.summary}</div></div>
