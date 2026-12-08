@@ -229,3 +229,15 @@ def test_the_cli_call_writes_the_file_or_says_why_not(tmp_path, capsys):
     assert "agent works" in str(e.value) and not (tmp_path / "calc-web-build-1" / "call-time").exists()
     with pytest.raises(SystemExit):
         cli.main(["call", "../x", "--runs", str(tmp_path)])
+
+
+def test_the_run_stream_says_when_time_was_called():
+    """The attempt's own page learns it from the stream: the harness's trace event becomes one `called` event, timed
+    from the moment the agent started."""
+    from hypercube.control.live import Normalizer
+
+    n = Normalizer(limits={"timeout_minutes": 20})
+    n.trace({"kind": "agent.start", "source": "harness", "ts": 100.0, "data": {}})
+    out = n.trace({"kind": "time.called", "source": "harness", "ts": 361.5, "data": {"at": 361.5, "agent_s": 261.5, "limit_s": 1200}})
+    assert out == [{"type": "called", "ts": 361.5, "t": 261.5, "limit_s": 1200}]
+    assert n.trace({"kind": "time.called", "source": "agent", "ts": 362.0, "data": {}}) != out      # only the harness can say so

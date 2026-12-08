@@ -127,7 +127,7 @@ void main() {
   o = vec4(c * a, a);
 }`;
 
-export function createScene(canvas, { onHot, onOpen, still = false } = {}) {
+export function createScene(canvas, { onHot, onOpen, still = false, spin = 0 } = {}) {      // spin: radians a millisecond, for a room shown on its own
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   let main, floor, bright, blur, fin, cubeVAO, plateVAO, shellVAO, quadVAO, instBuf, plateBuf, shellBuf, wallTex, glyphTex, T = null;
@@ -244,7 +244,7 @@ export function createScene(canvas, { onHot, onOpen, still = false } = {}) {
     const k = 1 - Math.exp(-dt / 140);
     S.part += (S.partTo - S.part) * (1 - Math.exp(-dt / 260)); if (Math.abs(S.partTo - S.part) < 0.001) S.part = S.partTo;
     S.power += (S.powerTo - S.power) * (1 - Math.exp(-dt / 400));
-    if (!S.drag) { S.yaw += S.vyaw * dt; S.vyaw *= Math.exp(-dt / 320); }
+    if (!S.drag) { S.yaw += (S.vyaw + (S.to ? 0 : spin)) * dt; S.vyaw *= Math.exp(-dt / 320); }
     if (S.to && !S.drag) { const e = 1 - Math.exp(-dt / 170); S.yaw += (S.to[0] - S.yaw) * e; S.pitch += (S.to[1] - S.pitch) * e; if (Math.abs(S.to[0] - S.yaw) + Math.abs(S.to[1] - S.pitch) < 0.002) { S.yaw = S.to[0]; S.pitch = S.to[1]; S.to = null; } }
     if (S.fitDist) S.dist += (S.fitDist - S.dist) * (1 - Math.exp(-dt / 220));
     for (const r of S.rooms.values()) {

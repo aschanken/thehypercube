@@ -14,8 +14,9 @@ import { Diagnostics } from '../components/diagnostics.js';
 import { Numeral, Icon, Btn, Seg, Loading, Fault, Lamp, Empty, useFrame } from '../components/ui.js';
 import { clockStr, LANE_NAME, score, bytes, FAILURE, dur, lostModel, hms } from '../lib/fmt.js';
 import { bare } from '../components/modelwatch.js';
+import { play } from '../lib/sound.js';
 
-const PHASE_LINE = { stopped: 'Stopped by hand', lost: 'The process running this attempt died', build: 'The room is being built', seal: 'The room is sealed: no network, graders withheld', snapshot: 'State recorded before the subject enters', agent: 'The subject is inside', grade: 'The subject has stopped. The traps fire.', shots: 'Photographing what was built', done: 'The room is closed' };
+const PHASE_LINE = { called: 'Time was called: the subject is stopped and the room is graded as it stands', stopped: 'Stopped by hand', lost: 'The process running this attempt died', build: 'The room is being built', seal: 'The room is sealed: no network, graders withheld', snapshot: 'State recorded before the subject enters', agent: 'The subject is inside', grade: 'The subject has stopped. The traps fire.', shots: 'Photographing what was built', done: 'The room is closed' };
 
 // Cut off by a hold rather than stopped by hand: the manifest says so (`paused`); a page that watched it happen
 // has an older summary, and knows from the campaign, which a stop would have ended and a hold only pauses.
@@ -100,11 +101,29 @@ function Verdict({ store }) {
   if (store.voided === 'lost') return html`<div class="verdict is-void" role="status"><span class="verdict-word">Lost</span><span class="verdict-why">The process running this attempt died mid-way, at ${clockStr(store.anchor.t)}. Nothing was graded.${again ? ' The campaign runs this attempt again from the start.' : ''}</span>${link}</div>`;
   if (!r) return null;
   const lethal = store.traps.filter((c) => c.required && c.state === 'sprung');
-  return html`<div class=${cx('verdict', r.passed ? 'is-pass' : 'is-fail')} role="status">
+  // time called: a real verdict on a shorter clock than the terms gave, so it is said beside the score
+  const cd = store.called || (run.called ? { t: run.called.agent_s } : null), B = store.budget.budget_s, cut = cd && cd.t != null && B ? Math.max(0, B - cd.t) : null;
+  return html`<div class=${cx('verdict', r.passed ? 'is-pass' : 'is-fail', cd && 'is-called')} role="status">
     <span class="verdict-word">${r.passed ? 'Room cleared' : 'Room sealed'}</span>
     <span class="verdict-score">${score(r.score)}</span>
-    <span class="verdict-why">${r.passed ? `${r.checks.passed} of ${r.checks.total} traps disarmed in ${dur(store.anchor.t)}` : lethal.length ? `Lethal trap sprang: ${lethal[0].title}` : `${FAILURE[r.failure_class] || r.failure_class}: needs ${score(store.task.pass_threshold)}`}</span>
+    <span class="verdict-why">${r.passed ? `${r.checks.passed} of ${r.checks.total} traps disarmed in ${dur(store.anchor.t)}` : lethal.length ? `Lethal trap sprang: ${lethal[0].title}` : `${FAILURE[r.failure_class] || r.failure_class}: needs ${score(store.task.pass_threshold)}`}
+      ${cd && html`<span class="verdict-called"><${Icon} name="skip" size=${13} /> Time was called${cd.t != null ? ` at ${clockStr(cd.t)}` : ''}${cut ? `, with ${clockStr(cut)} still on the clock` : ''}. Graded as the room stood, and left out of comparisons.</span>`}</span>
     <span class="verdict-links">${camp && html`<${Btn} href=${`#/campaign/${camp}`} icon="arrow">The campaign<//>`}</span></div>`;
+}
+
+// Time can be called from the room itself, while the subject works: the same control as the helm's.
+function CallTime({ store }) {
+  store.version.value;
+  const [sure, setSure] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState(null);
+  const run = store.run;
+  if (!run.live || store.ended || store.voided || store.phase !== 'agent') return null;
+  if (store.called) return html`<span class="run-call is-called" role="status"><${Icon} name="skip" size=${14} /> time called: stopping the subject</span>`;
+  const left = Math.max(0, (store.budget.budget_s || 0) - store.now());
+  const go = async () => { setBusy(true); setErr(null); try { await api.callTime(run.run_id); play('seal'); setSure(false); } catch (e) { setErr(e.message || String(e)); } setBusy(false); };
+  if (!sure) return html`<span class="run-call"><${Btn} icon="skip" title="End this attempt now and grade what is in the room. Its campaign carries on." onClick=${() => { setSure(true); setErr(null); }}>Call time<//></span>`;
+  return html`<span class="run-call is-armed" role="group" aria-label="Call time on this attempt">
+    <span class="run-call-say"><b>Call time?</b> Stopped with ${clockStr(left)} left, graded as it stands, marked <i>time called</i> and left out of comparisons.${err ? html` <em role="alert">${err}</em>` : ''}</span>
+    <${Btn} kind="danger" disabled=${busy} onClick=${go}>${busy ? 'Calling' : 'Call time'}<//><${Btn} onClick=${() => setSure(false)}>Let it run<//></span>`;
 }
 
 function Transport({ ctl, store, speed, setSpeed }) {
@@ -155,7 +174,7 @@ export function RunView({ id, query }) {
       <div class="run-id"><h1>${task.title}</h1>
         <p><${LiveLamp} store=${store} /> subject <b class="run-who">${run.label}</b> ${run.provider && !run.baseline ? html`<${ClassTag} provider=${run.provider} />` : ''}${camp ? html` · <a class="link" href=${`#/campaign/${camp.id}`}>${run.stopped || run.lost || camp.run_ids.indexOf(run.run_id) >= camp.progress.total ? `campaign ${camp.label}` : `attempt ${camp.run_ids.indexOf(run.run_id) + 1} of ${camp.progress.total}`}</a>` : ''} · <a class="link" href=${`#/room/${task.id}`}>dossier</a></p></div>
       <${PhaseRail} store=${store} />
-      ${replay ? html`<${Transport} ctl=${ctl} store=${store} speed=${speed} setSpeed=${setSpeed} />` : store.ended && html`<${Btn} href=${`#/run/${run.run_id}?replay=1`} icon="replay">Replay<//>`}
+      ${replay ? html`<${Transport} ctl=${ctl} store=${store} speed=${speed} setSpeed=${setSpeed} />` : store.ended ? html`<${Btn} href=${`#/run/${run.run_id}?replay=1`} icon="replay">Replay<//>` : html`<${CallTime} store=${store} />`}
     </header>
     ${store.link === 'lost' && html`<div class="banner banner--warn" role="alert"><${Lamp} state="fail" pulse /> <b>Stream lost.</b> Reconnecting (try ${store.lostTries}). The clock and gauges are holding their last values; ${replay ? 'the replay resumes where it stopped.' : 'the run itself carries on in the sandbox.'}</div>`}
     <${Verdict} store=${store} />

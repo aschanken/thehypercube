@@ -129,3 +129,22 @@ export function Structure({ rooms, order, docked = [], lamp, hot, onHot, href, r
       </div>`}
   </div>`;
 }
+
+// One room out of the structure, turning on its rails: how a dossier shows the room from outside. Its light
+// says the same thing as on the cube page. Without WebGL 2 there is nothing to show, and nothing is shown.
+const SPECIMEN = { live: 'amber: a subject is inside', pass: 'lit: a subject got out', fail: 'red: nobody has got out', off: 'dark: nobody has been in' };
+export function Specimen({ id, label, state = 'off' }) {
+  const canvas = useRef(), scene = useRef(null), [flat, setFlat] = useState(false);
+  useEffect(() => {
+    const sc = createScene(canvas.current, { still: reducedMotion(), spin: reducedMotion() ? 0 : 0.00017 });
+    if (!sc) { setFlat(true); return undefined; }
+    const fail = () => setFlat(true); canvas.current.addEventListener('scenefail', fail);
+    sc.frame({ W: 1, H: 1, D: 1, docks: [] }); sc.rooms([{ id, label, kind: 'room' }]); sc.place(id, [0, 0, 0]); sc.look(id, state);
+    scene.current = sc;
+    return () => { scene.current = null; sc.destroy(); };
+  }, [id, label]);
+  useEffect(() => { scene.current?.look(id, state); }, [state]);
+  return html`<figure class=${cx('specimen', flat && 'is-flat')} aria-hidden=${flat ? 'true' : undefined}>
+    <canvas ref=${canvas} tabindex="0" role="img" aria-label=${`Room ${label} seen from outside, ${SPECIMEN[state] || SPECIMEN.off}. Drag or use the arrow keys to turn it.`}></canvas>
+    <figcaption><i class=${`swatch swatch--${state}`}></i><span>${SPECIMEN[state] || SPECIMEN.off}</span></figcaption></figure>`;
+}

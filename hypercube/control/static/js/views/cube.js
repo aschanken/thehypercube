@@ -1,6 +1,6 @@
 // The cube (home): the structure of rooms, what is occupied right now, each room's record, the queue and
 // recent campaigns. Machine world.
-import { html, cx, useState, useEffect, useMemo, useRef } from '../lib/h.js';
+import { html, cx, useState, useMemo } from '../lib/h.js';
 import { api } from '../lib/api.js';
 import { rooms, campaigns, liveRuns, hold } from '../lib/store.js';
 import { Structure } from '../components/structure.js';
@@ -52,7 +52,6 @@ export function CubeView() {
   const held = !!hold.value?.held, parked = camps.filter((c) => c.status === 'paused').reverse();      // paused campaigns go first when the cube is released
   const helmed = camps.some((c) => c.status === 'running') ? [] : parked.slice(0, 1).map((c) => c.id);      // the paused campaign the helm is showing is not listed again in the queue
   const recent = camps.filter((c) => c.status !== 'queued' && c.status !== 'paused' && c.status !== 'running').slice(0, 6);
-  const stageRef = useRef();
   const row = (r, cls) => { const s = subject && bySubject.get(subject)?.get(r.id); return html`<li key=${r.id}>
         <a class=${cx('roomrow', cls, hot === r.id && 'is-hot', occupied.includes(r.id) && 'is-live')} href=${`#/room/${r.id}`} onMouseEnter=${() => setHot(r.id)} onMouseLeave=${() => setHot(null)} onFocus=${() => setHot(r.id)} onBlur=${() => setHot(null)}>
           <${Numeral} n=${r.designation} /><span class="roomrow-main"><span class="roomrow-title" title=${r.title}><span>${r.title}</span><${RoomMark} room=${r} class="roomrow-mark" /></span><span class="roomrow-sub">${r.category} · ${r.difficulty}${occupied.includes(r.id) ? html` · <em>occupied</em>` : ''}</span></span>
@@ -73,7 +72,7 @@ export function CubeView() {
         ${annex.length > 0 && html`<li class="roomlist-sep">The annex <a class="link" href="#/dock">Dock</a></li>${annex.map((r) => row(r, 'roomrow--annex'))}`}</ol>
     <//>
 
-    <section class="cube-stage" ref=${stageRef} aria-label="The structure">
+    <section class="cube-stage" aria-label="The structure">
       <header class="cube-stage-head"><div><h1 class="stencil">The structure</h1>
         <p class="cube-stage-sub">${held ? html`<b class="held-word">held: nothing new starts</b> · ` : ''}${live.length ? `${live.length} room${live.length > 1 ? 's' : ''} occupied` : 'No room occupied'} · ${subject ? html`a room's light shows how <b class="cube-subject">${subject}</b> fared` : "a room's light shows whether any subject got out"}</p></div>
         <div class="legend"><span><i class="swatch swatch--live"></i> occupied</span><span><i class="swatch swatch--pass"></i> cleared</span><span><i class="swatch swatch--fail"></i> sealed</span><span><i class="swatch swatch--off"></i> unvisited</span></div></header>

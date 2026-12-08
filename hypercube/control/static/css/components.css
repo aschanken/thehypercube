@@ -5,6 +5,8 @@
 .plate { padding: 0 var(--s-4) var(--s-4); }
 .plate::before, .plate::after { content: ""; position: absolute; top: 6px; width: 4px; height: 4px; background: var(--seam-2); }   /* registration bolts */
 .plate::before { left: 6px; } .plate::after { right: 6px; }
+/* the inspection light: the plate under the pointer is lit from where the pointer is (app.js sets --mx and --my) */
+.view--machine .plate.is-lit, .view--machine .panel.is-lit { background-image: radial-gradient(440px circle at var(--mx) var(--my), rgba(255, 228, 176, .055), transparent 64%); }
 .plate--flush { padding: 0; } .plate--flush > .plate-head { padding: 0 var(--s-4); }
 .plate-head, .panel-head { display: flex; align-items: center; gap: var(--s-3); min-height: 44px; flex-wrap: wrap; padding-left: 6px; }
 .plate-meta { font-size: var(--t-12); color: var(--ink-3); }

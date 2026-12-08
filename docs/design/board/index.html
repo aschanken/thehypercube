@@ -136,7 +136,7 @@ render(html`<${Kit} />`, document.getElementById('kit-room'));
 const APP = '../../../hypercube/control/static/index.html?fixtures', LIVE = 'ci-pipeline-fix-pi-haiku-3-20261124-220933-c700', REP = 'c-20261123-pi-sonnet';
 const RP = `../../../hypercube/control/static/report/index.html?src=/docs/design/board/fixtures/reports/`;
 const SCREENS = [
-  ['01 The cube', 'Home. Fourteen rooms on rails in an eighteen-slot lattice; re-sort to watch them slide.', [['open', `${APP}#/`]]],
+  ['01 The cube', 'Home. The rooms on rails in a lattice with slots to spare; re-sort to watch them slide, drag to turn it.', [['open', `${APP}#/`]]],
   ['02 Live run', 'The centrepiece: the clock, the counters, the tape with a rival\'s ghost, the feed, the armed traps.', [['live', `${APP}#/run/${LIVE}`], ['tripwire', `${APP}&at=36#/run/${LIVE}`], ['grading, 8×', `${APP}&at=300&speed=4#/run/${LIVE}`], ['replay 16×', `${APP}#/run/${LIVE}?replay=1&speed=16`]]],
   ['03 Room dossier', 'One task: its brief, its traps, every attempt as a parallel timeline.', [['room 10', `${APP}#/room/ci-pipeline-fix`], ['room 01', `${APP}#/room/calc-web`], ['private room 03', `${APP}#/room/talent-mode`]]],
   ['04 Archive', 'Subjects by room, then every attempt with its tape. Pick two subjects to compare.', [['open', `${APP}#/archive`]]],

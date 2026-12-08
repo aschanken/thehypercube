@@ -82,3 +82,12 @@
 .cube-subject { overflow-wrap: anywhere; color: var(--ink); font-weight: 600; }
 .readout-go { justify-self: start; display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font: 600 var(--t-11)/1 var(--f-ui); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); transition: color var(--d-latch); }
 .readout-go:hover { color: var(--ink); } .readout-go .icon { transition: transform var(--d-latch) var(--e-latch); } .readout-go:hover .icon { transform: translateX(3px); }
+
+/* time called, said wherever an attempt is shown: the run's own key, its verdict, and the small tag beside an outcome */
+.run-call { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.run-call.is-called { font: 600 var(--t-11)/1.3 var(--f-ui); letter-spacing: .1em; text-transform: uppercase; color: var(--lamp-ink); }
+.run-call.is-armed { grid-column: 1 / -1; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--fail); background: var(--fail-wash); animation: arm var(--d-latch) var(--e-latch); }
+.run-call-say { flex: 1 1 320px; min-width: 0; font-size: var(--t-13); line-height: 1.45; color: var(--ink-2); } .run-call-say b { color: var(--fail); } .run-call-say i { font-style: normal; font-weight: 600; color: var(--ink); } .run-call-say em { display: block; font-style: normal; color: var(--fail); }
+.verdict-called { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; font-size: var(--t-12); line-height: 1.4; color: var(--ink-2); } .verdict-called .icon { flex: none; align-self: center; }
+.verdict.is-called { border-style: dashed; }
+.outcome-called { padding: 2px 5px 1px; border: 1px dashed currentColor; font: 600 10px/1 var(--f-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }

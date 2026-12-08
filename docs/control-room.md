@@ -76,6 +76,22 @@ picks them up again when it comes back.
 | `runs/_reports/<key>/report.json` | the server and the Warden | one report: the digested record, judgments, findings and the narrative |
 | `runs/_reports/<key>/status.json` | the server | `{state: judging\|done\|failed, note, log: [{t, note}], started, updated}` |
 
+## The cube page (`#/`)
+
+- **The structure** is drawn on WebGL 2 with no library (`static/js/lib/cubescene.js`): every room is a cell in a
+  lattice sized to the rooms there are, lit by its record (amber while occupied, lit when a subject has got out,
+  red when none has, dark when nobody has been in). Drag or use the arrow keys to turn it, the tools under it turn
+  it a quarter, part it and bring the view home; a click on a room opens its dossier (a finger points first and
+  opens on the second touch). While the cube is held the lights dim. A browser without WebGL 2 gets a floor plan
+  of the same rooms with the same links. A dossier shows its own room the same way, turning on its own.
+- **The helm**, beside the structure, is the campaign that is running: how far along it is, one mark per attempt,
+  what is left and roughly how long that takes (the mean of this campaign's own graded attempts, and the most the
+  rooms' clocks allow), the occupied room, and its keys: **Call time**, **Hold after**, **Hold now**, **Stop**, and
+  **Release** once it is held. A key that cannot be undone asks once, in place. The campaign's own console folds
+  out under the keys. An attempt no campaign owns gets a Call time key of its own.
+- **The queue** lists waiting campaigns in the order they will start. The arrow sends one to the front (`POST
+  /api/campaigns/{id}/next`, see "Queue order"); the cross drops it.
+
 ## The Dock (`#/dock`)
 
 Where rooms and presets arrive as files. The tab sits between the launch bay and the guide.
@@ -413,6 +429,7 @@ started (null before that); `ts` is unix time.
 | `budget` | `{ts, t, commands, max_commands, agent_s, budget_s}` after every action |
 | `trap` | `{ts, id, title, check_type, required, weight, penalty, score, passed, skipped, detail}`: one grader check, as it is graded |
 | `tripwire` | `{ts, t, severity: info|warn|alarm, rule, message, action_id}`: something worth a look (see Tripwires) |
+| `called` | `{ts, t, limit_s}`: time was called on the attempt at `t` seconds in (see "Calling time"); the `grade` phase follows once the agent has stopped |
 | `shot` | `{ts, file, title, url}` |
 | `result` | `{passed, score, failure_class, stopped, lost, checks: {...}, metrics: {...}, shots}`. A stopped or lost run is not a verdict: `passed` and `score` are null for a lost run, and a stopped run carries `stopped: true` and a `stopped` tripwire (severity `alarm`) |
 | `end` | `{}`: the stream is over |
@@ -714,7 +731,7 @@ campaign's `queue`, and the global stream sends a `campaign` event for each one 
 
 ## Calling time
 
-`POST /api/runs/{id}/call` (the Call time button, or `hypercube call <run id>`) writes `runs/<id>/call-time`. While
+`POST /api/runs/{id}/call` (the Call time key on the cube page's helm and on the attempt's own page, or `hypercube call <run id>`) writes `runs/<id>/call-time`. While
 the agent works the runner polls for it about once a second; when it appears the clock is set to now, so the agent
 ends as if `limits.timeout_minutes` had just run out (`agent_result.status: timeout`), and the attempt is then
 graded as usual on what is in the room and the campaign carries on with its next attempt. It is not a stop: the

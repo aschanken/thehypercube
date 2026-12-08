@@ -110,10 +110,17 @@
 @keyframes stamp { from { transform: scale(1.04); opacity: 0; } }
 
 /* ===== room dossier ====================================================================================== */
-.dossier-head { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: var(--s-4) var(--s-5); align-items: end; padding-top: var(--s-2); }
+.dossier-head { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; gap: var(--s-4) var(--s-5); align-items: end; padding-top: var(--s-2); }
 .dossier-head .run-back { align-self: start; }
 .dossier-id h1 { font: 800 clamp(30px, 4.6vw, 52px)/.95 var(--f-stencil); text-transform: uppercase; margin: 6px 0; text-wrap: balance; } .dossier-sum { color: var(--ink-2); max-width: 70ch; }
 .dossier-actions { display: flex; gap: 8px; flex-wrap: wrap; align-self: start; }
+/* the room from outside: one cell of the structure on a dark monitor, turning */
+.specimen { position: relative; width: 216px; height: 164px; margin: 0; align-self: end; background: #0b0e10; border: 1px solid #05070a; box-shadow: inset 0 0 0 1px #232b30, var(--shadow); overflow: hidden; }
+.specimen.is-flat { display: none; }
+.specimen canvas { position: absolute; inset: 0 0 14px; width: 100%; height: calc(100% - 14px); touch-action: pan-y; cursor: grab; outline-offset: -3px; } .specimen canvas.is-held { cursor: grabbing; }
+.specimen figcaption { position: absolute; left: 8px; right: 8px; bottom: 7px; display: flex; align-items: center; gap: 7px; min-width: 0; font: 500 10px/1.2 var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: #94a1a7; pointer-events: none; }
+.specimen figcaption span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .specimen .swatch--off { background: #12171a; }
+@media (max-width: 1100px) { .dossier-head { grid-template-columns: auto auto minmax(0, 1fr) auto; } .specimen { display: none; } }
 .dossier-facts, .statrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border: 1px solid var(--seam); background: var(--panel-2); box-shadow: var(--shadow); }
 .dossier-facts .stat, .statrow .stat { border-right: 1px solid var(--seam); margin-right: -1px; }
 .statrow { background: var(--panel); margin-bottom: var(--s-4); } .stat--pass .stat-value { color: var(--pass); }
@@ -301,7 +308,6 @@
 }
 @media (max-width: 720px) {
   .cube-view { grid-template-columns: minmax(0, 1fr); } .cube-stage { min-height: 0; grid-row: 1; } .cube-rail { grid-row: 2; } .cube-index { grid-row: 3; } .structure { min-height: min(92vw, 440px); } .structure-canvas { inset: -24px calc(var(--gutter) * -1) -12px; width: calc(100% + 2 * var(--gutter)); height: calc(100% + 36px); }
-  .structure-stage { left: 46%; top: 55%; }
   .legend { display: none; }
   .run-head { grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3); align-items: start; } .run-head > .run-back { display: none; } .run-head .numeral--xl { font-size: 44px; } .run-id h1 { font-size: var(--t-20); text-wrap: wrap; }
   .instruments { grid-template-columns: minmax(0, 1fr); } .counters { grid-template-columns: 1fr 1fr; } .odo { font-size: 26px; }
@@ -310,7 +316,7 @@
   .fr-out { margin-left: 8px; } .fr--say, .fr--trip, .fr--trap { padding: 7px 8px; grid-template-columns: 38px minmax(0, 1fr); } .fr--trip { grid-template-columns: 38px auto minmax(0, 1fr); } .fr--trap { grid-template-columns: 38px 22px minmax(0, 1fr); }
   .nowline { grid-template-columns: auto minmax(0, 1fr) auto; } .nowline .label { display: none; }
   .verdict-word, .verdict-score { font-size: var(--t-28); }
-  .dossier-head { grid-template-columns: auto minmax(0, 1fr); } .dossier-head .run-back { display: none; } .dossier-actions { grid-column: 1 / -1; } .numeral--hero { font-size: 84px; }
+  .dossier-head { grid-template-columns: auto minmax(0, 1fr); } .dossier-head .run-back { display: none; } .dossier-actions { grid-column: 1 / -1; } .specimen { display: block; grid-column: 1 / -1; width: auto; height: 172px; } .numeral--hero { font-size: 84px; }
   .dossier-grid, .campaign-low { grid-template-columns: minmax(0, 1fr); }
   .tl { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 4px 10px; } .tl-tape { grid-column: 1 / -1; grid-row: 2; } .tl .tl-num:nth-of-type(n+3) { display: none; } .tl-rule { grid-template-columns: minmax(0, 1fr); } .tl-rule > * { grid-column: 1; } .timelines-axis em { left: auto; right: 0; }
   .fields { grid-template-columns: minmax(0, 1fr); } .fields--terms { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .field .seg { flex-wrap: wrap; max-width: 100%; } .roompick { grid-template-columns: 1fr 1fr; }
@@ -319,7 +325,7 @@
   .runtable, .runtable tbody { display: block; } .runtable thead { display: none; }
   .runtable tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; padding: 9px 12px; border-top: 1px solid var(--seam); align-items: center; }
   .runtable td, .runtable td:first-child { border: 0; padding: 0; min-width: 0; } .runtable tr.is-live td:first-child { box-shadow: none; } .runtable tr.is-live { box-shadow: inset 3px 0 0 var(--lamp); }
-  .runtable td:nth-child(2) { grid-area: 1 / 1; overflow: hidden; } .runtable td:nth-child(4) { grid-area: 1 / 2; justify-self: end; } .runtable td:nth-child(3) { grid-area: 2 / 1; font-size: var(--t-12); } .runtable td:nth-child(1) { grid-area: 2 / 2; justify-self: end; font-size: var(--t-12); }
+  .runtable td:nth-child(2) { grid-area: 1 / 1; overflow: hidden; } .runtable td:nth-child(4) { grid-area: 1 / 2; justify-self: end; } .runtable td:nth-child(3) { grid-area: 2 / 1; font-size: var(--t-12); overflow: hidden; } .runtable td:nth-child(1) { grid-area: 2 / 2; justify-self: end; font-size: var(--t-12); }
   .runtable td.runtable-tape { grid-area: 3 / 1 / 4 / 3; width: auto; min-width: 0; } .runtable td.num, .runtable td.runtable-act, .runtable .outcome-why { display: none; }
   .runtable-room { max-width: 100%; } .runtable-room span { max-width: none; }
 }
@@ -350,7 +356,7 @@
 .pips i.is-stopped, .pips i.is-lost { background: repeating-linear-gradient(135deg, var(--ink-3) 0 2px, transparent 2px 4px); box-shadow: inset 0 0 0 1px var(--ink-3); }
 
 /* the Archive's own rules are in archive.css */
-.runtable-who b { display: block; } .runtable-who span { font-size: var(--t-11); color: var(--ink-3); }
+.runtable-who b { display: flex; min-width: 0; } .runtable-who span { font-size: var(--t-11); color: var(--ink-3); }
 
 /* launch bay: the three parts of a subject's name */
 .subject3 { display: grid; gap: var(--s-2); } .subject3-row { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: var(--s-3); }

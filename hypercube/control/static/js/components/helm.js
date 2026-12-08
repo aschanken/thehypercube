@@ -13,6 +13,7 @@ import { Plate, Lamp, Numeral, Btn, Icon, Empty, Vernier, Name, useAsync } from 
 import { ago, clockStr, lane, ms, now, plural, campWord, lostModel, outcome, score } from '../lib/fmt.js';
 import { modelLine, bare } from './modelwatch.js';
 import { pathOf } from '../lib/path.js';
+import { play } from '../lib/sound.js';
 
 // a stretch of time to the minute: nobody plans by the second
 const rough = (s) => { const m = Math.max(1, Math.round(s / 60)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`; };
@@ -44,7 +45,7 @@ export function Occupied({ run }) {
     <span class="occupied-go">Enter the room <${Icon} name="arrow" /></span></a>`;
 }
 
-const Key = ({ icon, label, hint, tone, ...rest }) => html`<button type="button" class=${cx('helm-key', tone && `helm-key--${tone}`)} ...${rest}><${Icon} name=${icon} size=${18} /><span class="helm-key-text"><b>${label}</b><small>${hint}</small></span></button>`;
+const Key = ({ icon, label, hint, tone, onClick, ...rest }) => html`<button type="button" class=${cx('helm-key', tone && `helm-key--${tone}`)} onClick=${(e) => { play('latch'); onClick?.(e); }} ...${rest}><${Icon} name=${icon} size=${18} /><span class="helm-key-text"><b>${label}</b><small>${hint}</small></span></button>`;
 
 // The strip: one mark an attempt, in the order they run. Past sixty it thins to slivers.
 function Strip({ c, path }) {

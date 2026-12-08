@@ -13,10 +13,13 @@ the subject cannot see decide whether it leaves. The interface is the control ro
 
 Three ideas carry everything.
 
-1. **A structure of rooms on rails.** Home is not a logo and not a table. It is a lattice of eighteen slots holding
-   fourteen physical rooms, with four slots empty so that rooms can move. Change the ordering and the rooms get
-   there by legal slides, one at a time, through the vacancies. A room that is occupied travels to a docking bay at
-   the front and lights up.
+1. **A structure of rooms on rails.** Home is not a logo and not a table. It is a lattice of physical rooms, each
+   a steel cell with etched walls, a hatch in every face and its number stencilled beside it, hanging in a dark
+   shaft over a floor that returns its light. The lattice is as small as holds every room with slots to spare (a
+   3 by 3 by 3 cube for eighteen rooms), so rooms can move: change the ordering and they get there by legal
+   slides, one at a time, through the vacancies. A room that is occupied travels to a docking bay at the front and
+   its light turns amber. A room's light is its record: lit when a subject got out, red when none has, dark when
+   nobody has been in. Drag to turn the structure, part it to see the rooms inside.
 2. **Two worlds.** Between rooms you are in the mechanism: dark, quiet, exact. That is the cube, the archive and
    the launch bay. Inside a room the panels are lit: the live run, the room dossier and the report are light. The
    top bar always belongs to the machine. Crossing between worlds is the one large transition in the product.
@@ -165,7 +168,8 @@ Source of truth: `static/js/components/`. All are plain Preact function componen
 | LiveTape | `tape.js` | the full six-lane tape on canvas, with ghost, tripwire flags and hover |
 | Clock, Odometer, Counters, Gauge, PhaseRail | `instruments.js` | the live instruments |
 | TrapDevice, TrapWall | `traps.js` | one trap; the wall that fires at grading with the score bar |
-| Structure | `structure.js` | the lattice in CSS 3D; the solver is `lib/lattice.js` |
+| Structure, Specimen | `structure.js` | the lattice, and one room of it turning on a dossier; drawn on WebGL 2 by `lib/cubescene.js` (walls painted by `lib/walltex.js`, matrices in `lib/gl.js`), with a floor plan where WebGL 2 is missing; the solver is `lib/lattice.js` |
+| Helm, Queue | `helm.js` | the running campaign on the cube page: its figures, its path as a strip, what is left, and its keys (call time, hold after, hold now, stop, release); the queue with its run-next arrow. `lib/path.js` lays a campaign's attempts out for both this and the campaign page |
 | Field (latch), Seal, Intercom | `views/launch.js` | launch bay parts |
 | HoldControl, HoldBar | `hold.js` | the top bar's Hold button and its two choices; the lock bar every page wears while the cube is held |
 | ModelNote, ModelWatch | `modelwatch.js` | a campaign that lost its model: the note on its page and the readout of the model server (address, lost at, last probe, restart tries) |

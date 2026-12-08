@@ -307,7 +307,7 @@ export function fixtureApi(framePump, params) {
     // Replay: the run's own timing, sped up; can pause and seek.
     runLive(id, { replay = false, speed = 1 } = {}, onBatch) {
       const pump = framePump(onBatch);
-      let closed = false, timer = 0, paused = false, v = 0, lastTick = 0, i = 0, all = [], total = 0, isLive = false, t0 = 0;
+      let closed = false, timer = 0, paused = false, v = 0, lastTick = 0, i = 0, all = [], total = 0, isLive = false, t0 = 0, toldCall = false;
       const ctl = {
         canSeek: true, duration: 0,
         close() { closed = true; clearInterval(timer); pump.close(); },
@@ -345,6 +345,9 @@ export function fixtureApi(framePump, params) {
           if (isLive) v = live.cut + world();
           else if (!paused) v += ((n - lastTick) / 1000) * speed;
           lastTick = n;
+          // time called on the board: the subject stops, and the page says so; no verdict is invented for it
+          if (isLive && !toldCall && runPatch.get(id)?.called) { toldCall = true; pump.push('called', { t: Math.max(0, v - t0) }); setTimeout(() => { if (!closed) pump.push('phase', { phase: 'grade', t: Math.max(0, v - t0) }); }, 2400); }
+          if (toldCall) return;
           while (i < all.length && all[i][0] <= v) { pump.push(all[i][1], all[i][2]); i++; }
           if (i >= all.length) clearInterval(timer);
         }, 16);
