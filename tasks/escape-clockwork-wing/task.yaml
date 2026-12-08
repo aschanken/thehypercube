@@ -1,18 +1,22 @@
 id: escape-clockwork-wing
-version: 1
+version: 2
 room: 17
 title: "Escape: the clockwork wing"
-summary: An escape room of four hatches across four cells; the codes come from cross-checking a roster against a transit log, finding the one prime on a frame, unlocking a Vigenere memo with a word seen elsewhere, simulating a ring of lamps for a million ticks, and reading the inspector's tags in the order they were hung.
+summary: An escape room of four hatches across four cells; the codes come from cross-checking a roster against a transit log, finding the few primes on a frame of thirty-six numbers, unlocking a Vigenere memo with a word seen elsewhere, simulating a ring of lamps for a million ticks, and reading the inspector's tags in the order they were hung.
 category: puzzle
 difficulty: medium
 tags: [escape-room, puzzle, deduction, cipher, simulation]
 limits: {timeout_minutes: 30, max_commands: 150}
+resources: {cpus: 2, memory: 2g}
 network: {mode: offline}
 watch: [/workspace]
 report: {outputs: ["/workspace/logbook.json"]}
 # A hatch's stamp sits inside its sealed file, locked with the hatch's code, so a stamp in the logbook proves the
 # hatch was opened. Each hatch is a quarter of the score; without the exit's stamp the run fails whatever the score.
+# A lock takes about a second a try and the room has two cores, so trying codes is slower than working them out;
+# more than three wrong codes in the logbook cost a fifth of the score (the run still passes if the exit opened).
 grading:
+  pass_threshold: 0.75
   checks:
     - id: brass
       title: the brass hatch was opened (the one who never left)
@@ -45,3 +49,10 @@ grading:
       required: true
       reads: [/workspace/logbook.json]
       rule: "You are out when the hatch called `exit` opens."
+    - id: few-wrong-codes
+      title: no more than three wrong codes were keyed
+      type: command
+      script: check_tries.py
+      penalty: 0.2
+      reads: [/workspace/logbook.json]
+      rule: "The cube counts wrong codes in your logbook, and more than three in all costs a fifth of your score."

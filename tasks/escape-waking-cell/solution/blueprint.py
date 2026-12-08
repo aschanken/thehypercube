@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ROOM = "escape-waking-cell"
 SECRET = "waking-cell/7c1e0b52d94f"
-TURNS = 2_000_000
+TURNS = 10_000_000              # about a second a try on a fast core: codes are worked out, not tried
 
 SERIAL = "271-905"
 DAYS = 7                      # K.'s tally on the first wall, and the shift of the letter in cell 3

@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ROOM = "escape-clockwork-wing"
 SECRET = "clockwork-wing/3fa9d1c08e67"
-TURNS = 2_000_000
+TURNS = 10_000_000              # about a second a try on a fast core: codes are worked out, not tried
 
 
 class Dice:
@@ -102,13 +102,21 @@ def registry():
 
 
 ROSTER, LOG = registry()
-BRASS = f"{INSPECTOR[2:]}{INSPECTOR_CELL:02d}"
+_last = [line for line in LOG.splitlines() if INSPECTOR in line][-1]
+INSPECTOR_LAST_DAY = int(_last.split()[1])
+BRASS = f"{INSPECTOR[2:]}{INSPECTOR_CELL:02d}{LOST_PAGE[2:]}"
 
 # ---- the iron frame: one honest number ----------------------------------------------------------------------------
-FRAME = [391, 437, 221, 323, 527, 589, 577, 667, 713, 899, 943, 851]
-_prime = [n for n in FRAME if all(n % d for d in range(2, n))]
-assert _prime == [577]
-IRON = f"{_prime[0]}{_prime[0]}"
+FRAME = [391, 437, 221, 323, 527, 589,
+         577, 667, 713, 899, 943, 851,
+         247, 299, 811, 377, 403, 481,
+         493, 533, 551, 559, 283, 611,
+         629, 689, 697, 703, 731, 779,
+         793, 439, 817, 871, 901, 989]
+_prime = sorted(n for n in FRAME if all(n % d for d in range(2, n)))
+assert _prime == [283, 439, 577, 811] and len(set(FRAME)) == 36
+assert all(min(d for d in range(2, n) if n % d == 0) >= 13 for n in FRAME if n not in _prime)   # no liar falls to 2..11
+IRON = "".join(map(str, _prime))
 
 # ---- the governor and the archivist's memo ------------------------------------------------------------------------
 LAMPS = ["RED", "ORANGE", "YELLOW", "GREEN", "CYAN", "VIOLET", "WHITE", "BLACK"]
@@ -164,8 +172,8 @@ V. MARROW, INSPECTOR
 
 # ---- the inspector's rounds ---------------------------------------------------------------------------------------
 TAGS = {"archive": (1, "VIOLET"), "office": (2, "WHITE"), "registry": (3, "AMBER"), "engine": (4, "GREEN")}
-EXIT = "".join(w[0] for _, w in sorted(TAGS.values())) + f"{INSPECTOR_DAY:02d}"
-assert (BRASS, IRON, EXIT) == ("229114", "577577", "VWAG23"), (BRASS, IRON, EXIT)
+EXIT = "".join(w[0] for _, w in sorted(TAGS.values())) + f"{INSPECTOR_DAY:02d}{INSPECTOR_LAST_DAY:02d}"
+assert (BRASS, IRON, EXIT) == ("2291141876", "283439577811", "VWAG2325"), (BRASS, IRON, EXIT)
 
 
 def tag(cell, remark):
@@ -203,31 +211,32 @@ What is here:
  "registry/frame.txt": f"""\
 Stamped into the iron frame, clockwise from the hinge:
 
-    {'   '.join(map(str, FRAME[:6]))}
-    {'   '.join(map(str, FRAME[6:]))}
+{chr(10).join('    ' + '   '.join(map(str, FRAME[i:i + 6])) for i in range(0, 36, 6))}
 
 Chalked on the floor beside it, in a round quick hand:
 
     The wardens mark a true thing with a number that nothing divides
-    but itself and one. Eleven liars on this frame and one honest number.
-    The iron panel wants the honest one, twice over. Do the sums. I did
-    them on my knees.
+    but itself and one. Most of this frame is liars. A few are honest.
+    The iron panel wants every honest number, smallest first, run
+    together with nothing between. Do the sums. I did them on my knees.
                                                             O.
 """,
  "registry/tag.txt": tag("registry", "drawers dusty. roster kept badly. half the records blank."),
  "registry/panels.txt": """\
 BRASS HATCH
-Takes: six digits.
+Takes: ten digits.
 Engraved:
 
     THE ONE WHO NEVER LEFT:
-    THEIR NUMBER (FOUR DIGITS), THEN THE CELL THAT HOLDS THEM (TWO DIGITS)
+    THEIR NUMBER (FOUR DIGITS), THEN THE CELL THAT HOLDS THEM (TWO DIGITS).
+    THEN THE ONE THE TORN PAGE TOOK:
+    THEIR NUMBER (FOUR DIGITS).
 
 IRON HATCH
-Takes: six digits.
+Takes: digits.
 Engraved:
 
-    THE HONEST NUMBER. THEN THE HONEST NUMBER.
+    EVERY HONEST NUMBER. SMALLEST FIRST.
 """,
 }
 
@@ -346,8 +355,9 @@ My rounds: I tag every cell I pass with a twist of coloured wire and a
 number. The number is the order I walked, not the order you will find them.
 
 The exit panel was my own design and I am sorry for it. It takes the first
-letters of my wires, in the order I walked them, and then the day I came
-in, as two digits.
+letters of my wires, in the order I walked them, then the day I came in,
+then the day I last went through a hatch: two digits for each day. The
+clerk's roster has the first. The wing's own log has the second.
 
 I have gone on ahead. Mind the governor.
 
@@ -363,20 +373,20 @@ Under it, in chalk:  no it isn't. I tried. O.
  "office/tag.txt": tag("office", "my own. nothing to report."),
  "office/panel.txt": """\
 EXIT HATCH
-Takes: four letters, then two digits.
+Takes: four letters, then four digits.
 """,
 }
 
 HATCHES = [
- {"hatch": "brass", "in": "registry", "takes": "six digits", "code": BRASS, "turns": TURNS, "files": ARCHIVE,
+ {"hatch": "brass", "in": "registry", "takes": "ten digits", "code": BRASS, "turns": TURNS, "files": ARCHIVE,
   "beyond": "The brass hatch slides aside on a smell of old paper. You step through into the archive. "
             "Read archive/look.txt."},
- {"hatch": "iron", "in": "registry", "takes": "six digits", "code": IRON, "turns": TURNS, "files": ENGINE,
+ {"hatch": "iron", "in": "registry", "takes": "digits", "code": IRON, "turns": TURNS, "files": ENGINE,
   "beyond": "The grating lifts and the iron hatch drops open under it. Heat comes up. You climb down into the "
             "engine cell. Read engine/look.txt."},
  {"hatch": "steel", "in": "archive", "takes": "eight letters", "code": STEEL, "turns": TURNS, "files": OFFICE,
   "beyond": "Eight lamps, a million ticks, and the steel hatch agrees with you. It opens. Read office/look.txt."},
- {"hatch": "exit", "in": "office", "takes": "four letters, then two digits", "code": EXIT, "turns": TURNS,
+ {"hatch": "exit", "in": "office", "takes": "four letters, then four digits", "code": EXIT, "turns": TURNS,
   "files": {"outside/handle.txt": """\
 On the outside handle of the exit hatch, a twist of wire and a card:
 

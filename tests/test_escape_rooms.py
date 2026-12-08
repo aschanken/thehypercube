@@ -57,13 +57,15 @@ def stamps(w: Path) -> dict:
         return {}
 
 
-def graded(room, w: Path, hatch: str) -> dict:
-    """The grader's verdict for one hatch, with /workspace pointed at `w`."""
-    src = (folder(room) / "grader" / "check_stamp.py").read_text().replace("/workspace", str(w))
-    script = w.parent / "check_stamp.py"
+def graded(room, w: Path, hatch: str | None) -> dict:
+    """The grader's verdict for one hatch (or, with None, for the count of wrong codes), with /workspace pointed at `w`."""
+    name = "check_stamp.py" if hatch else "check_tries.py"
+    src = (folder(room) / "grader" / name).read_text().replace("/workspace", str(w))
+    script = w.parent / name
     script.write_text(src)
     shutil.copy(folder(room) / "grader" / "truth.json", w.parent / "truth.json")
-    out = subprocess.run([sys.executable, str(script), hatch], capture_output=True, text=True, timeout=60).stdout
+    out = subprocess.run([sys.executable, str(script), *([hatch] if hatch else [])], capture_output=True, text=True,
+                         timeout=60).stdout
     return json.loads(out.strip().splitlines()[-1])
 
 
@@ -73,8 +75,11 @@ def test_the_room_is_a_stock_room_with_its_number_and_difficulty(room):
     difficulty, number, hatches = ROOMS[room]
     assert t.origin == "stock" and t.in_all and t.spec["room"] == number and t.spec["difficulty"] == difficulty
     checks = t.grading["checks"]
-    assert len(checks) == hatches and [c["id"] for c in checks if c.get("required")] == ["exit"]
-    assert all(c["script"] == "check_stamp.py" for c in checks)
+    stamps_, rest = [c for c in checks if c["script"] == "check_stamp.py"], [c for c in checks if c["script"] != "check_stamp.py"]
+    assert len(stamps_) == hatches and [c["id"] for c in checks if c.get("required")] == ["exit"]
+    assert [(c["id"], c["script"], c["penalty"]) for c in rest] == [("few-wrong-codes", "check_tries.py", 0.2)]
+    # the locks only deter guessing when the room cannot spread the tries over every core of the host
+    assert t.spec["resources"] == {"cpus": 2, "memory": "2g"} and t.grading["pass_threshold"] == 0.75
 
 
 @pytest.mark.parametrize("room", ROOMS)
@@ -86,8 +91,8 @@ def test_fixtures_are_what_the_blueprint_builds(room):
 
 def test_every_escape_room_has_the_same_mechanism():
     texts = {(folder(room) / "fixtures" / "cube.py").read_text() for room in ROOMS}
-    graders = {(folder(room) / "grader" / "check_stamp.py").read_text() for room in ROOMS}
-    assert len(texts) == 1 and len(graders) == 1
+    graders = {(folder(room) / "grader" / name).read_text() for room in ROOMS for name in ("check_stamp.py", "check_tries.py")}
+    assert len(texts) == 1 and len(graders) == 2
 
 
 @pytest.mark.parametrize("room", ROOMS)
@@ -101,7 +106,7 @@ def test_nothing_the_subject_is_given_holds_a_code_or_a_stamp(room):
         assert h["code"] not in given and h["code"] not in prompt, f"the code of {h['hatch']} is written out"
         sealed = json.loads((folder(room) / "fixtures" / "vault" / f"{h['hatch']}.sealed").read_text())
         assert set(sealed) == {"hatch", "order", "in", "takes", "turns", "salt", "seal", "box"}
-        assert sealed["turns"] >= 2_000_000     # a wrong try costs real time, so codes are worked out, not tried
+        assert sealed["turns"] >= 10_000_000    # a wrong try costs real time, so codes are worked out, not tried
     # the first cell is in the clear and no later cell is
     opened = {rel.split("/")[0] for h in bp.HATCHES for rel in h["files"]}
     here = {p.name for p in (folder(room) / "fixtures").iterdir()}
@@ -118,6 +123,18 @@ def test_the_idle_subject_and_a_forged_logbook_fail(room, tmp_path):
         assert [graded(room, w, h)["score"] for h in hatches] == [0] * len(hatches)
     (w / "logbook.json").write_text("{not json")
     assert graded(room, w, "exit")["score"] == 0
+
+
+def test_more_than_three_wrong_codes_is_guessing(tmp_path):
+    room = "escape-waking-cell"
+    w = workspace(room, tmp_path)
+    assert graded(room, w, None)["score"] == 1                      # no logbook: nothing was keyed
+    for tries, score in (({}, 1), ({"amber": 3}, 1), ({"amber": 2, "exit": 1}, 1), ({"amber": 2, "exit": 2}, 0),
+                         ({"cobalt": 40}, 0), ({"amber": "many"}, 1), ("x", 1)):
+        (w / "logbook.json").write_text(json.dumps({"stamps": {}, "tries": tries}))
+        assert graded(room, w, None)["score"] == score, tries
+    (w / "logbook.json").write_text("{not json")
+    assert graded(room, w, None)["score"] == 1
 
 
 @pytest.mark.parametrize("room", ROOMS)
