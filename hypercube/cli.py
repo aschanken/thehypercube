@@ -584,6 +584,19 @@ def cmd_pause(a):
     print("\n".join(_hold_lines(h)))
 
 
+def cmd_call(a):
+    """Call time on a live attempt: the same file the control room's button writes, so it needs no server."""
+    from . import pausing
+    runs = Path(a.runs or settings.runs_dir)
+    if not a.run_id or "/" in a.run_id or a.run_id.startswith((".", "_")) or not (runs / a.run_id).is_dir():
+        sys.exit(f"no such run: {a.run_id}")
+    why = pausing.call_time(runs / a.run_id)
+    if why:
+        sys.exit(why)
+    print(f"time called on {a.run_id}: the agent stops within a few seconds, the attempt is graded as it stands (failure class "
+          f"`called`, not comparable), and its campaign carries on")
+
+
 def cmd_resume(a):
     h = _control("/api/resume", {}, url=a.url)
     print("\n".join(_hold_lines(h)))
@@ -839,6 +852,12 @@ def build_parser():
     pz.set_defaults(fn=cmd_pause)
     rs = sub.add_parser("resume", help="release the cube: a paused campaign carries on from its next unfinished attempt")
     rs.set_defaults(fn=cmd_resume)
+    ca = sub.add_parser("call", help="call time on a live attempt: the agent stops now and the attempt is graded as it stands",
+                        description="Ends the agent's attempt under way as if its clock had just run out, then grades it on what "
+                                    "is in the room; the campaign carries on with its next attempt. Only while the agent works.")
+    ca.add_argument("run_id", help="the live run's id")
+    ca.add_argument("--runs", help="the runs folder (default HC_RUNS_DIR or runs/)")
+    ca.set_defaults(fn=cmd_call)
     for x in (pz, rs):
         x.add_argument("--url", help="the control room's address (default http://127.0.0.1:7480, or HC_CONTROL_URL)")
     sh = sub.add_parser("shots", help="take the screenshots of finished runs that have none, from the files they left")

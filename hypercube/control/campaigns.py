@@ -59,6 +59,10 @@ def docker_ready() -> bool:
         return False
 
 
+class Refused(Exception):
+    """A request the cube cannot honour now (the server answers 409 with this sentence)."""
+
+
 class ConfigError(ValueError):
     def __init__(self, errors: dict[str, str]):
         super().__init__("; ".join(f"{k}: {v}" for k, v in errors.items()))
@@ -320,13 +324,31 @@ class Campaigns:
         return sorted(d.name for d in self.dir.iterdir() if (d / "campaign.json").exists())
 
     # ---------------- views ----------------
-    def _view(self, c: dict, with_runs: bool = False, runs: list[dict] | None = None) -> dict:
+    @staticmethod
+    def _queue_order(cs: list[dict]) -> list[dict]:
+        """The queued campaigns in the order they will start: those moved to the front by hand first (the latest
+        move first), then the rest, oldest first."""
+        q = [c for c in cs if c["status"] == "queued"]
+        return sorted(q, key=lambda c: (0, -c["bumped"], c["created"]) if c.get("bumped") else (1, 0, c["created"]))
+
+    def _positions(self, cs: list[dict] | None = None) -> dict[str, int]:
+        """{campaign id: 1-based place in the queue}, queued campaigns only. An experiment's arms start together, so
+        they share one place."""
+        pos, seen = {}, {}
+        for c in self._queue_order([self._load(i) for i in self._ids()] if cs is None else cs):
+            unit = c["experiment"]["id"] if c.get("experiment") else c["id"]
+            pos[c["id"]] = seen.setdefault(unit, len(seen) + 1)
+        return pos
+
+    def _view(self, c: dict, with_runs: bool = False, runs: list[dict] | None = None, pos: dict[str, int] | None = None) -> dict:
+        pos = self._positions() if pos is None else pos
         runs = self.store.runs(campaign=c["id"]) if runs is None else runs
         done = [r for r in runs if not r["live"] and not r["lost"] and not r["stopped"]]   # graded attempts only
         total = len(c["config"]["tasks"]) * c["config"]["repeat"]
         out = {k: c.get(k) for k in ("id", "label", "status", "created", "started", "ended", "config", "error", "pid", "reported",
                                      "resumes", "resumed", "experiment")}
-        out.update(run_ids=[r["run_id"] for r in reversed(runs)],
+        out.update(queue=pos.get(c["id"]) if c["status"] == "queued" else None,
+                   run_ids=[r["run_id"] for r in reversed(runs)],
                    current=[{"run_id": r["run_id"], "task": r["task"], "phase": r["phase"]} for r in runs if r["live"]],
                    progress={"total": total, "done": len(done), "passed": sum(1 for r in done if r["passed"]),
                              "failed": sum(1 for r in done if not r["passed"])},
@@ -413,8 +435,9 @@ class Campaigns:
             for r in self.store.runs():
                 if r["campaign"]:
                     by.setdefault(r["campaign"], []).append(r)
-            return sorted((self._view(self._load(i), runs=by.get(i, [])) for i in self._ids()),
-                          key=lambda c: c["created"], reverse=True)
+            cs = [self._load(i) for i in self._ids()]
+            pos = self._positions(cs)
+            return sorted((self._view(c, runs=by.get(c["id"], []), pos=pos) for c in cs), key=lambda c: c["created"], reverse=True)
 
     def get(self, cid: str) -> dict:
         with self._lock:
@@ -556,6 +579,21 @@ class Campaigns:
                     self._stop_one(other)
             return self._stop_one(self._load(cid))
 
+    def next(self, cid: str) -> dict:
+        """Move a queued campaign to the front of the queue (behind any paused campaign, which always resumes first).
+        An experiment's arms move together."""
+        with self._lock:
+            c = self._load(cid)
+            if c["status"] != "queued":
+                raise Refused(f"only a queued campaign can be moved up; this one is {c['status']}")
+            now = time.time()
+            for x in self._arms(c):
+                if x["status"] == "queued":
+                    x["bumped"] = now
+                    self._save(x)
+            self.tick()
+            return self._view(self._load(cid))
+
     def _stop_one(self, c: dict) -> dict:
         with self._lock:
             cid = c["id"]
@@ -627,8 +665,7 @@ class Campaigns:
                 self._save(c)
             if not any(c["status"] == "running" for c in cs) and not self._hold() and not self.busy():
                 # a paused campaign picks up again before anything queued after it
-                waiting = sorted((c for c in cs if c["status"] == "paused"), key=lambda c: c["created"]) + \
-                    sorted((c for c in cs if c["status"] == "queued"), key=lambda c: c["created"])
+                waiting = sorted((c for c in cs if c["status"] == "paused"), key=lambda c: c["created"]) + self._queue_order(cs)
                 # one waiting on a model server that does not answer yet is passed over (its restart command, if
                 # it has one, is run): the next can go
                 ready, arms_seen = [], set()

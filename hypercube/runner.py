@@ -23,6 +23,7 @@ from . import snapshot
 from .adapters import Adapter, AgentContext
 from .config import PACKAGE_DIR, settings
 from .grading import GRADER_MOUNT, Grader, summarize
+from .pausing import CALL_FILE
 from .sandbox import SANDBOX_REV, Sandbox
 from .sampler import Sampler
 from .task import Task
@@ -38,6 +39,40 @@ STOP_REASON = "stopped"  # "paused" when the campaign was paused, "inference" wh
 # stopped answering is cut off and recorded as paused, never graded.
 WATCH = None
 _BUILD_LOCK = threading.Lock()  # parallel runs share image layers; build them one at a time
+
+
+class CallWatch(threading.Thread):
+    """Watches for CALL_FILE while the agent works (and only then). When it appears the clock is set to now, in the
+    context the adapters poll and in the sandbox that refuses commands past it, so the agent ends as if its time
+    had just run out and the attempt is graded as usual. `stop()` ends the watch and says what was called, if
+    anything: once it returns the watcher can no longer fire."""
+
+    def __init__(self, run_dir: Path, ctx, started: float, limit_s: float, poll: float = 1.0, on_call=None):
+        super().__init__(daemon=True, name="call-watch")
+        self.path, self.ctx, self.started, self.limit_s, self.poll, self.on_call = run_dir / CALL_FILE, ctx, started, limit_s, poll, on_call
+        self.done, self.lock, self.called = threading.Event(), threading.Lock(), None
+
+    def run(self) -> None:
+        while not self.done.wait(self.poll):
+            if self.path.exists():
+                return self.fire()
+
+    def fire(self) -> None:
+        with self.lock:   # stop() takes the same lock: a call is either in before the agent phase ends, or never
+            if self.done.is_set() or self.called:
+                return
+            now = time.time()
+            self.ctx.deadline = self.ctx.sb.deadline = now
+            self.called = {"at": now, "agent_s": round(now - self.started, 2), "limit_s": self.limit_s}
+            if self.on_call:
+                self.on_call(self.called)
+
+    def stop(self) -> dict | None:
+        with self.lock:
+            self.done.set()
+        if self.is_alive():
+            self.join()
+        return self.called
 
 
 class RunStopped(RuntimeError):
@@ -387,15 +422,24 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         if adapter.name != "console":
             recorder = _start_recorder(diag, adapter, run_dir, trace)
         trace.emit("harness", "agent.start", adapter=adapter.describe())
+        def on_call(info):
+            trace.emit("harness", "time.called", **info)
+            live.set(called=True)
+        call_watch = CallWatch(run_dir, ctx, agent_t0, limit_s, on_call=on_call)
+        call_watch.start()
         try:
             agent_result = adapter.run(ctx)
         except Exception as e:
             agent_result = {"status": "crash", "error": f"{type(e).__name__}: {e}",
                             "traceback": traceback.format_exc()[-4000:]}
         finally:
+            called = call_watch.stop()
             if recorder is not None:
                 recorder.stop()
                 recorder = None
+        if called:
+            manifest["called"] = called
+            manifest["comparable"] = False   # it ran on a shorter clock than its terms
         sb.close_for_agent()
         sb.after_agent_command = None
         manifest["agent_process"] = sampler.stop()

@@ -253,7 +253,7 @@ All off by default; `run` and `campaign start` take the same ones.
 - **Across runs:** `hypercube report --spread --label <label>` (pass rates and spread across repeats) and
   `hypercube compare <A> <B>` (per task and check, flags differences within run-to-run noise).
 - Failure classes in metrics: `timeout`, `agent_error`, `command_budget`, `no_action`, `loop`, `required_check`,
-  `gave_up_early`, `partial`, `infra`, `oom` (the room ran out of memory).
+  `gave_up_early`, `partial`, `infra`, `oom` (the room ran out of memory), `called` (the operator called time).
 - The full HTTP API is in `docs/control-room.md`.
 
 ## Rules
@@ -268,6 +268,11 @@ All off by default; `run` and `campaign start` take the same ones.
   graded attempts stand and it carries on from the next unfinished one when the cube is released; attempts cut
   off by the pause are re-run, never scored. Don't release a hold you didn't set (`hypercube resume`): tell the owner
   the cube is held instead. `GET $BASE/api/hold` says whether it is.
+- `POST $BASE/api/campaigns/<id>/next` moves a `queued` campaign to the front of the queue (409 for any other status); each
+  campaign's `queue` is its 1-based place in the order it will start, or null.
+- `POST $BASE/api/runs/<run id>/call` calls time on one live attempt in its agent phase (409 otherwise; so does
+  `hypercube call <run id>`). The attempt is graded as it stands, not dropped: failure class `called`, `comparable: false`
+  and `called: {at, agent_s, limit_s}` on its summary. Say so to the owner; don't call time on an attempt you didn't start.
 - A campaign is also `paused` (reason `inference`) when its model server stops answering, such as llama.cpp
   crashing. The attempts that lost the model are cut off and never scored, and the campaign carries on by itself
   once the server answers again. The watched server is the local `--model-log` upstream, endpoint, URL in the agent
@@ -311,6 +316,7 @@ disagree, so it is current as of the repo's main.
 - `hypercube preset delete <name>`: remove a preset.
 - `hypercube preset guide`: the short guide to presets, with a complete example file.
 - `hypercube pause`: hold the cube (the running campaign starts no new attempt; the hold survives restarts). `--now` (cut the attempts under way off; they run again on resume), `--wait` (until nothing is under way), `--url`.
+- `hypercube call <run id>`: call time on a live attempt (while its agent works): the agent stops as if its clock had run out and the attempt is graded as it stands (class `called`, `comparable: false`); the campaign carries on. `--runs`.
 - `hypercube resume`: release the cube; a paused campaign carries on from its next unfinished attempt. `--url`.
 - `hypercube report`: results across runs. `--by` (task, agent), `--label`, `--spread`, `--format` (text, md, json, csv), `--baselines`, `--recompute`, `--runs`, `--html` (an interactive page), `--versus`, `--title`, `--no-redact`.
 - `hypercube compare <A> <B>`: two labels side by side with noise flags. `--format`, `--runs`, `--include-not-comparable`.

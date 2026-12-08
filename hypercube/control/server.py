@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 
 from .. import __version__
 from .. import rooms as roomsmod
+from .. import pausing
 from ..config import settings
 from . import access as accessmod
 from . import compare as comparemod
@@ -27,7 +28,7 @@ from . import claude as claudemod
 from . import diagnostics
 from .auth import COOKIE, SESSION_DAYS, Auth
 from .broadcast import Broadcaster
-from .campaigns import Campaigns, ConfigError
+from .campaigns import Campaigns, ConfigError, Refused
 from .experiments import Experiments
 from .forecast import forecast
 from .live import RunFeed
@@ -164,6 +165,10 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     @app.exception_handler(KeyError)
     async def missing(request: Request, exc: KeyError):
         return JSONResponse({"error": f"not found: {exc.args[0]}"}, status_code=404)
+
+    @app.exception_handler(Refused)
+    async def refused(request: Request, exc: Refused):
+        return JSONResponse({"error": str(exc), "detail": str(exc)}, status_code=409)
 
     @app.exception_handler(ConfigError)
     async def bad_config(request: Request, exc: ConfigError):
@@ -446,6 +451,21 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     @app.post("/api/campaigns/{cid}/stop")
     async def campaign_stop(cid: str):
         return await bg(campaigns.stop, cid)
+
+    @app.post("/api/campaigns/{cid}/next")
+    async def campaign_next(cid: str):
+        """Run next: move a queued campaign to the front of the queue. 409 when it is not queued."""
+        return await bg(campaigns.next, cid)
+
+    @app.post("/api/runs/{run_id}/call")
+    async def run_call(run_id: str):
+        """Call time on a live attempt in its agent phase: it stops as if its clock had run out and is graded as it
+        stands. 409 when the run is not live, not in that phase, or already called."""
+        d = await bg(store.run_dir, run_id)     # 404 for anything that is not a run folder, as for every run route
+        why = await bg(pausing.call_time, d)
+        if why:
+            raise Refused(why)
+        return {"run_id": run_id, "called": True}
 
     # ---------------- A/B experiments (hypercube/control/experiments.py) ----------------
     @app.get("/api/experiments")

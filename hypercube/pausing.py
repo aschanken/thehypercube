@@ -19,6 +19,31 @@ from pathlib import Path
 INFERENCE_EXIT = 75   # `hypercube run` ends with this when attempts lost their model (EX_TEMPFAIL): try again later
 
 
+CALL_FILE = "call-time"   # created in a run's folder: end the agent's attempt now and grade what is in the room
+
+
+def call_time(run_dir: Path) -> str | None:
+    """Call time on the live attempt in `run_dir`: writes its call-time file (atomically; the runner watches for it
+    while the agent works). Returns None when it is done, or the plain reason it cannot be: a run that is not
+    live, not in its agent phase, or already called."""
+    from .control.store import pid_alive
+    run_dir = Path(run_dir)
+    try:
+        live = json.loads((run_dir / "live.json").read_text())
+    except (OSError, ValueError):
+        live = {}
+    if not live or live.get("ended") or not pid_alive(live.get("pid")):
+        return "that attempt is not running"
+    if live.get("phase") != "agent":
+        return f"time can be called only while the agent works; this attempt is in its {live.get('phase') or 'start'} phase"
+    if live.get("called") or (run_dir / CALL_FILE).exists():
+        return "time was called on that attempt already"
+    tmp = run_dir / (CALL_FILE + ".tmp")
+    tmp.write_text(str(time.time()))
+    tmp.replace(run_dir / CALL_FILE)
+    return None
+
+
 def campaign_dir(runs_dir: Path, campaign: str) -> Path:
     return Path(runs_dir) / "_campaigns" / campaign
 
