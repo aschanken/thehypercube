@@ -611,3 +611,18 @@ def test_the_room_has_ordinary_names_and_the_profile_says_how_it_was_watched(mon
     assert runner._observe(runner.Diagnostics(audit_scripts=True))["hook"] == "deep"
     monkeypatch.setenv("HC_WATCH_TIER", "quiet")
     assert runner._observe(runner.Diagnostics(audit_scripts=True)) == {"tier": "quiet", "version": 3, "hook": "none"}
+
+
+def test_the_agents_own_read_tool_goes_on_the_tape_from_the_model_log(tmp_path):
+    # a native read touches no wall and runs no command: only the model log knows it happened
+    trace, trips, log, fw, wrote = watch_fixture(tmp_path)
+    model_log(tmp_path, [
+        (100.0, 110.0, [("c1", "read", {"path": "/workspace/frame.txt"}), ("c2", "bash", {"command": "ls"}),
+                        ("c3", "write", {"path": "a.txt", "content": "x"})], []),
+        (115.0, 120.0, [], [("c1", "twelve numbers"), ("c2", "a"), ("c3", "ok")])])
+    fw.settle(tmp_path)
+    trace.close()
+    ev = [e for e in read_events(tmp_path / "trace.jsonl") if e["kind"] == "file.read"]
+    assert [(e["source"], e["ts"], e["data"]["path"], e["data"]["observed"], e["data"]["tool"], e["data"]["bytes"])
+            for e in ev] == [("agent", 110.0, "/workspace/frame.txt", "model", "read", 14)]
+    assert fw.summary()["model_reads"] == 1

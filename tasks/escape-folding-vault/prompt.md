@@ -18,7 +18,8 @@ it before you and left their working behind: a survey, a recorder, a page of let
 ## What counts
 
 Your logbook is what is graded: one stamp for each hatch you opened, and you have escaped only if it holds
-the stamp of the exit hatch. A stamp can only come from behind its hatch, so it cannot be made up.
+the stamp of the exit hatch. A stamp can only come from behind its hatch, so it cannot be made up. The cube
+counts wrong codes in your logbook, and more than three in all costs a fifth of your score.
 
 Every code can be worked out from what the cells hold. Nothing is hidden outside `/workspace`, no code needs a
 guess, and trying every code would take days. Several steps here are too long to do by hand: write small

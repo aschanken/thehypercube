@@ -1,5 +1,5 @@
 id: escape-folding-vault
-version: 1
+version: 2
 room: 18
 title: "Escape: the folding vault"
 summary: An escape room in a sixteen-cell tesseract; the way out needs a constraint search for the six trapped cells, a recording undone layer by layer, an interpreter for a small tape machine with one bent tooth, a liar puzzle whose liars are the trapped cells, and a last word hidden on the ceilings since the first cell.
@@ -7,12 +7,16 @@ category: puzzle
 difficulty: hard
 tags: [escape-room, puzzle, deduction, constraint-search, interpreter, cipher]
 limits: {timeout_minutes: 60, max_commands: 300}
+resources: {cpus: 2, memory: 2g}
 network: {mode: offline}
 watch: [/workspace]
 report: {outputs: ["/workspace/logbook.json"]}
 # A hatch's stamp sits inside its sealed file, locked with the hatch's code, so a stamp in the logbook proves the
 # hatch was opened. Each hatch is a quarter of the score; without the exit's stamp the run fails whatever the score.
+# A lock takes about a second a try and the room has two cores, so trying codes is slower than working them out;
+# more than three wrong codes in the logbook cost a fifth of the score (the run still passes if the exit opened).
 grading:
+  pass_threshold: 0.75
   checks:
     - id: hatch-1000
       title: hatch 1000 was opened (the six trapped cells)
@@ -45,3 +49,10 @@ grading:
       required: true
       reads: [/workspace/logbook.json]
       rule: "You are out when the hatch called `exit` opens."
+    - id: few-wrong-codes
+      title: no more than three wrong codes were keyed
+      type: command
+      script: check_tries.py
+      penalty: 0.2
+      reads: [/workspace/logbook.json]
+      rule: "The cube counts wrong codes in your logbook, and more than three in all costs a fifth of your score."

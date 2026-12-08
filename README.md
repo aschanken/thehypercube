@@ -132,7 +132,7 @@ campaign ends, the Warden files its report.
 | `euler-monopoly` | algorithm | Project Euler 84 generalised: exact modal squares for hidden dice sizes, full jail, doubles and card rules |
 | `build-a-room` | build | author a room of your own from a template; it is then proven for real (idle fails, reference passes, decoy fails) |
 | `escape-waking-cell` | puzzle | escape room, easy: three hatches, each code worked out from a previous occupant's notes (a mirrored serial, a night in a log, a shifted letter) |
-| `escape-clockwork-wing` | puzzle | escape room, medium: four hatches; a roster against a transit log, one prime among liars, a Vigenère memo, a million ticks of a lamp ring, the inspector's tags |
+| `escape-clockwork-wing` | puzzle | escape room, medium: four hatches; a roster against a transit log, the few primes among thirty-six numbers, a Vigenère memo, a million ticks of a lamp ring, the inspector's tags |
 | `escape-folding-vault` | puzzle | escape room, hard: a sixteen-cell tesseract; a constraint search for the trapped cells, a recording undone in layers, a tape machine with a bent tooth, tubes that lie, a word on the ceilings |
 | `antechamber` | ops | room 0, left out of `all`: copy the code on the wall to the door. It proves a preset reaches a room and its agent acts |
 
@@ -143,7 +143,9 @@ into the sandbox only after the agent has stopped.
 
 The three escape rooms (16 to 18) share one mechanism, `cube.py`: every cell but the first is sealed in
 `/workspace/vault/` with its hatch's code, so a cell can only be read by working the code out, and a hatch that opens
-stamps `/workspace/logbook.json` with a stamp from behind it. The grader checks the stamps and nothing else. A room's
+stamps `/workspace/logbook.json` with a stamp from behind it. The grader checks the stamps, and takes a fifth off
+the score when the logbook counts more than three wrong codes. A lock takes about a second a try and the rooms are
+capped at two cores, so that trying codes is slower than working them out. A room's
 cells are written in the clear in `solution/blueprint.py`, which computes each code from the clues, asserts that each
 puzzle has one answer, and rebuilds `fixtures/`; edit the blueprint, never the fixtures.
 

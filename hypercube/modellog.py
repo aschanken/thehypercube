@@ -512,6 +512,12 @@ def writes_file(call: dict) -> bool:
     return any(h in name for h in WRITE_HINTS) or any(k in (call.get("args") or {}) for k in WRITE_ARGS)
 
 
+def reads_file(call: dict) -> bool:
+    """Whether a tool call names a file and only looks at it: a file tool (the agent's own native read) that is
+    neither a shell command nor a write."""
+    return bool(path_of(call)) and not command_of(call) and not writes_file(call)
+
+
 def same_path(written: str, named: str, cwd: str = "/workspace") -> bool:
     """Whether the absolute path a wall saw is the one a tool call named (absolute, or relative to cwd)."""
     named = named.strip()
