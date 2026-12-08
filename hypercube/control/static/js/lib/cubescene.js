@@ -22,6 +22,7 @@ const STEEL = [0.42, 0.47, 0.5], CAGE = [0.24, 0.27, 0.29];
 const LOOKS = {                        // [the room's light, how hard it burns, how far its hatches stand open]
   pass: [[0.56, 0.98, 0.78], 0.9, 0], fail: [[1, 0.2, 0.13], 1.1, 0], off: [[0.5, 0.66, 0.82], 0.075, 0],
   live: [[1, 0.76, 0.34], 1.5, 1], lost: [[1, 0.2, 0.13], 0.5, 0],
+  next: [[1, 0.74, 0.32], 0.66, 0.16],                   // waiting in a bay for its subject: a low amber, the hatches just cracked
 };
 const ease = (t) => { t = Math.min(1, Math.max(0, t)); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
 
@@ -134,7 +135,7 @@ export function createScene(canvas, { onHot, onOpen, still = false, spin = 0 } =
   const S = {       // everything that is not a GL object survives a lost context
     frame: null, rooms: new Map(), order: [], glyphs: new Map(), glyphDirty: true,
     yaw: 0.66, pitch: 0.47, vyaw: 0, home: [0.66, 0.47], drag: null, hot: null, pointer: null, touchHot: null,
-    part: 0, partTo: 0, power: 1, powerTo: 1, dist: 12, at: [0, 1, 0], w: 0, h: 0, dpr: 1, seen: true, dead: false, last: 0, t0: performance.now(), busyUntil: 0, raf: 0, skip: false,
+    part: 0, partTo: 0, power: 1, powerTo: 1, kick: 0, kickAt: 0, dist: 12, at: [0, 1, 0], w: 0, h: 0, dpr: 1, seen: true, dead: false, last: 0, t0: performance.now(), busyUntil: 0, raf: 0, skip: false,
   };
 
   // ---- GL objects (made again if the context is lost and comes back) ----
@@ -207,8 +208,9 @@ export function createScene(canvas, { onHot, onOpen, still = false, spin = 0 } =
   function camera(t) {
     const sway = still ? 0 : 0.06 * Math.sin((t - S.t0) / 1000 * 0.21);
     const yaw = S.yaw + sway, d = S.dist * (1 + 0.42 * ease(S.part));
-    const eye = eyeAt(yaw, S.pitch, d);
-    const v = lookAt(eye, S.at);
+    const eye = eyeAt(yaw, S.pitch, d), jolt = still ? 0 : 0.022 * S.kick * Math.sin((t - S.kickAt) * 0.06) * S.dist / 9;      // a row of rooms locking home is felt
+    eye[1] += jolt;
+    const v = lookAt(eye, [S.at[0], S.at[1] + jolt, S.at[2]]);
     return { eye, v, vp: mul(perspective(FOV, S.w / S.h, 0.5, 120), v.m) };
   }
 
@@ -243,7 +245,7 @@ export function createScene(canvas, { onHot, onOpen, still = false, spin = 0 } =
   function step(t, dt) {
     const k = 1 - Math.exp(-dt / 140);
     S.part += (S.partTo - S.part) * (1 - Math.exp(-dt / 260)); if (Math.abs(S.partTo - S.part) < 0.001) S.part = S.partTo;
-    S.power += (S.powerTo - S.power) * (1 - Math.exp(-dt / 400));
+    S.power += (S.powerTo - S.power) * (1 - Math.exp(-dt / 400)); S.kick *= Math.exp(-dt / 150);
     if (!S.drag) { S.yaw += (S.vyaw + (S.to ? 0 : spin)) * dt; S.vyaw *= Math.exp(-dt / 320); }
     if (S.to && !S.drag) { const e = 1 - Math.exp(-dt / 170); S.yaw += (S.to[0] - S.yaw) * e; S.pitch += (S.to[1] - S.pitch) * e; if (Math.abs(S.to[0] - S.yaw) + Math.abs(S.to[1] - S.pitch) < 0.002) { S.yaw = S.to[0]; S.pitch = S.to[1]; S.to = null; } }
     if (S.fitDist) S.dist += (S.fitDist - S.dist) * (1 - Math.exp(-dt / 220));
@@ -262,7 +264,7 @@ export function createScene(canvas, { onHot, onOpen, still = false, spin = 0 } =
     const cam = camera(t), time = (t - S.t0) / 1000;
     inst.n = plates.n = 0;
     for (const r of S.rooms.values()) {
-      const w = world(r.at, r.scale), flick = r.state === 'live' ? 1 + 0.05 * Math.sin(time * 9.1 + r.seed) + 0.04 * Math.sin(time * 23.7) : r.state === 'fail' ? 0.94 + 0.06 * Math.sin(time * 1.7 + r.seed) : 1;
+      const w = world(r.at, r.scale), flick = r.state === 'live' ? 1 + 0.05 * Math.sin(time * 9.1 + r.seed) + 0.04 * Math.sin(time * 23.7) : r.state === 'fail' ? 0.94 + 0.06 * Math.sin(time * 1.7 + r.seed) : r.state === 'next' ? 0.8 + 0.2 * Math.sin(time * 2.1) : 1;
       w[1] += r.hot * 0.1 * r.scale; r.w = w;
       pushInst(w, [r.scale, r.scale, r.scale], r.color, [r.light * flick, r.hot, r.open, r.variant], [S.glyphs.get(r.label) ?? 0, 0, r.flash, r.moving * 0.6]);
     }
@@ -315,7 +317,7 @@ export function createScene(canvas, { onHot, onOpen, still = false, spin = 0 } =
     if (!S.seen || S.dead || !S.frame || !S.w || gl.isContextLost()) return;
     step(t, dt);
     // at rest it draws every other frame: the sway is slow, and a phone's battery is not
-    const busy = t < S.busyUntil || S.drag || S.to || Math.abs(S.vyaw) > 1e-5 || S.part !== S.partTo || [...S.rooms.values()].some((r) => r.tw || r.flash > 0.02);
+    const busy = t < S.busyUntil || S.drag || S.to || Math.abs(S.vyaw) > 1e-5 || S.part !== S.partTo || S.kick > 0.02 || [...S.rooms.values()].some((r) => r.tw || r.flash > 0.02);
     S.skip = !busy && !S.skip; if (S.skip) return;
     try { draw(t); } catch (e) { S.dead = true; console.error(e); canvas.dispatchEvent(new CustomEvent('scenefail')); }
   }
@@ -383,6 +385,7 @@ export function createScene(canvas, { onHot, onOpen, still = false, spin = 0 } =
       }
     },
     place(id, at, ms = 0) { const r = S.rooms.get(id); if (!r) return; if (ms <= 0) { r.at = at.slice(); r.tw = null; } else r.tw = { from: r.at.slice(), to: at.slice(), t0: performance.now(), ms }; },
+    thud(by = 1) { S.kick = Math.max(S.kick, by); S.kickAt = performance.now(); },
     look(id, state) { const r = S.rooms.get(id); if (r) r.state = state; },
     hot(id) { S.hot = id; },
     pulse(id, fail) { const r = S.rooms.get(id); if (r) r.flash = fail ? -1 : 1; },

@@ -20,6 +20,10 @@
 .holdpop-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 /* a run or campaign name inside a sentence: it wraps wherever it must, so the whole name stays readable and inside the card */
 .hold-who { color: var(--ink-3); overflow-wrap: anywhere; } .holdpop-opt, .holdpop p { min-width: 0; overflow-wrap: anywhere; }
+/* The top bar never wraps, and what it holds inherits that. The pop-up's sentences wrapped only where the browser
+   reads `text-wrap: pretty` on paragraphs as a reason to wrap again (Chrome does); in Firefox and Safari they ran
+   straight out of the card. Wrapping is said here outright, for the links in a sentence too. */
+.holdpop, .holdpop a { white-space: normal; } .holdpop .btn { max-width: 100%; }
 
 /* --- the lock bar --------------------------------------------------------------------------------------- */
 .holdbar { position: relative; background: #0b0e10; color: var(--ink-2); border-bottom: 1px solid var(--seam-2); padding: 14px var(--gutter) 12px; scroll-margin-top: var(--bar);

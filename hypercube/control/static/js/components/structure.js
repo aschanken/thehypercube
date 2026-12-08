@@ -1,8 +1,11 @@
 // The structure: the rooms in their lattice, drawn by lib/cubescene.js (WebGL) and moved from here.
 // This component owns which room sits in which slot. It reconfigures only through legal slides (lib/lattice.js):
 // when the order changes the lattice re-sorts itself, a room with a subject inside travels to a docking bay and
-// rides out of the lattice on its rails, and while nothing else is happening the mechanism stirs: one room slides
-// into a vacancy and, a moment later, back. Where WebGL 2 is missing the same rooms are laid out as a floor plan.
+// rides out of the lattice on its rails, and the room that goes in next waits in the bay beside it.
+// While nothing else is happening the structure shifts, as it does in the films: rows and columns of rooms slide
+// along their rails into the vacancies, several at once, shift after shift; then, after a pause, every shift is
+// taken back, last first, so the rooms end where the order put them. Where WebGL 2 is missing the same rooms are
+// laid out as a floor plan.
 import { html, cx, useRef, useEffect, useMemo, useState, reducedMotion } from '../lib/h.js';
 import { lattice } from '../lib/lattice.js';
 import { createScene } from '../lib/cubescene.js';
@@ -11,17 +14,21 @@ import { onPulse } from '../lib/store.js';
 import { Icon } from './ui.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SHUFFLE = 'hc.shuffle';      // the one thing the structure remembers: whether its idle shuffle was switched off
+const remembered = () => { try { return localStorage.getItem(SHUFFLE) !== 'off'; } catch { return true; } };
 // The annex: added rooms, bolted onto the structure's left flank after it was built, a column at a time, the lower
 // front first. They keep their place: an added room never slides through the lattice.
 export const annexAt = (i, L) => { const per = L.H * L.D, k = i % per; return [-1.32 - Math.floor(i / per), L.H - 1 - Math.floor(k / L.D), L.D - 1 - (k % L.D)]; };
 const entranceAt = (L) => [L.W + 0.12, L.H - 1, L.D - 0.3];     // room 00: a small room at the front corner, where a subject comes in
 
-export function Structure({ rooms, order, docked = [], lamp, hot, onHot, href, roomOfRun, annex = [], entrance = null, held = false }) {
+export function Structure({ rooms, order, docked = [], next = [], lamp, hot, onHot, href, roomOfRun, annex = [], entrance = null, held = false }) {
   const canvas = useRef(), scene = useRef(null), st = useRef({ cells: null, docks: new Map(), token: 0, L: null, moving: false });
-  const [flat, setFlat] = useState(false), [parted, setParted] = useState(false);
+  const [flat, setFlat] = useState(false), [parted, setParted] = useState(false), [shuffling, setShuffling] = useState(remembered), [tidy, setTidy] = useState(0);
   const L = useMemo(() => lattice(rooms.length), [rooms.length]);
   const all = useMemo(() => [...rooms, ...annex, ...(entrance ? [entrance] : [])], [rooms, annex, entrance]);
-  const live = useRef({}); live.current = { onHot, href, all, roomOfRun };
+  const live = useRef({}); live.current = { onHot, href, all, roomOfRun, hot };
+  // the bays hold the rooms with a subject inside and, while one is free, the room that goes in next
+  const waiting = next.filter((id) => !docked.includes(id)), bays = [...docked, ...waiting];
 
   useEffect(() => {
     const sc = createScene(canvas.current, { still: reducedMotion(), onHot: (id) => live.current.onHot?.(id), onOpen: (id) => { const r = live.current.all.find((x) => x.id === id); if (r) location.hash = live.current.href(r); } });
@@ -67,9 +74,9 @@ export function Structure({ rooms, order, docked = [], lamp, hot, onHot, href, r
     const token = ++s.token, steps = [];
     s.moving = false;
     // rooms leaving their dock slide back into the slot kept free for them
-    for (const [id, d] of [...s.docks]) if (!docked.includes(id)) { s.docks.delete(id); s.cells[d.from] = id; steps.push({ room: id, to: d.from, dock: true }); }
+    for (const [id, d] of [...s.docks]) if (!bays.includes(id)) { s.docks.delete(id); s.cells[d.from] = id; steps.push({ room: id, to: d.from, dock: true }); }
     // rooms with a subject inside travel to a free docking bay and ride out
-    for (const id of docked) {
+    for (const id of bays) {
       if (s.docks.has(id) || !have.includes(id)) continue;
       const bay = L.DOCKS.find((d) => ![...s.docks.values()].includes(d));
       if (!bay) break;
@@ -89,10 +96,10 @@ export function Structure({ rooms, order, docked = [], lamp, hot, onHot, href, r
     }
     if (first) { settle(); const d = steps.filter((x) => x.dock); if (d.length) { s.docks.forEach((b, id) => place(id, L.xyz(b.from), 0)); setTimeout(() => animate(d, token), 700); } }
     else animate(steps, token).then(() => st.current.token === token && settle());
-  }, [order.join(','), docked.join(','), ids, L, flat]);
+  }, [order.join(','), bays.join(','), ids, L, flat, tidy]);
 
   // what each room shows: its own light, and which one is pointed at
-  useEffect(() => { const sc = scene.current; if (!sc) return; for (const r of all) sc.look(r.id, docked.includes(r.id) || (r.occupied || []).length ? 'live' : lamp(r)); });
+  useEffect(() => { const sc = scene.current; if (!sc) return; for (const r of all) sc.look(r.id, docked.includes(r.id) || (r.occupied || []).length ? 'live' : waiting.includes(r.id) && st.current.docks.has(r.id) ? 'next' : lamp(r)); });
   useEffect(() => { scene.current?.hot(hot); }, [hot]);
   useEffect(() => { scene.current?.held(held); }, [held]);
   useEffect(() => { scene.current?.part(parted); }, [parted]);
@@ -100,21 +107,51 @@ export function Structure({ rooms, order, docked = [], lamp, hot, onHot, href, r
   // a flinch for every action a live run finishes: the docked room flashes, red when the command failed
   useEffect(() => onPulse((p) => scene.current?.pulse(live.current.roomOfRun?.(p.run_id) || [...st.current.docks.keys()][0], !!p.exit_code)), []);
 
-  // the mechanism stirs: while nothing else moves, one room slides into a vacancy and back
+  // The idle shuffle. An episode is a run of shifts, a pause, and the same shifts taken back, last first. Each
+  // shift is applied to the logical state as it starts, so whatever interrupts an episode (a new order, a room
+  // docking) finds the lattice as it really is and carries on from there with legal slides.
   useEffect(() => {
-    if (reducedMotion() || held || flat) return undefined;
-    let back = 0;
-    const t = setInterval(() => {
-      const s = st.current;
-      if (s.moving || s.stir || !s.cells || document.hidden) return;
-      const m = L.stir(s.cells, new Set([...s.docks.values()].map((d) => d.from)));
-      if (!m) return;
-      const token = s.token; s.stir = true;
-      place(m.room, L.xyz(m.to), 900); play('slide');
-      back = setTimeout(() => { if (st.current.token === token) { place(m.room, L.xyz(m.from), 900); play('slide'); } s.stir = false; }, 3400);
-    }, 9000);
-    return () => { clearInterval(t); clearTimeout(back); st.current.stir = false; };
-  }, [L, held, flat]);
+    if (reducedMotion() || held || flat || !shuffling) return undefined;
+    let alive = true, timer = 0, first = true;
+    const s = st.current, sc = () => scene.current;
+    const perform = async (sh, token, quick) => {
+      s.cells = sh.cells;
+      let longest = 0;
+      sh.trains.forEach((t, k) => {
+        const ms = (quick ? 560 : 720) + 260 * (t.by - 1) + (t.lift ? 120 : 0), lag = k * 170;
+        longest = Math.max(longest, lag + ms + 55 * (t.moves.length - 1));
+        t.moves.forEach((mv, i) => setTimeout(() => { if (alive && s.token === token) place(mv.room, L.xyz(mv.to), ms); }, lag + 55 * i));      // the room nearest the vacancy leads; the rest follow, coupled
+        setTimeout(() => { if (alive && s.token === token) play('slide'); }, lag);
+        setTimeout(() => { if (alive && s.token === token) { sc()?.thud(Math.min(1, 0.3 + 0.22 * t.moves.length)); if (t.moves.length > 1) play('dock'); } }, lag + ms * 0.9);
+      });
+      await sleep(longest + 40);
+    };
+    const episode = async () => {
+      const token = s.token, done = [], going = () => alive && s.token === token && !s.moving;
+      s.show = true;
+      try {
+        const busy = new Set([...s.docks.values()].map((d) => d.from)), n = 5 + Math.floor(Math.random() * 4);
+        for (let i = 0; i < n && going(); i++) {
+          const sh = L.shift(s.cells, busy, done[done.length - 1]);
+          if (!sh) break;
+          done.push(sh); await perform(sh, token); await sleep(140 + Math.random() * 380);
+        }
+        if (going()) await sleep(1600 + Math.random() * 1400);
+        while (done.length && going()) { const sh = L.undo(s.cells, done.pop()); if (!sh) break; await perform(sh, token, true); await sleep(90); }
+      } finally {
+        s.show = false;
+        if (done.length && s.token === token) setTidy((x) => x + 1);      // cut short with shifts still out (switched off, or the cube was held): the rooms slide home
+      }
+    };
+    const wait = () => { timer = setTimeout(async () => {
+      first = false;
+      if (alive && !s.moving && !s.show && s.cells && !document.hidden && live.current.hot == null) await episode();
+      if (alive) wait();
+    }, first ? 2600 : 6000 + Math.random() * 5000); };
+    wait();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [L, held, flat, shuffling]);
+  const setShuffle = (on) => { setShuffling(on); try { localStorage.setItem(SHUFFLE, on ? 'on' : 'off'); } catch { /* private mode: it lasts the visit */ } play('latch'); };
 
   const cols = Math.ceil(annex.length / (L.H * L.D));
   return html`<div class=${cx('structure', cols && 'has-annex', flat && 'is-flat', held && 'is-held-cube')}>
@@ -125,6 +162,7 @@ export function Structure({ rooms, order, docked = [], lamp, hot, onHot, href, r
         <button type="button" class="toolbtn" title="Turn it a quarter to the left" aria-label="Turn left" onClick=${() => scene.current?.turn(-Math.PI / 2)}><${Icon} name="turnl" /></button>
         <button type="button" class="toolbtn" title="Turn it a quarter to the right" aria-label="Turn right" onClick=${() => scene.current?.turn(Math.PI / 2)}><${Icon} name="turnr" /></button>
         <button type="button" class=${cx('toolbtn', parted && 'is-on')} aria-pressed=${String(parted)} title=${parted ? 'Close the structure up again' : 'Part the structure, to see the rooms inside it'} onClick=${() => { setParted(!parted); play('dock'); }}><${Icon} name=${parted ? 'close-up' : 'part'} /><span>${parted ? 'Close up' : 'Part'}</span></button>
+${!reducedMotion() && html`<button type="button" class=${cx('toolbtn', shuffling && 'is-on')} aria-pressed=${String(shuffling)} title=${shuffling ? 'Stop the idle shuffle: the rooms stay where the order puts them' : 'Let the structure shift its rooms about while nothing else is happening'} aria-label="Idle shuffle" onClick=${() => setShuffle(!shuffling)}><${Icon} name="shuffle" /></button>`}
         <button type="button" class="toolbtn" title="Back to the view it opens with" aria-label="Reset the view" onClick=${() => scene.current?.home()}><${Icon} name="home" /></button>
       </div>`}
   </div>`;

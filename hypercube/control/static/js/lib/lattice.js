@@ -132,14 +132,54 @@ export function lattice(n) {
     return { moves, cells };
   }
 
-  // One idle slide: a room in view that has a vacancy beside it, and that vacancy. The mechanism stirs with these.
-  function stir(cells, busy = new Set(), rnd = Math.random) {
-    const can = [];
-    for (const s of all) if (cells[s] != null && !busy.has(s)) for (const nb of neighbours(s)) if (cells[nb] == null && !busy.has(nb)) can.push({ room: cells[s], from: s, to: nb });
-    return can.length ? can[Math.floor(rnd() * can.length)] : null;
+  // ---- the idle shuffle: the structure shifting as it does in the films ----
+  // A train is a line of rooms that slides together along its rails, one or two slots, into the vacancy ahead of it.
+  // A shift is up to three trains at once that share no slot. Every shift can be taken back.
+  const DIRS = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]];
+  function trains(cells, busy = new Set()) {
+    const can = [], inside = (a, b, c) => a >= 0 && a < W && b >= 0 && b < H && c >= 0 && c < D;
+    for (const v of all) {
+      if (cells[v] != null || busy.has(v)) continue;
+      const [x, y, z] = xyz(v);
+      for (const [dx, dy, dz] of DIRS) {            // the rooms come from behind v and travel along (dx, dy, dz)
+        const line = [], gap = [v];
+        for (let k = 1; inside(x - dx * k, y - dy * k, z - dz * k); k++) { const sl = slot(x - dx * k, y - dy * k, z - dz * k); if (cells[sl] == null) break; line.push(sl); }
+        if (!line.length) continue;
+        for (let k = 1; k < 2 && inside(x + dx * k, y + dy * k, z + dz * k); k++) { const sl = slot(x + dx * k, y + dy * k, z + dz * k); if (cells[sl] != null || busy.has(sl)) break; gap.push(sl); }
+        const one = dx + W * dz + W * D * dy;
+        for (let n = 1; n <= line.length; n++) for (let by = 1; by <= gap.length; by++) {
+          const moves = line.slice(0, n).map((from) => ({ room: cells[from], from, to: from + one * by }));
+          can.push({ moves, by, lift: dy !== 0, slots: new Set([...line.slice(0, n), ...gap.slice(0, by)]), w: n * n * (by > 1 ? 1.4 : 1) * (dy ? 1.5 : 1) });      // long rows, long runs and lifts are the better show
+        }
+      }
+    }
+    return can;
+  }
+  function shift(cells, busy = new Set(), last = null, rnd = Math.random) {
+    const was = new Map(); if (last) for (const t of last.trains) for (const m of t.moves) was.set(m.room, m.from);
+    let can = trains(cells, busy).filter((c) => !c.moves.every((m) => was.get(m.room) === m.to));      // never just the last shift taken back
+    const picked = [], want = rnd() < 0.5 ? 1 : rnd() < 0.7 ? 2 : 3;
+    while (can.length && picked.length < want) {
+      let at = rnd() * can.reduce((a, c) => a + c.w, 0), got = can[can.length - 1];
+      for (const c of can) { at -= c.w; if (at <= 0) { got = c; break; } }
+      picked.push(got);
+      can = can.filter((c) => { for (const sl of c.slots) if (got.slots.has(sl)) return false; return true; });
+    }
+    if (!picked.length) return null;
+    const next = cells.slice();
+    for (const t of picked) for (const m of t.moves) next[m.from] = null;
+    for (const t of picked) for (const m of t.moves) next[m.to] = m.room;
+    return { trains: picked.map(({ moves, by, lift }) => ({ moves, by, lift })), cells: next };
+  }
+  function undo(cells, sh) {
+    const next = cells.slice(), back = [];
+    for (const t of sh.trains) { for (const m of t.moves) if (next[m.to] !== m.room) return null; }
+    for (const t of sh.trains) for (const m of t.moves) next[m.to] = null;
+    for (const t of sh.trains) { for (const m of t.moves) { if (next[m.from] != null) return null; next[m.from] = m.room; } back.push({ moves: t.moves.slice().reverse().map((m) => ({ room: m.room, from: m.to, to: m.from })), by: t.by, lift: t.lift }); }
+    return { trains: back, cells: next };
   }
 
-  const L = { W, H, D, SLOTS, xyz, slot, VISIBLE, HIDDEN, SEATS, DOCKS, neighbours, solve, arrange, bring, stir };
+  const L = { W, H, D, SLOTS, xyz, slot, VISIBLE, HIDDEN, SEATS, DOCKS, neighbours, solve, arrange, bring, shift, undo };
   cache.set(key, L);
   return L;
 }
