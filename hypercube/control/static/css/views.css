@@ -407,3 +407,8 @@
 .dg-grid-cells { white-space: nowrap; } .dg-grid-cells i { display: inline-block; width: 9px; height: 9px; margin-right: 2px; vertical-align: middle; } .dg-grid-cells .is-pass { background: var(--pass); } .dg-grid-cells .is-fail { box-shadow: inset 0 0 0 2px var(--fail); } .dg-grid-cells .is-none { box-shadow: inset 0 0 0 1px var(--seam-2); }
 .dg-grid-say { padding-left: 12px !important; color: var(--ink-3); white-space: nowrap; } .dg-grid-say b { color: var(--ink); font-weight: 600; }
 .dg-grid-score .dg-grid-cells i { height: 22px; background: linear-gradient(to top, var(--ink-3) var(--h), transparent var(--h)); box-shadow: inset 0 -1px 0 var(--seam-2); } .dg-grid-score .dg-grid-cells i.is-clear { background: linear-gradient(to top, var(--pass) var(--h), transparent var(--h)); }
+
+/* the thinking reader's tab on the run page: the flag, what it quoted, and why it was worth a look */
+.readlist li { grid-template-columns: auto minmax(0, 1fr); } .readmark { width: 8px; height: 8px; margin-top: 5px; background: var(--lamp); transform: rotate(45deg); }
+.readlist blockquote { margin: 6px 0 4px; padding: 0 0 0 10px; border-left: 2px solid var(--seam-2); font: 400 var(--t-12)/1.5 var(--f-mono); color: var(--ink); } .readlist p { margin: 0; color: var(--ink-2); }
+.readlist .readfoot { display: block; font: 500 var(--t-11)/1.5 var(--f-mono); }

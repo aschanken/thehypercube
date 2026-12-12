@@ -2,6 +2,13 @@
  "scheme": "0.MINOR.PATCH: a merged change that adds something raises MINOR; a fix raises PATCH. One entry per merged pull request, newest first.",
  "entries": [
   {
+   "version": "0.51.0",
+   "date": "2026-12-12",
+   "pr": 72,
+   "kind": "feature",
+   "title": "Add a thinking reader toggle to the launch bay"
+  },
+  {
    "version": "0.50.0",
    "date": "2026-12-08",
    "pr": 71,

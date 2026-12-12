@@ -241,6 +241,8 @@ def validate(raw: dict, task_ids) -> dict:
     out["keep"] = bool(raw.get("keep"))
     w = raw.get("warden") if isinstance(raw.get("warden"), dict) else {}
     out["warden"] = {"enabled": bool(w.get("enabled", True))}
+    r = raw.get("reader") if isinstance(raw.get("reader"), dict) else {}
+    out["reader"] = {"enabled": bool(r.get("enabled", False))}
     out["notes"] = str(raw.get("notes") or "")[:2000]
     if err:
         raise ConfigError(err)
@@ -345,7 +347,7 @@ class Campaigns:
         runs = self.store.runs(campaign=c["id"]) if runs is None else runs
         done = [r for r in runs if not r["live"] and not r["lost"] and not r["stopped"]]   # graded attempts only
         total = len(c["config"]["tasks"]) * c["config"]["repeat"]
-        out = {k: c.get(k) for k in ("id", "label", "status", "created", "started", "ended", "config", "error", "pid", "reported",
+        out = {k: c.get(k) for k in ("id", "label", "status", "created", "started", "ended", "config", "error", "pid", "reported", "read",
                                      "resumes", "resumed", "experiment")}
         out.update(queue=pos.get(c["id"]) if c["status"] == "queued" else None,
                    run_ids=[r["run_id"] for r in reversed(runs)],

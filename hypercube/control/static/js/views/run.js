@@ -60,14 +60,21 @@ function NowLine({ store }) {
 }
 
 // Which tab is open rides in the address (?tab=output), so a link can land on what an attempt left.
-const TABS = ['activity', 'files', 'trip', 'output', 'diag'];
+const TABS = ['activity', 'files', 'trip', 'reader', 'output', 'diag'];
+// The thinking reader's flags (reader.py): a tab only on an attempt it has read
+const FLAG_KIND = { gaming: 'weighs a shortcut', 'grader-aware': 'knows it is graded', doubt: 'doubts itself', confusion: 'confused', 'turning-point': 'turning point', stuck: 'stuck', odd: 'odd' };
+function useReading(id, over) {
+  const [rd, setRd] = useState(null);
+  useEffect(() => { if (!over) return undefined; let on = true; api.reading(id).then((x) => on && setRd(x.reading || null), () => {}); return () => { on = false; }; }, [id, over]);
+  return rd;
+}
 function Feed({ store, query }) {
   store.version.value;
   const [tab, setTabState] = useState(TABS.includes(query?.tab) ? query.tab : 'activity'), [open, setOpen] = useState(null);
   const setTab = (v) => { setTabState(v); const [path, qs = ''] = location.hash.split('?'), q = new URLSearchParams(qs); if (v === 'activity') q.delete('tab'); else q.set('tab', v); const str = q.toString(); history.replaceState(null, '', `${location.pathname}${location.search}${path}${str ? `?${str}` : ''}`); };
   const items = useMemo(() => store.feed.slice(-160).reverse(), [store.version.value]);
-  const files = [...store.files.values()].sort((a, b) => b.last - a.last), over = !!store.ended || !store.run?.live;
-  const tabs = [{ value: 'activity', label: 'Activity' }, { value: 'files', label: `File edits ${files.length}`, title: 'Each time the subject wrote to a file, as it happened. What was left at the end is under Output.' }, { value: 'trip', label: `Tripwires ${store.tripwires.length}` }, { value: 'output', label: store.shots.length ? `Output · ${store.shots.length} ${store.shots.length === 1 ? 'photo' : 'photos'}` : 'Output' },
+  const files = [...store.files.values()].sort((a, b) => b.last - a.last), over = !!store.ended || !store.run?.live, rd = useReading(store.run?.run_id, over);
+  const tabs = [{ value: 'activity', label: 'Activity' }, { value: 'files', label: `File edits ${files.length}`, title: 'Each time the subject wrote to a file, as it happened. What was left at the end is under Output.' }, { value: 'trip', label: `Tripwires ${store.tripwires.length}` }, ...(rd ? [{ value: 'reader', label: `Reader ${rd.flags?.length || 0}`, title: 'What a cheap model flagged in the subject\'s thinking' }] : []), { value: 'output', label: store.shots.length ? `Output · ${store.shots.length} ${store.shots.length === 1 ? 'photo' : 'photos'}` : 'Output' },
     ...(over && !store.run.baseline ? [{ value: 'diag', label: 'Diagnostics', title: 'Why traps sprang, where the commands went, the model\'s calls' }] : [])];
   const shown = tabs.some((x) => x.value === tab) ? tab : 'activity', roomy = shown === 'output' || shown === 'diag';
   return html`<section class=${cx('feed panel', roomy && 'feed--roomy')} aria-label="Activity">
@@ -77,6 +84,10 @@ function Feed({ store, query }) {
       ${!items.length && html`<li class="fr fr--phase"><span>Nothing has happened yet</span></li>`}</ol>`}
     ${shown === 'files' && html`<ul class="filelist">${files.length ? files.map((f) => html`<li><${Icon} name="file" /><code>${f.path}</code><span class="filelist-n">${f.writes ? html`<b class="is-write">${f.writes} written</b>` : ''}${f.reads ? html`<b>${f.reads} read</b>` : ''}</span><span class="dim">${bytes(f.bytes)} · ${clockStr(f.last)}</span></li>`) : html`<li class="quiet">No files touched yet.</li>`}</ul>`}
     ${shown === 'trip' && html`<ul class="triplist">${store.tripwires.length ? store.tripwires.map((w) => html`<li class=${`is-${w.severity}`}><${Icon} name="warn" /><div><b>${w.rule}</b> <span class="dim">at ${clockStr(w.t)} · ${w.severity}</span><p>${w.message}</p></div></li>`) : html`<li class="quiet">No tripwire has fired. Tripwires never change a score; they mark things worth a look.</li>`}</ul>`}
+    ${shown === 'reader' && rd && html`<ul class="triplist readlist">${rd.state !== 'read' ? html`<li class="quiet">The reader did not read this attempt: ${rd.reason === 'no-log' ? 'it kept no model log' : rd.reason === 'no-reasoning' ? 'the model returned no thinking' : rd.reason === 'withheld' ? 'a private room withholds its thinking' : 'no thinking on record'}.</li>`
+      : rd.flags.length ? rd.flags.map((f) => html`<li class=${`is-${f.kind}`}><i class="readmark" aria-hidden="true"></i><div><b>${f.title}</b> <span class="dim">${FLAG_KIND[f.kind] || f.kind}${f.t != null ? ` · at ${clockStr(f.t)}` : ''} · call ${f.n}</span><blockquote>${f.quote}</blockquote><p>${f.why}</p></div></li>`)
+        : html`<li class="quiet">The reader went through ${rd.read} of ${rd.thoughts} thoughts and flagged none.</li>`}
+      ${rd.state === 'read' && html`<li class="quiet readfoot">Read by ${rd.model}${rd.left_out ? `; ${rd.left_out} thoughts too long to fit were not read` : ''}${rd.dropped ? `; ${rd.dropped} flag${rd.dropped > 1 ? 's' : ''} dropped because the quote was not in the thinking` : ''}. Every quote is checked against the thinking.</li>`}</ul>`}
     ${shown === 'diag' && html`<${Diagnostics} store=${store} id=${store.run.run_id} />`}
     ${shown === 'output' && html`<${OutputCard} runId=${store.run.run_id} shots=${store.shots} ended=${!!store.ended || !store.run?.live} />`}
   </section>`;
