@@ -47,20 +47,35 @@ const PANELS = {
     c.fillStyle = LO; c.fillRect(-4, -s / 2 + 8, 8, s - 16); c.fillRect(-s / 2 + 8, -4, s - 16, 8);
     for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { c.strokeStyle = HI; c.lineWidth = 3; c.strokeRect(i * s * 0.25 - s * 0.13, j * s * 0.25 - s * 0.13, s * 0.26, s * 0.26); c.fillStyle = MID; c.fillRect(i * s * 0.25 - s * 0.05, j * s * 0.25 - s * 0.05, s * 0.1, s * 0.1); }
   },
-  plate(c, s) {      // the annex: bare plate, a row of rivets, one slit of light
-    c.fillStyle = ch(46); c.fillRect(-s / 2, -s / 2, s, s);
-    c.fillStyle = ch(74); for (let i = 0; i < 5; i++) { c.beginPath(); c.arc(-s * 0.36 + i * s * 0.18, -s * 0.36, 3.5, 0, 7); c.fill(); }
-    c.fillStyle = LO; c.fillRect(-s * 0.36, -s * 0.06, s * 0.72, s * 0.12); c.fillStyle = HI; c.fillRect(-s * 0.33, -s * 0.03, s * 0.66, s * 0.06);
+  // a dormant block: machinery with nobody's room in it. Bare plate under a row of rivets, a bank of louvres with
+  // the faintest light behind them, and one tell-tale
+  plate(c, s, r) {
+    c.fillStyle = ch(96); c.fillRect(-s / 2, -s / 2, s, s);
+    c.fillStyle = ch(150); for (let i = 0; i < 5; i++) { c.beginPath(); c.arc(-s * 0.36 + i * s * 0.18, -s * 0.38, 3.5, 0, 7); c.fill(); }
+    const n = 6, top = -s * 0.24, h = (s * 0.6) / (n * 2 - 1);
+    for (let i = 0; i < n; i++) { const y = top + i * 2 * h; c.fillStyle = ch(20, 46); c.fillRect(-s * 0.36, y, s * 0.5, h); c.fillStyle = ch(160); c.fillRect(-s * 0.36, y - 2, s * 0.5, 2); }
+    c.fillStyle = ch(52); c.fillRect(s * 0.2, top, s * 0.16, s * 0.6); c.strokeStyle = ch(150); c.lineWidth = 2; c.strokeRect(s * 0.2, top, s * 0.16, s * 0.6);
+    c.fillStyle = ch(14, 230); c.fillRect(s * 0.25, top + s * 0.06 + Math.floor(r() * 4) * s * 0.12, s * 0.06, s * 0.05);
+  },
+  // conduit: pipes run across the plate between two junction boxes, clamped at each end
+  conduit(c, s, r) {
+    c.fillStyle = ch(88); c.fillRect(-s / 2, -s / 2, s, s);
+    for (let i = 0; i < 4; i++) { const y = -s * 0.3 + i * s * 0.2 + (r() - 0.5) * s * 0.04, w = 7 + Math.floor(r() * 3) * 3;
+      c.fillStyle = ch(30); c.fillRect(-s / 2, y - w / 2 - 2, s, w + 4); c.fillStyle = ch(150); c.fillRect(-s / 2, y - w / 2, s, w); c.fillStyle = ch(200); c.fillRect(-s / 2, y - w / 2, s, 2);
+      for (const x of [-s * 0.3, s * 0.3]) { c.fillStyle = ch(112); c.fillRect(x - 5, y - w / 2 - 4, 10, w + 8); } }
+    c.fillStyle = ch(14, 150); c.fillRect(-s * 0.05, -s * 0.44, s * 0.1, s * 0.035);
   },
 };
-// which pattern a wall's four corner panels and four edge panels wear, per variant
-const WEAR = [['nest', 'circuit'], ['grid', 'slots'], ['circuit', 'ring'], ['quarter', 'grid'], ['plate', 'plate']];
-export const VARIANTS = 4, ANNEX_VARIANT = 4;
+// Which pattern a wall's four corner panels and four edge panels wear, per variant.
+// The first VARIANTS are the walls a room can wear (a room's id picks one, so a room added from the Dock is etched
+// like any other); the last is the dormant block that fills a seat no room has taken yet.
+const WEAR = [['nest', 'circuit'], ['grid', 'slots'], ['circuit', 'ring'], ['quarter', 'grid'], ['ring', 'slots'], ['slots', 'nest'], ['grid', 'quarter'], ['quarter', 'circuit'], ['plate', 'conduit']];
+export const VARIANTS = WEAR.length - 1, DORMANT_VARIANT = VARIANTS;
 
 function wall(variant) {
   const cv = document.createElement('canvas'); cv.width = cv.height = S;
   const c = cv.getContext('2d', { willReadFrequently: true });
-  const bare = variant === ANNEX_VARIANT;
+  const bare = variant === DORMANT_VARIANT;
   c.fillStyle = ch(78); c.fillRect(0, 0, S, S);
   // the frame: a lit outer edge, a groove where the panel field begins, and the trim that outlines the room
   c.strokeStyle = ch(118); c.lineWidth = 3; c.strokeRect(1.5, 1.5, S - 3, S - 3);
@@ -76,7 +91,7 @@ function wall(variant) {
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
     if (i === 1 && j === 1) continue;
     const x = F + i * (C + M), y = F + j * (C + M), isCorner = i !== 1 && j !== 1;
-    c.fillStyle = bare ? ch(46) : ch(18, 128); c.fillRect(x, y, C, C);
+    c.fillStyle = bare ? ch(96) : ch(18, 128); c.fillRect(x, y, C, C);
     c.save(); c.beginPath(); c.rect(x, y, C, C); c.clip(); c.translate(x + C / 2, y + C / 2);
     if (isCorner) c.scale(i === 2 ? -1 : 1, j === 2 ? -1 : 1); else c.rotate(j === 0 ? 0 : i === 2 ? Math.PI / 2 : j === 2 ? Math.PI : -Math.PI / 2);
     PANELS[isCorner ? cornerWear : edgeWear](c, C, rng(isCorner ? 31 + variant : 77 + variant));
@@ -92,7 +107,7 @@ function wall(variant) {
   c.fillStyle = ch(92); c.fillRect(hx, hx, hs, hs); c.strokeStyle = ch(130); c.lineWidth = 2; c.strokeRect(hx + 1, hx + 1, hs - 2, hs - 2);
   c.strokeStyle = ch(34, 0, 255); c.lineWidth = 4; c.strokeRect(hx + 10, hx + 10, hs - 20, hs - 20);
   const dx = hx + 17, ds = hs - 34;
-  c.fillStyle = ch(14, 210); c.fillRect(dx - 3, dx - 3, ds + 6, ds + 6);                  // the room's light leaks round the door
+  c.fillStyle = ch(14, bare ? 0 : 210); c.fillRect(dx - 3, dx - 3, ds + 6, ds + 6);                  // the room's light leaks round the door
   c.fillStyle = ch(44); c.fillRect(dx, dx, ds, ds); c.strokeStyle = ch(18); c.lineWidth = 2; c.strokeRect(dx + 4, dx + 4, ds - 8, ds - 8);
   c.fillStyle = ch(10); c.fillRect(S / 2 - 1.5, dx, 3, ds);                               // the seam between the leaves
   c.strokeStyle = ch(18); c.lineWidth = 9; c.beginPath(); c.arc(S / 2, S / 2, ds * 0.27, 0, 7); c.stroke();       // the wheel that undogs it

@@ -18,7 +18,7 @@
 // scene are lattice coordinates (x right, y DOWN from the top layer, z towards the viewer), the same ones
 // lib/lattice.js speaks.
 import { start, compiled, finish, target, msaaTarget, perspective, lookAt, mul, cubeMesh, norm } from './gl.js';
-import { WALL, GLYPH, DOOR, VARIANTS, ANNEX_VARIANT, glyph, hash } from './walltex.js';
+import { WALL, GLYPH, DOOR, VARIANTS, DORMANT_VARIANT, glyph, hash } from './walltex.js';
 
 const GAP = 0.1;                       // a room rides this far above the floor, on its rails
 const PITCH = 1.2, PARTED = 1.82;      // slot to slot, closed up and parted
@@ -32,7 +32,8 @@ const PULL = 0.42, RECOIL = 0.05;      // how far a room pointed at is drawn out
 const DWELL = 90;                      // ms the pointer rests on a room before it rides out
 const ZOOM = [0.5, 1.7];
 const LOOKS = {                        // [the room's light, how hard it burns, how far its hatches stand open]
-  pass: [[0.56, 0.98, 0.78], 0.9, 0], fail: [[1, 0.2, 0.13], 1.1, 0], off: [[0.5, 0.66, 0.82], 0.075, 0],
+  pass: [[0.56, 0.98, 0.78], 0.9, 0], fail: [[1, 0.2, 0.13], 1.1, 0], off: [[0.46, 0.66, 0.86], 0.3, 0],      // nobody has been in: on standby, its panels a low cold blue
+  dormant: [[0.5, 0.62, 0.74], 0.13, 0],                // a block with no room in it: steel, and a tell-tale
   live: [[1, 0.76, 0.34], 1.5, 1], lost: [[1, 0.2, 0.13], 0.5, 0],
   next: [[1, 0.74, 0.32], 0.66, 0.16],                   // waiting in a bay for its subject: a low amber, the hatches just cracked
 };
@@ -719,7 +720,7 @@ export function createScene(canvas, { onHot, onOpen, onTrack, still = false, spi
     const held = S.hot != null ? S.rooms.get(S.hot) : null;
     if (held?.w) { const hit = strike(held, held.w) || strike(held, held.w.map((v, i) => v - held.off[i])); if (hit) return hit; }
     let best = null;
-    for (const room of S.rooms.values()) { if (!room.w) continue; const hit = strike(room, room.w); if (hit && (!best || hit.t < best.t)) best = hit; }
+    for (const room of S.rooms.values()) { if (!room.w || room.inert) continue; const hit = strike(room, room.w); if (hit && (!best || hit.t < best.t)) best = hit; }
     return best;
   }
   const setHot = (id, how) => { if (id !== S.hot) { S.hot = id; S.hotAt = performance.now(); S.hotHow = how; canvas.style.cursor = id ? 'pointer' : ''; busy(); onHot?.(id, how); } };
@@ -781,16 +782,17 @@ export function createScene(canvas, { onHot, onOpen, onTrack, still = false, spi
 
   const api = {
     frame(f) { S.frame = f; S.distSet = false; fit(); busy(); },
-    // the rooms that exist: [{id, label, kind}] with kind 'room', 'annex' or 'entrance'
+    // the rooms that exist: [{id, label, kind}] with kind 'room', 'annex', 'entrance' or 'dormant' (a block that fills
+    // a seat no room has taken: it slides with the rest, carries no number and cannot be pointed at)
     rooms(list) {
       const keep = new Set(list.map((r) => r.id)), first = !S.woke && list.length > 0 && !still && !solo, gap = Math.min(55, 1300 / Math.max(1, list.length));
       for (const id of [...S.rooms.keys()]) if (!keep.has(id)) S.rooms.delete(id);
       list.forEach((r, i) => {
         const was = S.rooms.get(r.id);
         if (was) { if (was.label !== r.label) { was.label = r.label; S.glyphDirty = true; } return; }
-        S.rooms.set(r.id, { id: r.id, label: r.label, at: [0, 0, 0], tw: null, state: 'off', color: [...LOOKS.off[0]], light: 0, open: 0, hot: 0, hotTo: 0, flash: 0, moving: 0, dim: 1, dimTo: 1, w: null, way: null, off: [0, 0, 0], offTo: [0, 0, 0],
+        S.rooms.set(r.id, { id: r.id, label: r.label, at: [0, 0, 0], tw: null, state: r.kind === 'dormant' ? 'dormant' : 'off', inert: r.kind === 'dormant', color: [...LOOKS.off[0]], light: 0, open: 0, hot: 0, hotTo: 0, flash: 0, moving: 0, dim: 1, dimTo: 1, w: null, way: null, off: [0, 0, 0], offTo: [0, 0, 0],
           wake: first ? 200 + i * gap : -1,      // the first time, the rooms' lights strike one after another, in their order (milliseconds after the first frame)
-          scale: r.kind === 'entrance' ? 0.6 : 1, variant: r.kind === 'room' ? hash(r.id) % VARIANTS : ANNEX_VARIANT, seed: (hash(r.id) % 628) / 100 });
+          scale: r.kind === 'entrance' ? 0.6 : 1, variant: r.kind === 'dormant' || r.kind === 'annex' ? DORMANT_VARIANT : hash(r.id) % VARIANTS, seed: (hash(r.id) % 628) / 100 });
         S.glyphDirty = true;
       });
       if (first) { S.woke = true; S.wakeFor = 700 + list.length * gap; } busy();
