@@ -285,6 +285,24 @@ def register(app: FastAPI, store, campaigns) -> None:
         if len(text.encode()) > onefile.MAX_BYTES:
             return _refuse(413, f"a room file may be at most {onefile.MAX_BYTES // (1024 * 1024)} MB: keep a room this big "
                                 "as a folder")
+        return await install_text(text, bool(body.get("replace")))
+
+    @app.post("/api/rooms/zip")
+    async def room_add_zip(request: Request, replace: bool = False):
+        """The raw bytes of a zip (at most onefile.MAX_ZIP_BYTES) holding one <id>.room.yaml or a room folder; `?replace=1`
+        as for POST /api/rooms. Unpacked in memory with every path checked (onefile.from_zip), turned into the one-file
+        room text, then checked and written exactly as a pasted room. 201 and its dock row."""
+        size = request.headers.get("content-length")
+        if size and size.isdigit() and int(size) > onefile.MAX_ZIP_BYTES + 4096:
+            return _refuse(413, f"a zip may be at most {onefile.MAX_ZIP_BYTES // (1024 * 1024)} MB")
+        raw = await request.body()
+        try:
+            text = await bg(onefile.from_zip, raw)
+        except onefile.OneFileError as e:
+            return _refuse(422, str(e))
+        return await install_text(text, replace)
+
+    async def install_text(text: str, replace: bool):
         try:
             parsed = onefile.parse(text, "the room file")
         except onefile.OneFileError as e:
@@ -300,7 +318,6 @@ def register(app: FastAPI, store, campaigns) -> None:
         folder, one = dock.where(rid)
         if folder or (dock.dir / rid).exists():
             return _refuse(409, f"a room folder {rid}/ is there already: give this room another id, or delete that one first")
-        replace = bool(body.get("replace"))
         if one and not replace:
             return _refuse(409, f"{rid}{onefile.SUFFIX} is there already: send replace: true to replace it", exists=rid)
         if one:
@@ -329,6 +346,7 @@ def register(app: FastAPI, store, campaigns) -> None:
         except OSError as e:
             return _refuse(500, f"could not write the room file: {e.strerror or e}")
         return JSONResponse(await bg(dock.row, rid), status_code=201)
+
 
     @app.get("/api/rooms/{room_id}")
     async def room_row(room_id: str):

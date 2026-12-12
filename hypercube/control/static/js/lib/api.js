@@ -15,7 +15,8 @@ const get = async (path) => {
   return r.json();
 };
 const send = async (method, path, body) => {
-  const r = await fetch(rel(path), { method, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: body == null ? undefined : JSON.stringify(body) });
+  const raw = body instanceof ArrayBuffer;   // a zip goes as it is
+  const r = await fetch(rel(path), { method, credentials: 'same-origin', headers: { 'content-type': raw ? 'application/zip' : 'application/json' }, body: body == null ? undefined : raw ? body : JSON.stringify(body) });
   if (!r.ok) {
     const j = await r.json().catch(() => ({})), d = j.detail;
     const e = new Error((typeof d === 'string' ? d : d?.message) || j.error || j.message || `${r.status} ${r.statusText}`);
@@ -137,6 +138,7 @@ const realApi = {
   // the Dock: added rooms, custom presets and agents. A room or an agent is addressed by its kind's route;
   // an agent's install is its own word where a room's is `prove`.
   dock: () => get('/api/dock'),
+  addZip: (buf, replace) => send('POST', `/api/rooms/zip${replace ? '?replace=1' : ''}`, buf),   // a zip of a room: raw bytes
   addFile: (kind, text, replace) => send('POST', `/api/${kind}s`, { text, replace: !!replace }),
   // an agent's install may say where to try it and whether to build its kit first: {model_server?, build?}
   install: (kind, id, body) => send('POST', `/api/${kind}s/${encodeURIComponent(id)}/${kind === 'room' ? 'prove' : 'install'}`, body || {}),

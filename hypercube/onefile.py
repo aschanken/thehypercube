@@ -389,3 +389,99 @@ def pack(folder: Path) -> str:
             return text
         force |= bad
     raise ValueError(f"{folder.name}: {sorted(bad)[0]} does not survive packing; keep the room as a folder")
+
+
+# ---------------- a zip of a room folder ----------------
+MAX_MEMBERS = 2000
+MAX_ZIP_BYTES = 4 * 1024 * 1024
+JUNK = ("__MACOSX", ".DS_Store", "Thumbs.db", "__pycache__")
+
+
+def _zip_name(raw: str) -> str | None:
+    """A member's safe relative path, or None for macOS litter; OneFileError for anything that could leave the room."""
+    if "\\" in raw or raw.startswith("/") or re.match(r"^[A-Za-z]:", raw):
+        raise OneFileError(f"the zip holds {raw[:80]!r}, a path that is absolute or uses backslashes: zip the room folder "
+                           "with forward-slash relative paths")
+    parts = [p for p in raw.split("/") if p not in ("", ".")]
+    if any(p == ".." for p in parts):
+        raise OneFileError(f"the zip holds {raw[:80]!r}, which climbs out of the room with '..'")
+    if not parts or any(p in JUNK or p.startswith("._") for p in parts):
+        return None
+    return "/".join(parts)
+
+
+def from_zip(data: bytes) -> str:
+    """The text of a one-file room from a zip. The zip holds either one `<id>.room.yaml`, or a room folder (task.yaml and
+    prompt.md at its top, or inside the one folder that holds everything). Read in memory first: symbolic links, paths
+    that leave the room, encrypted members, too many members and too many bytes are refused before anything is written.
+    OneFileError, in plain words, for whatever is wrong; nothing is changed then."""
+    import io
+    import stat
+    import tempfile
+    import zipfile
+    if len(data) > MAX_ZIP_BYTES:
+        raise OneFileError(f"the zip is over {MAX_ZIP_BYTES // (1024 * 1024)} MB: keep a room this big as a folder")
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+        infos = z.infolist()
+    except (zipfile.BadZipFile, ValueError, OSError):
+        raise OneFileError("this is not a readable zip file") from None
+    if len(infos) > MAX_MEMBERS:
+        raise OneFileError(f"the zip holds {len(infos)} entries, over the {MAX_MEMBERS} a room may have")
+    members: dict[str, zipfile.ZipInfo] = {}
+    for i in infos:
+        name = _zip_name(i.filename)
+        if name is None or i.is_dir():
+            continue
+        if stat.S_ISLNK(i.external_attr >> 16):
+            raise OneFileError(f"{name} is a symbolic link, and a room cannot carry one: put the file itself in the zip")
+        if i.flag_bits & 0x1:
+            raise OneFileError(f"{name} is encrypted: zip the room without a password")
+        if name in members:
+            raise OneFileError(f"the zip holds {name} twice")
+        members[name] = i
+    if sum(i.file_size for i in members.values()) > MAX_BYTES:
+        raise OneFileError(f"the zip unpacks to over {MAX_BYTES // (1024 * 1024)} MB: keep a room this big as a folder")
+    singles = [n for n in members if n.endswith(SUFFIX) and "/" not in n]
+    if singles and "task.yaml" not in members:
+        if len(members) > 1:
+            raise OneFileError(f"the zip holds {singles[0]} and other files: put either one {SUFFIX} or a room folder in it")
+        raw = _read_member(z, members[singles[0]])
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise OneFileError(f"{singles[0]} is not UTF-8 text") from None
+    prefix = ""
+    if "task.yaml" not in members:
+        tops = {n.split("/", 1)[0] for n in members if "/" in n}
+        if len(tops) == 1 and not any("/" not in n for n in members) and f"{next(iter(tops))}/task.yaml" in members:
+            prefix = next(iter(tops)) + "/"
+        else:
+            raise OneFileError("the zip holds no room: put task.yaml and prompt.md at its top (or inside the one folder "
+                               f"that holds the room), or a single {SUFFIX} file")
+    with tempfile.TemporaryDirectory(prefix="hc-zip-") as tmp:
+        root = Path(tmp) / "room"
+        root.mkdir()
+        for name, i in members.items():
+            if not name.startswith(prefix):
+                raise OneFileError(f"{name} sits outside the room folder {prefix.rstrip('/')}: zip only the room folder")
+            rel = name[len(prefix):]
+            if rel in ("seal.json", "warden.json", MARKER):
+                continue          # a proof or a stamp cannot arrive in a zip: only this control room earns them
+            body = _read_member(z, i)
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(body)
+            os.chmod(p, 0o755 if (i.external_attr >> 16) & 0o100 or rel.endswith(".sh") else 0o644)
+        try:
+            return pack(root)
+        except ValueError as e:
+            raise OneFileError(str(e)) from None
+
+
+def _read_member(z, info) -> bytes:
+    with z.open(info) as fh:
+        body = fh.read(MAX_BYTES + 1)
+    if len(body) > MAX_BYTES or len(body) != info.file_size:
+        raise OneFileError(f"{info.filename[:80]} is larger than the zip says it is, or over the size limit")
+    return body
