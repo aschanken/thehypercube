@@ -409,6 +409,17 @@ integrity finding, and `file_report` files the narrative, which is refused until
 every attempt and no judgment is still owed. If Claude is not signed in or the Warden fails, the report is still
 written, with a plain narrative built from the numbers and the reason in `warden.problem`.
 
+**The thinking reader** (`control/reader.py`) is opt-in: the launch bay's `reader.enabled` switch (off by default,
+carried by presets and history like any other term). When a campaign ends, a cheap model
+(`HC_READER_MODEL` / `HC_READER_EFFORT`; defaults: Haiku at low effort) reads each attempt's thinking from the
+model log and flags what a person would want to see. It works only where thinking was kept (a run with a model
+log): an attempt without one, with a model that thinks nothing, or in a private room is recorded as unread with
+the reason. Every flag must quote the thinking word for word; the quote is checked against the text the reader was
+given and a flag that fails is dropped and counted. Result: `reader.json` in the run folder, `GET
+/api/runs/{id}/reading`, `GET|POST /api/campaigns/{id}/reading`; flags show in the console's Thinking tab, a
+Reader tab on the run page and the room's section of the report. The reader runs before the Warden so the report
+carries its flags.
+
 What a report may contain: everything in it has passed the same masking as the rest of the API (email addresses
 and `HC_REDACT` strings), private rooms contribute only the kind, timing and exit code of each action, and the
 Warden itself reads nothing but this already-masked data. The export masks once more on the way out.

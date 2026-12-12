@@ -40,6 +40,7 @@ from .presets import Presets
 from .reports import Reports, key_for
 from .store import NotFound, Store, mask
 from . import warden as wardenmod
+from . import reader as readermod
 
 STATIC = Path(__file__).parent / "static"
 TAPES_AT_ONCE = 80
@@ -114,13 +115,44 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
         writing[key] = asyncio.create_task(write())
         return st
 
+    reading: dict[str, dict] = {}   # campaign id -> {"state": "reading" | "done", "note": ...}: the thinking reader, in memory
+
+    def start_reading(cid: str, then_report: bool = False) -> dict:
+        """Have the thinking reader go through a campaign's attempts in the background, then (if asked) send the Warden."""
+        cur = reading.get(cid)
+        if cur and cur["state"] == "reading":
+            return cur
+        st = reading[cid] = {"state": "reading", "note": "queued"}
+        if claudemod.status()["ready"] is False:
+            st.update(state="done", note="Claude is not available to read with")
+            return st
+
+        async def go():
+            try:
+                ids = [r["run_id"] for r in reversed(await bg(store.runs, campaign=cid)) if not r["live"] and not r["lost"] and not r["stopped"]]
+                got = await readermod.read_campaign(store, ids, diagnostics.thoughts, readermod.sdk_brain,
+                                                    note=lambda m: st.update(note=m))
+                st.update(state="done", note=f"read {got['read']} of {got['attempts']} attempts, {got['flags']} flagged")
+            except Exception as e:
+                st.update(state="done", note=f"the reader stopped: {type(e).__name__}")
+            if then_report:
+                start_report(cid)
+
+        writing["read:" + cid] = asyncio.create_task(go())
+        return st
+
     async def housekeeping():
         """Keeps the queue moving with no browser open, and sends the Warden in when a campaign ends."""
         while True:
             try:
                 for c in await asyncio.to_thread(campaigns.list):
-                    if c["status"] in ("done", "failed", "stopped") and c["config"]["warden"]["enabled"] \
-                            and c["progress"]["done"] and not c.get("reported"):
+                    ended = c["status"] in ("done", "failed", "stopped") and c["progress"]["done"]
+                    read = ended and (c["config"].get("reader") or {}).get("enabled") and not c.get("read")
+                    report = ended and c["config"]["warden"]["enabled"] and not c.get("reported")
+                    if read:                       # the reader goes first, so the report can carry what it flagged
+                        await asyncio.to_thread(campaigns.mark, c["id"], read=time.time(), **({"reported": time.time()} if report else {}))
+                        start_reading(c["id"], then_report=bool(report))
+                    elif report:
                         await asyncio.to_thread(campaigns.mark, c["id"], reported=time.time())
                         start_report(c["id"])
                 await asyncio.to_thread(finish_smokes)   # a preset's smoke run that ended completes its stamp
@@ -352,6 +384,21 @@ def create_app(runs_dir: Path | None = None, tasks_dir: Path | None = None, auth
     async def run_thoughts(run_id: str, withhold: bool = False):
         """The subject's reasoning, call by call, on the console's clock (diagnostics.thoughts)."""
         return await bg(diagnostics.thoughts, store, run_id, withhold)
+
+    @app.get("/api/runs/{run_id}/reading")
+    async def run_reading(run_id: str):
+        """What the thinking reader flagged in this attempt (reader.py), or null where it has not read it."""
+        got = await bg(readermod.load, store, run_id)
+        return {"reading": mask(got) if got else None}
+
+    @app.get("/api/campaigns/{cid}/reading")
+    async def campaign_reading(cid: str):
+        return reading.get(cid) or {"state": "idle", "note": ""}
+
+    @app.post("/api/campaigns/{cid}/reading")
+    async def campaign_read(cid: str):
+        """Read (or read again) a finished campaign's attempts with the thinking reader."""
+        return start_reading(cid)
 
     @app.post("/api/runs/{run_id}/timeline")
     async def run_bisect(run_id: str):

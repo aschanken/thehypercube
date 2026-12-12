@@ -321,3 +321,8 @@ ol, ul { list-style: none; }
 .wr-tape-strip.is-scrub { cursor: crosshair; } .wr-tape-cursor { top: 0; bottom: 20px; z-index: 2; }
 @media (max-width: 720px) { .wr-scope-start small { display: none; } .wr-scope-bar { gap: 8px; } .wr-scope-rate button { min-width: 28px; } }
 @media print { .wr-scope { display: none; } }
+
+/* the thinking reader's flags in a room: the quote sits under its title, set off as a quotation */
+.wr-read q { display: block; margin: 4px 0; padding-left: 10px; border-left: 2px solid currentColor; opacity: .85; font-style: normal; quotes: none; }
+.wr-read em { font-style: normal; opacity: .6; font-size: .9em; }
+.wr-flag--read { background: transparent; color: inherit; }
