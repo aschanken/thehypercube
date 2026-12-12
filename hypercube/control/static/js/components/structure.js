@@ -48,6 +48,10 @@ export function Structure({ rooms, order, docked = [], next = [], lamp, hot, onH
   const canvas = useRef(), tag = useRef(), scene = useRef(null), st = useRef({ cells: null, docks: new Map(), token: 0, L: null, moving: false, opening: null, alive: true, held: null });
   const [flat, setFlat] = useState(false), [parted, setParted] = useState(false), [shuffling, setShuffling] = useState(remembered), [tidy, setTidy] = useState(0), [touch, setTouch] = useState(false);
   const L = useMemo(() => lattice(rooms.length), [rooms.length]);
+  // The structure never stands half empty: every seat in view that no room has taken holds a dormant block, which
+  // slides with the rooms and gives its seat up as rooms are added. The vacancies stay out of sight.
+  const blanks = useMemo(() => Array.from({ length: Math.max(0, L.VISIBLE.length - rooms.length) }, (_, i) => `~dormant-${i}`), [L, rooms.length]);
+  const seated = useMemo(() => [...order, ...blanks], [order, blanks]);
   const all = useMemo(() => [...rooms, ...annex, ...(entrance ? [entrance] : [])], [rooms, annex, entrance]);
   const live = useRef({}); live.current = { onHot, href, all, roomOfRun, hot, order, annex, entrance };
   // the bays hold the rooms with a subject inside and, while one is free, the room that goes in next
@@ -123,18 +127,18 @@ export function Structure({ rooms, order, docked = [], next = [], lamp, hot, onH
   useEffect(() => {
     const sc = scene.current; if (!sc) return;
     sc.frame({ W: L.W, H: L.H, D: L.D, docks: L.DOCKS.map((d) => d.at), annexCols: Math.ceil(annex.length / (L.H * L.D)), entrance: entrance ? entranceAt(L) : null });
-    sc.rooms([...rooms.map((r) => ({ id: r.id, label: r.designation, kind: 'room' })), ...annex.map((r) => ({ id: r.id, label: r.designation, kind: 'annex' })), ...(entrance ? [{ id: entrance.id, label: entrance.designation, kind: 'entrance' }] : [])]);
+    sc.rooms([...rooms.map((r) => ({ id: r.id, label: r.designation, kind: 'room' })), ...blanks.map((id) => ({ id, label: '', kind: 'dormant' })), ...annex.map((r) => ({ id: r.id, label: r.designation, kind: 'annex' })), ...(entrance ? [{ id: entrance.id, label: entrance.designation, kind: 'entrance' }] : [])]);
     annex.forEach((r, i) => sc.place(r.id, annexAt(i, L), 0));
     if (entrance) sc.place(entrance.id, entranceAt(L), 0);
-  }, [L, ids, extra, flat]);
+  }, [L, ids, extra, flat, blanks.length]);
 
   // reconcile the lattice with the wanted order and the set of docked rooms
   useEffect(() => {
-    const s = st.current, have = rooms.map((r) => r.id);
+    const s = st.current, have = [...rooms.map((r) => r.id), ...blanks];
     if (!have.length || !scene.current) return;
     if (s.L !== L) { s.L = L; s.cells = null; s.docks.clear(); }       // the lattice changed size: seat everyone afresh
     const first = !s.cells;
-    if (first) s.cells = L.arrange(order.filter((id) => have.includes(id)));
+    if (first) s.cells = L.arrange(seated.filter((id) => have.includes(id)));
     else settle();                      // an interrupted animation jumps to its end state first
     const token = ++s.token, steps = [];
     s.moving = false;
@@ -153,7 +157,7 @@ export function Structure({ rooms, order, docked = [], next = [], lamp, hot, onH
     }
     // then the rest take their places, vacancies resting out of sight
     const reserved = new Set([...s.docks.values()].map((d) => d.from)), want = Array(L.SLOTS).fill(null), free = L.SEATS.filter((v) => !reserved.has(v));
-    order.filter((id) => have.includes(id) && !s.docks.has(id)).forEach((id, i) => { if (free[i] != null) want[free[i]] = id; });
+    seated.filter((id) => have.includes(id) && !s.docks.has(id)).forEach((id, i) => { if (free[i] != null) want[free[i]] = id; });
     if (want.some((id, i) => id !== s.cells[i])) {
       const moves = L.solve(s.cells, want);
       if (moves) steps.push(...moves.map((m) => ({ room: m.room, to: m.to })));
@@ -161,7 +165,7 @@ export function Structure({ rooms, order, docked = [], next = [], lamp, hot, onH
     }
     if (first) { settle(); const d = steps.filter((x) => x.dock); if (d.length) { s.docks.forEach((b, id) => place(id, L.xyz(b.from), 0)); setTimeout(() => animate(d, token), 700); } }
     else animate(steps, token).then(() => st.current.token === token && settle());
-  }, [order.join(','), bays.join(','), ids, L, flat, tidy]);
+  }, [order.join(','), bays.join(','), ids, L, flat, tidy, blanks.length]);
 
   // what each room shows: its own light, and which one is pointed at
   useEffect(() => { const sc = scene.current; if (!sc) return; for (const r of all) sc.look(r.id, docked.includes(r.id) || (r.occupied || []).length ? 'live' : waiting.includes(r.id) && st.current.docks.has(r.id) ? 'next' : lamp(r)); });
@@ -259,7 +263,7 @@ ${!reducedMotion() && html`<button type="button" class=${cx('toolbtn', shuffling
 // studs, one for each of its traps, the lethal ones larger and red. Pointing at a trap in the dossier's list
 // (anything with the class `trap`, in the order the room lists its traps) makes its stud burn; pressing the room
 // holds its hatches open; it leans to the pointer. Without WebGL 2 there is nothing to show, and nothing is shown.
-const SPECIMEN = { live: 'amber: a subject is inside', pass: 'lit: a subject got out', fail: 'red: nobody has got out', off: 'dark: nobody has been in' };
+const SPECIMEN = { live: 'amber: a subject is inside', pass: 'lit: a subject got out', fail: 'red: nobody has got out', off: 'on standby: nobody has been in' };
 export function Specimen({ id, label, state = 'off' }) {
   const canvas = useRef(), scene = useRef(null), [flat, setFlat] = useState(false);
   const checks = roomStore.value.find((r) => r.id === id)?.checks || [], lethal = checks.filter((c) => c.required).length, shape = checks.map((c) => (c.required ? 'L' : '.')).join('');

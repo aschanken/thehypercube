@@ -106,7 +106,7 @@ picks them up again when it comes back.
 
 - **The structure** is drawn on WebGL 2 with no library (`static/js/lib/cubescene.js`): every room is a cell in a
   lattice sized to the rooms there are, lit by its record (amber while occupied, lit when a subject has got out,
-  red when none has, dark when nobody has been in). Drag or use the arrow keys to turn it, the tools under it turn
+  red when none has, a low cold blue on standby when nobody has been in). Drag or use the arrow keys to turn it, the tools under it turn
   it a quarter, part it and bring the view home; a click on a room opens its dossier (a finger points first and
   opens on the second touch). While the cube is held the lights dim. A browser without WebGL 2 gets a floor plan
   of the same rooms with the same links. A dossier shows its own room the same way, turning on its own.
@@ -164,7 +164,8 @@ launch bay and the Dock. Stock rooms carry none.
 
 - **The cube.** The antechamber, room 00, stands at the structure's entrance. Installed added rooms (101 and up)
   stand inside the structure with the stock rooms: the lattice is sized to the rooms it holds, so it grows when one
-  is installed. In the index they follow the stock rooms and carry a mark on their left edge.
+  is installed. A seat in view that no room has taken yet holds a dormant block of machinery, so the structure
+  never stands half empty; it slides with the rooms, has no number and cannot be opened. In the index they follow the stock rooms and carry a mark on their left edge.
   Unproven added rooms are not in the cube.
 - **The dossier** of an added room has a Provenance plate: template, form, source, seal and when it was proven, the
   eleven gates, and its decoys by name with the proof runs they failed in. Under it is the Warden. **Ask the

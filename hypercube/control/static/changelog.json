@@ -2,6 +2,13 @@
  "scheme": "0.MINOR.PATCH: a merged change that adds something raises MINOR; a fix raises PATCH. One entry per merged pull request, newest first.",
  "entries": [
   {
+   "version": "0.57.0",
+   "date": "2026-12-12",
+   "pr": 78,
+   "kind": "feature",
+   "title": "The structure never looks vacant, and unvisited rooms look like rooms"
+  },
+  {
    "version": "0.56.0",
    "date": "2026-12-12",
    "pr": 77,
