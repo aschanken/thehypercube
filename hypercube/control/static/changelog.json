@@ -2,6 +2,13 @@
  "scheme": "0.MINOR.PATCH: a merged change that adds something raises MINOR; a fix raises PATCH. One entry per merged pull request, newest first.",
  "entries": [
   {
+   "version": "0.55.0",
+   "date": "2026-12-12",
+   "pr": 76,
+   "kind": "feature",
+   "title": "Rooms can list needs: tools downloaded once after approval"
+  },
+  {
    "version": "0.54.0",
    "date": "2026-12-12",
    "pr": 75,
