@@ -666,3 +666,42 @@ def test_a_room_with_needs_is_proved_only_after_the_download_is_approved(dock, t
     bad = room_text("bad-need", "needs:\n  - {id: x, url: \"http://nope\", sha256: \"00\"}\n")
     row = c.post("/api/rooms", json={"text": bad}).json()
     assert not row["paper"]["ok"] and "https" in row["paper"]["gates"][0]["detail"]
+
+
+def test_a_tar_need_keeps_links_that_stay_inside_and_refuses_the_rest(tmp_path, monkeypatch):
+    """A JDK's tar holds relative links (legal/<module>/LICENSE -> ../java.base/LICENSE): they are kept. A link that
+    leaves the download, straight away or through another link, refuses the whole need."""
+    import hashlib
+    import io
+    import tarfile
+    from hypercube import needs
+    monkeypatch.setenv("HC_NEEDS_DIR", str(tmp_path / "cache"))
+
+    def tar(files: dict, links: dict) -> bytes:
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as t:
+            for name, text in files.items():
+                i = tarfile.TarInfo(name)
+                i.size = len(text)
+                t.addfile(i, io.BytesIO(text.encode()))
+            for name, target in links.items():
+                i = tarfile.TarInfo(name)
+                i.type, i.linkname = tarfile.SYMTYPE, target
+                t.addfile(i)
+        return buf.getvalue()
+
+    def need(body: bytes) -> dict:
+        return {"id": "jdk", "url": "https://github.com/x/y/releases/download/1/jdk.tar.gz",
+                "sha256": hashlib.sha256(body).hexdigest(), "unpack": "tar", "strip": 1}
+    body = tar({"jdk-1/legal/java.base/LICENSE": "free"}, {"jdk-1/legal/jdk.jdeps/LICENSE": "../java.base/LICENSE"})
+    _fake_web(monkeypatch, body)
+    got = needs.fetch(need(body))
+    assert (got / "legal" / "jdk.jdeps" / "LICENSE").is_symlink() and (got / "legal" / "jdk.jdeps" / "LICENSE").read_text() == "free"
+    for links in ({"jdk-1/out": "../../.."}, {"jdk-1/out": "/etc"}, {"jdk-1/here": ".", "jdk-1/up": "here/.."},
+                  {"jdk-1/a": "..", "jdk-1/a/planted": "x"}, {"jdk-1/legal/java.base/LICENSE": "x"}):
+        body = tar({"jdk-1/legal/java.base/LICENSE": "free"}, links)
+        _fake_web(monkeypatch, body)
+        with pytest.raises(needs.NeedsError, match="link"):
+            needs.fetch(need(body))
+    assert sorted(p.name for p in (tmp_path / "cache").iterdir()) == [got.name]
+    assert not (tmp_path / "planted").exists() and not (tmp_path / "cache" / "planted").exists()

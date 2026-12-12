@@ -143,13 +143,18 @@ def _unpack(src: Path, dest: Path, need: dict) -> None:
                     shutil.copyfileobj(fh, out)
                 os.chmod(p, 0o755 if (i.external_attr >> 16) & 0o100 else 0o644)
         return
+    links: list[tuple[list[str], str, str]] = []
     with tarfile.open(src) as t:
         for m in t:
             parts = _parts(m.name, strip)
             if parts is None or m.isdir():
                 continue
+            if m.issym():
+                links.append((parts, m.linkname, m.name))
+                continue
             if not m.isfile():
-                raise NeedsError(f"{m.name[:80]} is a link or a device: only plain files are unpacked")
+                raise NeedsError(f"{m.name[:80]} is a hard link or a device: only plain files, and links that stay "
+                                 "inside the download, are unpacked")
             count += 1
             total += m.size
             if count > MAX_FILES or total > MAX_DOWNLOAD * 3:
@@ -159,6 +164,25 @@ def _unpack(src: Path, dest: Path, need: dict) -> None:
             with t.extractfile(m) as fh, open(p, "wb") as out:
                 shutil.copyfileobj(fh, out)
             os.chmod(p, 0o755 if m.mode & 0o100 else 0o644)
+    # Symbolic links (a JDK's legal/ folder is full of them) are made last, so no file is ever written through one,
+    # and each must be relative and end up inside the unpacked folder once every link is in place.
+    root = os.path.realpath(dest)
+
+    def inside(path) -> bool:
+        real = os.path.realpath(path)
+        return real == root or real.startswith(root + os.sep)
+    for parts, target, name in links:
+        p = dest.joinpath(*parts)
+        if not target or target.startswith("/") or "\\" in target or not inside(p.parent):
+            raise NeedsError(f"{name[:80]} is a link to {target[:80]!r}, outside the download")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.symlink(target, p)
+        except OSError:
+            raise NeedsError(f"{name[:80]} is a link that lands on something the download already holds") from None
+    for parts, target, name in links:
+        if not inside(dest.joinpath(*parts)):
+            raise NeedsError(f"{name[:80]} is a link to {target[:80]!r}, outside the download")
 
 
 def fetch(need: dict, progress=None) -> Path:
