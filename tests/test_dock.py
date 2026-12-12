@@ -535,3 +535,64 @@ def test_the_dock_page_its_marks_and_the_verified_token_are_wired_in():
                 assert ".xmark" in line, (css.name, line)
     for page in ("views/cube.js", "views/room.js", "views/launch.js", "components/loadouts.js", "views/dock.js"):
         assert "marks.js" in (static / "js" / page).read_text(), page
+
+
+# ---------------- adding a room by dropping a zip ----------------
+def _zip(files: dict, modes: dict | None = None) -> bytes:
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, body in files.items():
+            zi = zipfile.ZipInfo(name)
+            zi.external_attr = ((modes or {}).get(name, 0o644) & 0xFFFF) << 16
+            z.writestr(zi, body)
+    return buf.getvalue()
+
+
+def test_the_llm_doc_carries_the_guides_example_room():
+    doc = (PACKAGE_DIR.parent / "docs" / "making-a-room-file.md").read_text()
+    assert GUIDE_ROOM in doc
+
+
+def test_a_zipped_room_folder_installs_like_a_pasted_room(dock, tmp_path):
+    c, app = dock
+    folder = tmp_path / "f" / "add-the-column"
+    folder.parent.mkdir()
+    onefile.write_tree(folder, onefile.parse(GUIDE_ROOM, "x"))
+    files = {p.relative_to(folder.parent).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    files["__MACOSX/._junk"] = b"x"
+    files["add-the-column/seal.json"] = b"{}"
+    r = c.post("/api/rooms/zip", content=_zip(files), headers={"content-type": "application/zip"})
+    assert r.status_code == 201, r.json()
+    row = r.json()
+    assert row["id"] == "add-the-column" and row["paper"]["ok"] and not row["installed"]
+    # a room zipped at its top level, and a zip holding one .room.yaml, take the same road
+    assert c.post("/api/rooms/zip", content=_zip({"add-the-column.room.yaml": GUIDE_ROOM})).status_code == 409
+    r = c.post("/api/rooms/zip?replace=1", content=_zip({"add-the-column.room.yaml": GUIDE_ROOM}))
+    assert r.status_code == 201
+
+
+def test_a_zip_that_could_harm_is_refused_before_anything_is_written(dock):
+    import io
+    import zipfile
+    c, app = dock
+    before = sorted(p.name for p in settings.rooms_dir.iterdir()) if settings.rooms_dir.exists() else []
+    link = io.BytesIO()
+    with zipfile.ZipFile(link, "w") as z:
+        zi = zipfile.ZipInfo("task.yaml")
+        zi.external_attr = (0o120777) << 16
+        z.writestr(zi, "/etc/passwd")
+    for body, words in ((b"not a zip", "not a readable zip"),
+                        (_zip({"../evil/task.yaml": "x"}), "'..'"),
+                        (_zip({"/abs/task.yaml": "x"}), "absolute"),
+                        (_zip({"a\\b": "x"}), "backslashes"),
+                        (link.getvalue(), "symbolic link"),
+                        (_zip({"readme.txt": "hi"}), "holds no room"),
+                        (_zip({"x.room.yaml": GUIDE_ROOM, "y.txt": "z"}), "either one"),
+                        (_zip({"big": "x" * (onefile.MAX_BYTES + 10)}), "MB"),
+                        (_zip({"task.yaml": "id: x\n"}), "prompt.md")):
+        r = c.post("/api/rooms/zip", content=body)
+        assert r.status_code in (413, 422) and words in r.json()["error"], (words, r.status_code, r.json())
+    after = sorted(p.name for p in settings.rooms_dir.iterdir()) if settings.rooms_dir.exists() else []
+    assert after == before

@@ -38,7 +38,20 @@ function Hatch({ where, onAdded }) {
   const read = text.trim() ? sniff(text) : null;
   const say = (slip) => setSlips((s) => [slip, ...s.filter((x) => x.key !== slip.key)].slice(0, 4));
   // one file through the hatch: told apart, then written by its kind's route; a name that is taken is offered to replace
-  const send = async ({ text: t, file = '', presetName, replace = false, key = `${file || 'pasted'}:${Date.now()}` }) => {
+  const send = async ({ text: t, zip, file = '', presetName, replace = false, key = `${file || 'pasted'}:${Date.now()}` }) => {
+    if (zip) {   // a zip of a room folder: the server unpacks it in memory, checks every path and installs it like a pasted room
+      setBusy(true);
+      try {
+        const row = await api.addZip(zip, replace);
+        say({ key, file, kind: 'room', name: row.id, row });
+        play('latch'); onAdded('room', row.id);
+        return true;
+      } catch (e) {
+        const exists = e.status === 409 && (e.body?.exists || /already|exists/.test(e.message));
+        say({ key, file, kind: 'room', error: e.message, exists, retry: exists ? { zip, file, key } : null });
+        return false;
+      } finally { setBusy(false); }
+    }
     const s = sniff(t, file);
     if (!s.kind) return say({ key, file, error: `This does not read as a room, a preset or an agent${file ? ` (${file})` : ''}. A room file has id, prompt and files at the top; a preset holds a launch: agent, subject, tasks; an agent file names a harness and its launcher.` });
     const n = s.kind === 'preset' ? (presetName ?? s.name) : s.name;
@@ -60,7 +73,7 @@ function Hatch({ where, onAdded }) {
       return false;
     } finally { setBusy(false); }
   };
-  const take = async (files) => { for (const f of [...files]) await send({ text: await f.text(), file: f.name }); };
+  const take = async (files) => { for (const f of [...files]) await (/\.zip$/i.test(f.name) ? send({ zip: await f.arrayBuffer(), file: f.name }) : send({ text: await f.text(), file: f.name })); };
   // the whole page takes a drop: a file let go anywhere on the Dock goes through the hatch
   useEffect(() => {
     const has = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
@@ -78,12 +91,12 @@ function Hatch({ where, onAdded }) {
       <div class="hatch-doors" aria-hidden="true"><i></i><i></i></div>
       <div class="hatch-face">
         <span class="hatch-icon" aria-hidden="true"><${Icon} name="intake" size=${22} /></span>
-        <div class="hatch-words"><h2 class="hatch-title">${armed ? 'Let go to load it' : 'Drop a room, preset or agent file'}</h2>
-          <p class="hatch-say">A room is one <code>${'<id>.room.yaml'}</code>; a preset is <code>${'<name>.json'}</code> or <code>.yaml</code>; an agent is <code>${'<id>.agent.yaml'}</code>. Its gates on paper run at once. Nothing a room or an agent holds runs until you install it.</p></div>
+        <div class="hatch-words"><h2 class="hatch-title">${armed ? 'Let go to load it' : 'Drop a room, preset or agent'}</h2>
+          <p class="hatch-say">A room is one <code>${'<id>.room.yaml'}</code> or a <code>.zip</code> of its folder; a preset is <code>${'<name>.json'}</code> or <code>.yaml</code>; an agent is <code>${'<id>.agent.yaml'}</code>. Its gates on paper run at once. Nothing a room or an agent holds runs until you install it.</p></div>
         <div class="hatch-acts">
           <${Btn} icon="edit" onClick=${() => { setPaste(!paste); setTimeout(() => area.current?.focus(), 0); }} aria-expanded=${String(paste)}>${paste ? 'Close' : 'Paste text'}<//>
           <${Btn} icon="file" onClick=${() => pick.current?.click()}>Choose a file<//>
-          <input type="file" ref=${pick} accept=".yaml,.yml,.json" multiple hidden onChange=${(e) => { take(e.target.files); e.target.value = ''; }} />
+          <input type="file" ref=${pick} accept=".yaml,.yml,.json,.zip" multiple hidden onChange=${(e) => { take(e.target.files); e.target.value = ''; }} />
         </div>
       </div>
     </div>
