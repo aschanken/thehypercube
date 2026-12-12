@@ -16,7 +16,7 @@ import { play } from '../lib/sound.js';
 // In-room is where a new launch starts: the harness inside the room, on a recorded terminal.
 const BLANK = () => ({ label: '', subject: { harness: '', model: '', setup: '' }, tasks: [], repeat: 1, parallel: 1, order: 'listed',
   agent: { adapter: 'console', command: '', raw_prompt: false, endpoint: null, model: null, api_key_env: 'HC_AGENT_API_KEY', max_steps: 200, kit: '', size: '', allow: '', relay: '', env: '' },
-  limits: { timeout_minutes: null, max_commands: null }, resources: { cpus: null, memory: null }, keep: false, warden: { enabled: true }, notes: '',
+  limits: { timeout_minutes: null, max_commands: null }, resources: { cpus: null, memory: null }, keep: false, warden: { enabled: true }, reader: { enabled: false }, notes: '',
   diagnostics: { checkpoints: false, phases: false, grader_detail: false, audit_scripts: false, model_log: null }, model_server: null, model_restart: null });
 // A launch laid back into the form, from a campaign's stored terms or from a preset: lists become the comma lines
 // the form edits, and whatever the stored one predates (diagnostics, the model watch) keeps the form's blank.
@@ -32,7 +32,7 @@ const payload = (f) => { const { ref, args, was, ...rest } = f.agent || {}; retu
 const toForm = (cfg = {}, keepLabel = false) => { const b = BLANK(), a = cfg.agent || {}, line = (v) => (Array.isArray(v) ? v.join(', ') : v || '');
   return { ...b, label: keepLabel || !cfg.subject ? cfg.label || '' : '', subject: { harness: cfg.subject?.harness || '', model: cfg.subject?.model || '', setup: line(cfg.subject?.setup) }, tasks: cfg.tasks || [], repeat: cfg.repeat || 1, parallel: cfg.parallel || 1, order: cfg.order || 'listed',
     agent: typeof a.ref === 'string' && a.ref ? refAgent(a, b.agent) : { ...b.agent, ...a, kit: a.kit || '', size: a.size || '', allow: line(a.allow), relay: line(a.relay), env: line(a.env) }, limits: { ...b.limits, ...(cfg.limits || {}) }, resources: { ...b.resources, ...(cfg.resources || {}) },
-    keep: !!cfg.keep, warden: { enabled: cfg.warden?.enabled !== false }, notes: '', diagnostics: { ...b.diagnostics, ...(cfg.diagnostics || {}) }, model_server: cfg.model_server || null, model_restart: cfg.model_restart || null }; };
+    keep: !!cfg.keep, warden: { enabled: cfg.warden?.enabled !== false }, reader: { enabled: !!cfg.reader?.enabled }, notes: '', diagnostics: { ...b.diagnostics, ...(cfg.diagnostics || {}) }, model_server: cfg.model_server || null, model_restart: cfg.model_restart || null }; };
 // a preset saved before presets held the whole launch (or by the Operator) is a label and an agent
 const presetForm = (p) => toForm(p.config || { label: p.label, agent: p.agent }, true);
 const sig = (f) => JSON.stringify({ ...f, notes: '' });
@@ -298,6 +298,8 @@ export function LaunchView({ query }) {
           <${Field} path="parallel" label="Rooms at once" hint="gauges are cleanest at 1" ...${F}><${Seg} label="Parallel" value=${form.parallel} onChange=${(v) => set('parallel', v)} options=${[1, 2, 3, 4]} /><//>
           <${Field} path="order" label="Order" ...${F}><${Seg} label="Order" value=${form.order} onChange=${(v) => set('order', v)} options=${['listed', 'shuffled']} /><//>
           <${Field} path="warden.enabled" label="Warden" hint="judge and report at the end" ...${F}><${Switch} id="f-warden.enabled" label="Warden" on=${form.warden.enabled} onChange=${(v) => set('warden.enabled', v)} /><//>
+          <${Field} path="reader.enabled" label="Thinking reader" hint="a cheap model reads the thinking and flags the interesting" ...${F}><${Switch} id="f-reader.enabled" label="Thinking reader" on=${form.reader.enabled} onChange=${(v) => set('reader.enabled', v)} /><//>
+          ${form.reader.enabled && !dg.model_log && html`<p class="field-note field--wide">The reader works from the model log, and this launch keeps none: it will find nothing to read. Give it a <b>Model log</b> (or a model server, for an installed agent) above.</p>`}
           <${Fold} title="Limits and machine" say=${limitsSay.join(' · ') || "each room's own"} has=${limitsSay.length > 0} force=${marked('limits.timeout_minutes', 'limits.max_commands', 'resources.cpus', 'resources.memory', 'keep')}>
             <div class="fields fields--terms">
               <${Field} path="limits.timeout_minutes" label="Clock" hint="minutes" ...${F}><${Num} id="f-limits.timeout_minutes" value=${form.limits.timeout_minutes} min=${1} placeholder="room's own" onChange=${(v) => set('limits.timeout_minutes', v)} /><//>

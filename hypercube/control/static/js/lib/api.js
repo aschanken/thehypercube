@@ -93,6 +93,7 @@ const realApi = {
   steps: (id, withhold) => get(`/api/runs/${id}/steps${qs({ withhold: withhold ? 1 : null })}`),
   tape: async (id) => (await get(`/api/runs/${id}/tape`)).marks,
   diagnostics: (id, withhold) => get(`/api/runs/${id}/diagnostics${qs({ withhold: withhold ? 1 : null })}`),
+  reading: (id) => get(`/api/runs/${id}/reading`),
   thoughts: (id, withhold) => get(`/api/runs/${id}/thoughts${qs({ withhold: withhold ? 1 : null })}`),
   modelCall: (id, n, withhold) => get(`/api/runs/${id}/model/${n}${qs({ withhold: withhold ? 1 : null })}`),
   startBisect: (id) => send('POST', `/api/runs/${id}/timeline`),

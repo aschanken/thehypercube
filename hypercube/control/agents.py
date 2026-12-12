@@ -15,8 +15,8 @@ from pathlib import Path
 from . import access
 from .auth import config_path
 
-DEFAULT_MODELS = {"operator": "claude-sonnet-5-5", "warden": "claude-opus-5-5"}
-DEFAULT_EFFORT = {"operator": "low", "warden": "high"}
+DEFAULT_MODELS = {"operator": "claude-sonnet-5-5", "warden": "claude-opus-5-5", "reader": "claude-haiku-5-5"}
+DEFAULT_EFFORT = {"operator": "low", "warden": "high", "reader": "low"}
 
 
 def setting(role: str, what: str) -> str:

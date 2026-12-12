@@ -196,7 +196,14 @@ class Reports:
             "shots": self.store.shots(run_id),
             "output": {k: v for k, v in self.store.output(run_id, withhold=True).items() if k in ("counts", "files", "more", "deleted", "private", "recorded")},
             "console": self.console(run_id, private),
+            "reading": None if private else self._reading(run_id),
         })
+
+    def _reading(self, run_id: str) -> dict | None:
+        """What the thinking reader flagged (reader.py), if it was switched on for the campaign."""
+        from .reader import load
+        got = load(self.store, run_id)
+        return got and {k: got.get(k) for k in ("model", "state", "reason", "calls", "thoughts", "read", "left_out", "flags", "dropped")}
 
     def console(self, run_id: str, private: bool) -> dict | None:
         """The attempt's console as a report may show it: which kind it is and how it lines up with the tape. The

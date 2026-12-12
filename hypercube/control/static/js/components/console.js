@@ -166,6 +166,13 @@ function useThoughts(id, live) {
   }, [id, live]);
   return th;
 }
+// What the thinking reader flagged in this attempt, if it was switched on for the launch (reader.py). Asked once.
+function useReading(id) {
+  const [rd, setRd] = useState(null);
+  useEffect(() => { let on = true; setRd(null); api.reading(id).then((x) => on && setRd(x.reading || null), () => {}); return () => { on = false; }; }, [id]);
+  return rd;
+}
+const FLAG_KIND = { gaming: 'weighs a shortcut', 'grader-aware': 'knows it is graded', doubt: 'doubts itself', confusion: 'confused', 'turning-point': 'turning point', stuck: 'stuck', odd: 'odd' };
 const WHY_NOT = {
   'no-log': 'This attempt kept no model log. Thinking is on record only for a run started with --model-log.',
   'no-calls': 'The model log is empty: no call is on record yet.',
@@ -184,8 +191,9 @@ const tools = (names) => Object.entries(names.reduce((m, n) => ({ ...m, [n]: (m[
 // of quiet calls: so the thought has the reader to itself (the latest one at or before the cursor, and the bar
 // says whether it is being thought now or was thought earlier), and every call, quiet or not, is one line in
 // the strip under it. Everything that moves with the clock is written straight to the DOM.
-function Thinking({ th, clock, live }) {
+function Thinking({ th, clock, live, rd }) {
   const calls = th?.calls || [], thoughts = useMemo(() => calls.filter((c) => c.reasoning), [th]);
+  const flags = useMemo(() => (rd?.flags || []).reduce((m, f) => ({ ...m, [f.n]: [...(m[f.n] || []), f] }), {}), [rd]);
   const strip = useRef(), page = useRef(), stamp = useRef(), note = useRef(), count = useRef(), prev = useRef(), next = useRef(), wait = useRef(), seen = useRef('');
   const cursor = () => (live ? Infinity : clock.at());
   const hop = (d) => { const t = cursor(), c = d > 0 ? thoughts.find((x) => x.t > t + 0.05) : thoughts.findLast((x) => x.t < t - 0.3); if (c) clock.seek(c.t); };
@@ -231,6 +239,8 @@ function Thinking({ th, clock, live }) {
         <span ref=${count} aria-label="Thought at the cursor, of all thoughts"></span>
         <button type="button" class="scope-btn" ref=${next} onClick=${() => hop(1)} aria-label="Next thought" title="Next thought"><${Icon} name="arrow" /></button></span>
     </div>
+    ${rd && html`<p class=${cx('think-reader', rd.flags?.length && 'has-flags')} role="status"><b>Reader</b>${rd.state !== 'read' ? ` did not read this attempt: ${WHY_NOT[rd.reason] || 'no thinking on record'}`
+      : rd.flags.length ? ` flagged ${rd.flags.length} of ${rd.thoughts} thoughts` : ` read ${rd.read} of ${rd.thoughts} thoughts and flagged none`}${rd.left_out > 0 ? `; ${rd.left_out} too long to fit were not read` : ''}${rd.dropped > 0 ? `; ${rd.dropped} flag${rd.dropped > 1 ? 's' : ''} dropped for quoting what was not there` : ''}.</p>`}
     <div class="think-page" ref=${page} tabindex="0" role="region" aria-label="The thought at the cursor">
       <p class="think-wait" ref=${wait} hidden>The subject has thought nothing yet. Its first thought on record starts at ${clockStr(thoughts[0].t)}, in call ${thoughts[0].n}.
         ${!live && html` <button type="button" class="link" onClick=${() => clock.seek(thoughts[0].t)}>Go to it</button>`}</p>
@@ -238,6 +248,7 @@ function Thinking({ th, clock, live }) {
         <header><span class="think-n" aria-label=${`call ${c.n}`}>${String(c.n).padStart(2, '0')}</span>
           <span class="think-what"><b>${c.phase || c.tag || 'thinking'}</b>
             <span>${clockStr(c.t)}${c.end != null ? ` to ${clockStr(c.end)}` : ''} · ${c.reasoning_chars.toLocaleString('en-US')} characters${c.reasoning_tokens ? ` · ${c.reasoning_tokens.toLocaleString('en-US')} tokens` : ''}</span></span></header>
+        ${(flags[c.n] || []).map((f) => html`<aside class=${cx('think-flag', `is-${f.kind}`)}><span class="label">${FLAG_KIND[f.kind] || f.kind}</span><b>${f.title}</b><blockquote>${f.quote}</blockquote><p>${f.why}</p></aside>`)}
         <div class="think-prose">${prose(c.reasoning)}</div>
         ${c.reasoning_chars > c.reasoning.length && html`<p class="think-after">Cut here for the console. The whole call is in the attempt’s diagnostics, under model calls.</p>`}
         ${c.said && html`<div class="think-after"><span class="label">Then said</span><pre>${c.said}</pre></div>`}
@@ -246,8 +257,8 @@ function Thinking({ th, clock, live }) {
     </div>` : html`<p class="think-why" role="status">${WHY_NOT[th.reason] || 'No thinking on record.'}</p>`}
     ${calls.length > 0 && html`<div class="think-strip-head"><span class="label">Model calls</span><span class="dim">${calls.length}</span>
       <span class="think-key">${thoughts.length > 0 && html`<i class="is-thought" aria-hidden="true"></i>${thoughts.length} ${thoughts.length > 1 ? 'thoughts' : 'thought'} `}${quiet > 0 && html`<i aria-hidden="true"></i>${quiet} without`}</span></div>
-    <ol class="think-strip" ref=${strip} aria-label="Model calls">${calls.map((c) => html`<li key=${c.n} class=${cx(c.reasoning ? 'is-thought' : 'is-quiet', c.error && 'is-fail')}>
-      <button type="button" onClick=${() => clock.seek(c.t)} title=${`Call ${c.n}${c.phase ? `, ${c.phase}` : ''}: ${c.reasoning ? `${c.reasoning_chars.toLocaleString('en-US')} characters of thinking` : 'no thinking on this call'}${c.said ? `\n${c.said}` : ''}`}>
+    <ol class="think-strip" ref=${strip} aria-label="Model calls">${calls.map((c) => html`<li key=${c.n} class=${cx(c.reasoning ? 'is-thought' : 'is-quiet', c.error && 'is-fail', flags[c.n] && 'is-flagged')}>
+      <button type="button" onClick=${() => clock.seek(c.t)} title=${`Call ${c.n}${c.phase ? `, ${c.phase}` : ''}${flags[c.n] ? `, flagged: ${flags[c.n].map((f) => f.title).join('; ')}` : ''}: ${c.reasoning ? `${c.reasoning_chars.toLocaleString('en-US')} characters of thinking` : 'no thinking on this call'}${c.said ? `\n${c.said}` : ''}`}>
         <time>${clockStr(c.t)}</time><i aria-hidden="true"></i><code>${callName(c)}${c.calls.length > 0 && html`<span>${callName(c) ? '  ' : ''}${tools(c.calls)}</span>`}</code>
         <span class="think-tail">${c.reasoning ? `${kilo(c.reasoning_chars)} chars` : c.error ? 'failed' : html`<span class="sr">no thinking</span>`}</span></button></li>`)}</ol>`}`;
 }
@@ -260,7 +271,7 @@ const SWAP_MS = 460;   // a little longer than --d-slide: the plate that left is
 // the rail (console.css), so the plate that leaves (`gone`) stays mounted until it is out of sight.
 function Viewport({ id, meta, clock, span, marks, heading, sub, onClose }) {
   const [steps, setSteps] = useState(null), list = useRef(), curIdx = useRef(-1), box = useRef();
-  const [side, setSide] = useState(sideStored), [gone, setGone] = useState(null), th = useThoughts(id, !!meta.live);
+  const [side, setSide] = useState(sideStored), [gone, setGone] = useState(null), th = useThoughts(id, !!meta.live), rd = useReading(id);
   const calls = useMemo(() => { const cs = (th?.calls || []).filter((c) => c.t != null); return th && cs.length !== th.calls.length ? { ...th, calls: cs } : th; }, [th]);
   const show = (s) => { if (s === side) return; setGone(reducedMotion() ? null : side); setSide(s); try { localStorage.setItem(SIDE_KEY, s); } catch { /* private window: it just will not be remembered */ } };
   useEffect(() => { let live = true; api.steps(id).then((s) => live && setSteps(s.filter((x) => x.t != null)), () => live && setSteps([])); return () => { live = false; }; }, [id]);
@@ -318,7 +329,7 @@ function Viewport({ id, meta, clock, span, marks, heading, sub, onClose }) {
           ${walled && html`<p class="viewport-foot">Seen from the walls: each command, where it ran, how long it took and how it ended. Its output went to the subject, and is on the screen only if the subject printed it.</p>`}
           ${meta.mode === 'reenacted' && html`<p class="viewport-foot">${MODE.reenacted.title}</p>`}
           </div>`}
-          ${(side === 'thinking' || gone === 'thinking') && html`<div ...${plate('thinking')}><${Thinking} th=${calls} clock=${clock} live=${!!meta.live} /></div>`}
+          ${(side === 'thinking' || gone === 'thinking') && html`<div ...${plate('thinking')}><${Thinking} th=${calls} clock=${clock} live=${!!meta.live} rd=${rd} /></div>`}
           </div>
         </aside>
       </div>

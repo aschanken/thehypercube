@@ -197,3 +197,12 @@ html.has-viewport { overflow: hidden; }
 @media (max-width: 1040px) { .timelines-body { grid-template-columns: minmax(0, 1fr); } .timelines-scope { position: static; order: -1; max-width: 520px; } .timelines-hint { margin-left: 0; } }
 @media (hover: none) { .timelines-hint { display: none; } .tl-tape { cursor: pointer; } }
 @media (prefers-reduced-motion: reduce) { .tl::before { transition: none; } }
+
+/* the thinking reader's flags: a lamp-coloured diamond on the call, and the flag stood above the thought it came from */
+.think-reader { margin: 0; padding: 8px 14px; font: 500 var(--t-11)/1.4 var(--f-mono); color: var(--ink-3); border-bottom: 1px solid var(--seam); flex: none; }
+.think-reader b { font: 700 var(--t-11) var(--f-stencil); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); margin-right: 2px; }
+.think-reader.has-flags { color: var(--ink-2); } .think-reader.has-flags b { color: var(--lamp); }
+.think-flag { margin: 0 0 14px; padding: 10px 12px 10px 14px; border-left: 3px solid var(--lamp); background: var(--bg-2); display: grid; gap: 4px; }
+.think-flag > .label { color: var(--lamp); } .think-flag > b { font-weight: 700; color: var(--ink); }
+.think-flag blockquote { margin: 0; padding: 0; font: 400 var(--t-13)/1.5 var(--f-mono); color: var(--ink); } .think-flag p { margin: 0; color: var(--ink-3); font-size: var(--t-12); }
+.think-strip .is-flagged .think-tail::before { content: "\25C6"; color: var(--lamp); margin-right: 6px; }
