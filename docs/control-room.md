@@ -163,7 +163,8 @@ launch bay and the Dock. Stock rooms carry none.
 ### Where added rooms show
 
 - **The cube.** The antechamber, room 00, stands at the structure's entrance. Installed added rooms (101 and up)
-  are bolted onto its left flank as an annex, six to a column, and listed under their own heading in the index.
+  stand inside the structure with the stock rooms: the lattice is sized to the rooms it holds, so it grows when one
+  is installed. In the index they follow the stock rooms and carry a mark on their left edge.
   Unproven added rooms are not in the cube.
 - **The dossier** of an added room has a Provenance plate: template, form, source, seal and when it was proven, the
   eleven gates, and its decoys by name with the proof runs they failed in. Under it is the Warden. **Ask the

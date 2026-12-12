@@ -256,8 +256,8 @@ export function DockView() {
         empty=${html`<${Vacant} title="Nothing on the dock" cmd="hypercube room new <id> --one-file">Drop a room file on the hatch, or start one from a template. The guide is <code>hypercube room guide</code>.<//>`}>
         <div class="crates">${onDock.map((r) => html`<div key=${r.id || r.name} class=${cx('crate-slot', fresh === `room:${r.id}` && 'is-fresh')}><${Crate} row=${r} kind="room" onChanged=${changed} onInstalled=${installed} /></div>`)}</div>
       <//>
-      <${Lane} id="cube" title="In the cube" n=${inCube.length} say="Installed rooms: proven, sealed, and in the cube's annex. Editing one breaks its seal and sends it back to the dock."
-        empty=${html`<${Vacant} title="No added room is installed">Install a crate from the dock. It is proven in the cube, then bolted onto the structure as room 101 and up.<//>`}>
+      <${Lane} id="cube" title="In the cube" n=${inCube.length} say="Installed rooms: proven, sealed, and inside the cube, which grows to hold them. Editing one breaks its seal and sends it back to the dock."
+        empty=${html`<${Vacant} title="No added room is installed">Install a crate from the dock. It is proven in the cube, then takes its place inside the structure as room 101 and up.<//>`}>
         <div class="crates">${inCube.map((r) => html`<div key=${r.id} class=${cx('crate-slot', fresh === `cube:${r.id}` && 'is-docked')}><${CubeCrate} row=${r} arriving=${arriving === r.id} onChanged=${changed} /></div>`)}</div>
       <//>
       <${Lane} id="presets" title="Presets" n=${presets.length} say="Preset files and the presets saved in the launch bay. Check runs the gates on paper; Prove it sends its agent into the antechamber once."

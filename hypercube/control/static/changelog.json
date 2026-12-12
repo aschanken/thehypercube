@@ -2,6 +2,13 @@
  "scheme": "0.MINOR.PATCH: a merged change that adds something raises MINOR; a fix raises PATCH. One entry per merged pull request, newest first.",
  "entries": [
   {
+   "version": "0.54.0",
+   "date": "2026-12-12",
+   "pr": 75,
+   "kind": "feature",
+   "title": "Put installed added rooms inside the cube, which grows to hold them"
+  },
+  {
    "version": "0.53.0",
    "date": "2026-12-12",
    "pr": 74,

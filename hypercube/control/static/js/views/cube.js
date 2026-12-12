@@ -29,14 +29,14 @@ const CampaignRow = ({ c }) => html`<a class="crow" href=${`#/campaign/${c.id}`}
   <span class="crow-num">${c.status === 'queued' ? `${c.progress.total} attempts` : c.status === 'paused' ? `${c.progress.done}/${c.progress.total} graded` : c.status === 'stopped' || c.status === 'failed' ? `${c.status} · ${c.progress.passed}/${c.progress.total}` : `${c.progress.passed}/${c.progress.total}`}</span>
   <span class="crow-when">${c.status === 'queued' ? (hold.value?.held ? 'held' : 'queued') : c.status === 'running' ? campWord(c) : c.status === 'paused' ? campWord(c) : ago(c.ended || c.started)}</span></a>`;
 
-// The structure holds the stock rooms; the antechamber (room 0) stands at its entrance, and added rooms that hold
-// their gates are bolted on as an annex. An added room that is not proven is not in the cube: it waits on the Dock.
+// The structure holds the stock rooms and, in the same lattice, every added room that holds its gates: the lattice
+// is sized to the rooms it holds, so installing one from the Dock makes the structure grow. The antechamber
+// (room 0) stands at its entrance. An added room that is not proven is not in the cube: it waits on the Dock.
 export function CubeView() {
   const all = rooms.value, live = liveRuns.value, camps = campaigns.value;
-  const list = useMemo(() => all.filter((r) => r.origin !== 'added' && r.room !== 0), [all]);
+  const list = useMemo(() => [...all.filter((r) => r.origin !== 'added' && r.room !== 0), ...all.filter(installed).sort((x, y) => x.room - y.room)], [all]);
   const entrance = all.find((r) => r.room === 0 && r.origin !== 'added') || null;
-  const annex = useMemo(() => all.filter(installed).sort((a, b) => a.room - b.room), [all]);
-  const shown = useMemo(() => [...(entrance ? [entrance] : []), ...list, ...annex], [entrance, list, annex]);
+  const shown = useMemo(() => [...(entrance ? [entrance] : []), ...list], [entrance, list]);
   const [mode, setMode] = useState('number'), [hot, setHot] = useState(null), [only, setOnly] = useState(null), [peek, setPeek] = useState(null), opener = useRef(null);
   const runs = useAsync(() => api.runs({}), []);
   const labels = useAsync(() => api.labels(), []);
@@ -86,15 +86,14 @@ export function CubeView() {
       <ol class="roomlist">
         ${entrance && html`<li class="roomlist-sep">At the entrance</li>${row(entrance, 'roomrow--entrance')}`}
         ${entrance && html`<li class="roomlist-sep">The structure</li>`}
-        ${sorted.map((r) => row(r))}
-        ${annex.length > 0 && html`<li class="roomlist-sep">The annex <a class="link" href="#/dock">Dock</a></li>${annex.map((r) => row(r, 'roomrow--annex'))}`}</ol>
+        ${sorted.map((r) => row(r, r.origin === 'added' && 'roomrow--annex'))}</ol>
     <//>
 
     <section class="cube-stage" aria-label="The structure">
       <header class="cube-stage-head"><div><h1 class="stencil">The structure</h1>
         <p class="cube-stage-sub">${held ? html`<b class="held-word">held: nothing new starts</b> · ` : ''}${live.length ? `${live.length} room${live.length > 1 ? 's' : ''} occupied` : 'No room occupied'} · ${subject ? html`a room's light shows how <b class="cube-subject">${subject}</b> fared` : "a room's light shows whether any subject got out"}</p></div>
         <div class="lightkeys" role="group" aria-label="The rooms' lights: press one to leave only those rooms lit">${key('live', 'occupied')}${onDeck.length > 0 && html`<span class="lightkey lightkey--note" title="The room the running campaign enters next waits in the bay beside the occupied one"><i class="swatch swatch--next"></i><span>next in</span></span>`}${key('pass', 'cleared')}${key('fail', 'sealed')}${key('off', 'unvisited')}</div></header>
-      <${Structure} rooms=${list} annex=${annex} entrance=${entrance} order=${order} docked=${occupied} next=${onDeck} lamp=${lampOf} hot=${hot} onHot=${setHot} href=${(r) => `#/room/${r.id}`} held=${held} roomOfRun=${(id) => live.find((r) => r.run_id === id)?.task} clocks=${clocks} spot=${spot} say=${say} opener=${opener} />
+      <${Structure} rooms=${list} entrance=${entrance} order=${order} docked=${occupied} next=${onDeck} lamp=${lampOf} hot=${hot} onHot=${setHot} href=${(r) => `#/room/${r.id}`} held=${held} roomOfRun=${(id) => live.find((r) => r.run_id === id)?.task} clocks=${clocks} spot=${spot} say=${say} opener=${opener} />
       ${focus && html`<div class="readout" aria-live="polite">
         <${Numeral} n=${focus.designation} class="numeral--xl" />
         <div class="readout-body"><div class="readout-title" title=${focus.title}><span>${focus.title}</span><${RoomMark} room=${focus} word class="readout-mark" /></div><div class="readout-sub">${focus.summary}</div>
