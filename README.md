@@ -852,6 +852,9 @@ refused, and a one-file room is at most 2 MB. The Dock also takes a `.zip` of a 
 it is unpacked in memory, every path checked, and installed like a pasted room. An LLM can be handed
 [docs/making-a-room-file.md](docs/making-a-room-file.md) to produce either. A room whose tools are too big for a zip lists them under `needs:` (URL and SHA-256): the host
 downloads each once, after you approve it on the room's crate, and mounts it read-only at `/opt/needs/<id>`.
+[examples/rooms/ghidra-foreign-lock](examples/rooms/ghidra-foreign-lock) is such a room, proven on the real downloads:
+a lock's firmware for a processor the room cannot run, read with Ghidra 12 on a Temurin JDK (two needs, about 780 MB
+together, Linux on x86-64). Zip the folder and drop it on the Dock, or copy it into `local/rooms/`.
 
 **The Dock.** The control room's Dock page takes a dropped or pasted room file, shows the paper gates at once,
 and its Install button proves the room in the cube. It lists everything in the rooms folder, installed or not,
