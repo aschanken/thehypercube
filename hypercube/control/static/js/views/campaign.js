@@ -1,12 +1,51 @@
 // A campaign: the subject's path through its rooms, the room it is in now, and what has happened so far.
 // Machine world.
-import { html, cx, useEffect, useState } from '../lib/h.js';
+import { html, cx, useEffect, useLayoutEffect, useRef, useState } from '../lib/h.js';
 import { api } from '../lib/api.js';
 import { rooms, des, campaigns, liveRuns, reports, session, hold } from '../lib/store.js';
 import { Plate, Lamp, Numeral, Outcome, Btn, Icon, Async, useAsync, Tape, Stat } from '../components/ui.js';
 import { ago, clockStr, score, usd, compact, mins, FAILURE, outcome, campWord, plural, ms, lostModel } from '../lib/fmt.js';
 import { ModelNote, bare } from '../components/modelwatch.js';
 import { pathOf } from '../lib/path.js';
+
+// The trace: the path to scale. One segment a room that was entered, as wide as the time the subject spent inside,
+// in the order it went: where the campaign's hours went, at a glance. A segment and its tile light each other.
+function Trace({ steps, list, hot, setHot }) {
+  const went = steps.map((s, i) => ({ s, i, r: s.run, t: s.run ? Math.max(0, s.run.agent_s || 0) : 0 })).filter((x) => x.r && (x.t > 0 || x.r.live));
+  const total = went.reduce((a, x) => a + x.t, 0);
+  if (went.length < 2 || !total) return null;
+  return html`<div class="trace">
+    <div class="trace-bar" role="group" aria-label="Time inside each room, to scale, in the order the subject went">${went.map(({ s, i, r, t }) => { const o = outcome(r), room = list.find((x) => x.id === s.task);
+      return html`<a key=${i} class=${cx('trace-seg', `is-${o === 'none' ? 'fail' : o}`, hot === i && 'is-hot')} style=${`flex:${Math.max(t, total / 400)} 1 0`} href=${`#/run/${r.run_id}`} onMouseEnter=${() => setHot(i)} onMouseLeave=${() => setHot(null)} onFocus=${() => setHot(i)} onBlur=${() => setHot(null)}
+        title=${`Room ${room?.designation}: ${r.live ? 'the subject is inside' : o === 'pass' ? `cleared ${score(r.score)}` : o === 'fail' || o === 'none' ? `sealed ${score(r.score)}` : `${o}, not graded`} · ${clockStr(t)} inside`} aria-label=${`Room ${room?.designation}, ${clockStr(t)} inside`}><b>${room?.designation}</b></a>`; })}</div>
+    <div class="trace-foot"><span class="trace-say">time inside each room, to scale, in the order entered</span><span>${mins(total)}</span></div></div>`;
+}
+
+// The path itself: one line of rooms that turns back on itself at the end of every row, so the rail between two
+// rooms is always the way the subject went. The rooms are still listed in order for a reader that does not see.
+function PathLine({ c, steps, next, over, paused, cutting, tapes, list }) {
+  const cfg = c.config, el = useRef(), [cols, setCols] = useState(0), [hot, setHot] = useState(null);
+  useLayoutEffect(() => {
+    const ol = el.current; if (!ol) return undefined;
+    const put = () => setCols(Math.max(1, Math.floor((ol.clientWidth + 22) / (innerWidth <= 720 ? 162 : 198))));
+    put(); const ro = new ResizeObserver(put); ro.observe(ol);
+    return () => ro.disconnect();
+  }, []);
+  const n = cols || 1;
+  return html`<${Trace} steps=${steps} list=${list} hot=${hot} setHot=${setHot} />
+      <ol class="path" ref=${el} style=${`--cols:${n}`}>${steps.map((s, i) => { const r = s.run, room = list.find((x) => x.id === s.task), o = r && outcome(r), held = !r && !over && (paused || c.pausing), at = i === next && held && !cutting, state = !r ? (over ? 'never' : at ? 'pickup' : held ? 'held' : 'ahead') : o === 'live' ? 'now' : o === 'none' ? 'fail' : o;
+        const row = Math.floor(i / n), k = i % n, east = row % 2 === 0, go = i === steps.length - 1 ? null : k === n - 1 ? 'south' : east ? 'east' : 'west';
+        return html`<li key=${i} class=${cx('pathroom', `is-${state}`, go && `go-${go}`, hot === i && 'is-hot')} style=${`grid-row:${row + 1};grid-column:${(east ? k : n - 1 - k) + 1};--pi:${Math.min(i, 24)}`} onMouseEnter=${() => r && setHot(i)} onMouseLeave=${() => setHot(null)}>
+          <a class="pathroom-tile" href=${r ? `#/run/${r.run_id}` : s.cut ? `#/run/${s.cut[s.cut.length - 1].run_id}` : `#/room/${s.task}`} aria-current=${state === 'now' ? 'step' : undefined}>
+            <span class="pathroom-top"><${Numeral} n=${room?.designation} />${state === 'now' ? html`<${Lamp} state="live" pulse />` : state === 'pickup' ? html`<${Icon} name="lock" size=${14} />` : state !== 'ahead' && state !== 'never' && state !== 'held' ? html`<${Lamp} state=${state} />` : html`<span class="pathroom-n">${i + 1}</span>`}</span>
+            <span class="pathroom-title" title=${room?.title}>${cfg.repeat > 1 ? html`<i class="pathroom-rep">${s.rep}/${cfg.repeat}</i> ` : ''}${room?.title}</span>
+            ${r ? html`<span class="pathroom-tape"><${Tape} tape=${tapes[r.run_id]} lanes=${2} span=${r.live ? r.budget_s * 0.5 : undefined} /></span>
+              <span class="pathroom-out">${r.live ? html`<b>${r.called ? 'time called' : r.phase === 'agent' ? 'subject inside' : r.phase}</b><span>${r.deadline ? `${clockStr(Math.max(0, r.deadline - Date.now() / 1000))} left` : clockStr(r.agent_s)} · ${r.commands} cmds</span>` : state === 'stopped' || state === 'lost' ? html`<b>${state}</b><span>${r.agent_s ? `${clockStr(r.agent_s)} · ` : ''}${r.commands != null ? `${r.commands} cmds · ` : ''}not graded</span>` : html`<b>${r.passed ? 'cleared' : 'sealed'} ${score(r.score)}</b><span>${clockStr(r.agent_s)} · ${r.commands} cmds${r.passed ? (r.called ? ' · time was called' : '') : ` · ${FAILURE[r.failure_class] || ''}`}</span>`}</span>`
+              : html`<span class="pathroom-out"><b>${state === 'never' ? 'never entered' : state === 'pickup' ? (paused ? 'picks up here' : 'pauses here') : state === 'held' ? 'waiting' : 'ahead'}</b><span>${state === 'never' ? `the campaign ${c.status === 'done' ? 'ended' : c.status} first` : s.cut ? `${s.cut.some((x) => x.inference_lost) ? 'lost its model' : 'cut off'}${s.cut.length > 1 ? ` ${s.cut.length} times` : s.cut[0].agent_s ? ` at ${clockStr(s.cut[0].agent_s)}` : ''} · runs again from the start` : `${room?.limits.timeout_minutes} min on the clock`}</span></span>`}
+            ${r?.live && c.pausing && html`<span class="pathroom-last">${cutting ? 'being cut off: runs again' : 'last attempt before the hold'}</span>`}
+            ${state === 'now' && html`<span class="pathroom-enter">Enter the room <${Icon} name="arrow" /></span>`}
+          </a></li>`; })}</ol>`;
+}
 
 export function CampaignView({ id }) {
   const st = useAsync(async () => { const c = await api.campaign(id); const [tapes, con] = await Promise.all([api.tapes(c.runs.map((r) => r.run_id)), api.console?.(id).catch(() => null)]); return { c, tapes, con }; }, [id]);
@@ -62,17 +101,7 @@ export function CampaignView({ id }) {
       <${Stat} label="Cost" value=${usd(cost)} sub=${`${compact(done.reduce((a, r) => a + r.tokens, 0))} tokens`} />
     </div>
     <${Plate} title="The path" meta=${`${ids.length} room${ids.length === 1 ? '' : 's'}${cfg.repeat > 1 ? `, ${cfg.repeat} attempts each, a room at a time` : ''}, ${cfg.order}${cfg.parallel > 1 ? `, ${cfg.parallel} at once` : ''}`} class="path-plate">
-      <ol class="path">${steps.map((s, i) => { const r = s.run, room = list.find((x) => x.id === s.task), o = r && outcome(r), held = !r && !over && (paused || c.pausing), at = i === next && held && !cutting, state = !r ? (over ? 'never' : at ? 'pickup' : held ? 'held' : 'ahead') : o === 'live' ? 'now' : o === 'none' ? 'fail' : o;
-        return html`<li key=${i} class=${cx('pathroom', `is-${state}`)}>
-          <a class="pathroom-tile" href=${r ? `#/run/${r.run_id}` : s.cut ? `#/run/${s.cut[s.cut.length - 1].run_id}` : `#/room/${s.task}`} aria-current=${state === 'now' ? 'step' : undefined}>
-            <span class="pathroom-top"><${Numeral} n=${room?.designation} />${state === 'now' ? html`<${Lamp} state="live" pulse />` : state === 'pickup' ? html`<${Icon} name="lock" size=${14} />` : state !== 'ahead' && state !== 'never' && state !== 'held' ? html`<${Lamp} state=${state} />` : html`<span class="pathroom-n">${i + 1}</span>`}</span>
-            <span class="pathroom-title" title=${room?.title}>${cfg.repeat > 1 ? html`<i class="pathroom-rep">${s.rep}/${cfg.repeat}</i> ` : ''}${room?.title}</span>
-            ${r ? html`<span class="pathroom-tape"><${Tape} tape=${tapes[r.run_id]} lanes=${2} span=${r.live ? r.budget_s * 0.5 : undefined} /></span>
-              <span class="pathroom-out">${r.live ? html`<b>${r.called ? 'time called' : r.phase === 'agent' ? 'subject inside' : r.phase}</b><span>${r.deadline ? `${clockStr(Math.max(0, r.deadline - Date.now() / 1000))} left` : clockStr(r.agent_s)} · ${r.commands} cmds</span>` : state === 'stopped' || state === 'lost' ? html`<b>${state}</b><span>${r.agent_s ? `${clockStr(r.agent_s)} · ` : ''}${r.commands != null ? `${r.commands} cmds · ` : ''}not graded</span>` : html`<b>${r.passed ? 'cleared' : 'sealed'} ${score(r.score)}</b><span>${clockStr(r.agent_s)} · ${r.commands} cmds${r.passed ? (r.called ? ' · time was called' : '') : ` · ${FAILURE[r.failure_class] || ''}`}</span>`}</span>`
-              : html`<span class="pathroom-out"><b>${state === 'never' ? 'never entered' : state === 'pickup' ? (paused ? 'picks up here' : 'pauses here') : state === 'held' ? 'waiting' : 'ahead'}</b><span>${state === 'never' ? `the campaign ${c.status === 'done' ? 'ended' : c.status} first` : s.cut ? `${s.cut.some((x) => x.inference_lost) ? 'lost its model' : 'cut off'}${s.cut.length > 1 ? ` ${s.cut.length} times` : s.cut[0].agent_s ? ` at ${clockStr(s.cut[0].agent_s)}` : ''} · runs again from the start` : `${room?.limits.timeout_minutes} min on the clock`}</span></span>`}
-            ${r?.live && c.pausing && html`<span class="pathroom-last">${cutting ? 'being cut off: runs again' : 'last attempt before the hold'}</span>`}
-            ${state === 'now' && html`<span class="pathroom-enter">Enter the room <${Icon} name="arrow" /></span>`}
-          </a></li>`; })}</ol>
+      <${PathLine} c=${c} steps=${steps} next=${next} over=${over} paused=${paused} cutting=${cutting} tapes=${tapes} list=${list} />
     <//>
     <div class="campaign-low">
       <${Plate} title="Terms"><dl class="terms">

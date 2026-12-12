@@ -76,6 +76,32 @@ picks them up again when it comes back.
 | `runs/_reports/<key>/report.json` | the server and the Warden | one report: the digested record, judgments, findings and the narrative |
 | `runs/_reports/<key>/status.json` | the server | `{state: judging\|done\|failed, note, log: [{t, note}], started, updated}` |
 
+## Getting around
+
+- **Travel.** The pages are places in one structure, and going from one to another moves the page the way a room
+  moves (`static/js/lib/travel.js`, `static/css/shell.css`). Between tabs the page slides along its rail, east or
+  west by the tabs' order; into a campaign, a run or a report it goes down a level and comes back up. The top bar
+  and the phone's rail stay bolted where they are. Crossing between the machine (dark) and a room (light) goes
+  through a hatch: two leaves shut, the page changes behind them, and they part again; entering a room dossier
+  they carry the room's number. A browser without view transitions changes pages at once, and so does anyone who
+  asks for reduced motion (no hatch either).
+- **The top bar** marks the open tab with an index that rides along the bar to the tab you pick.
+- **On a phone** the tabs move to a rail along the bottom edge, in thumb's reach, with **Go to** as its last key;
+  the top bar keeps the mark, the version, the occupied room, Hold and the sound switch.
+- **Go to** (`/`, or the key in the bar) is a dial. Type a room's number or part of any name: the drums roll to
+  the first match's number, the word under them says what it is (a room, a subject, a campaign, a page) or
+  `occupied` when a subject is inside it now, and Enter goes there. Arrow keys move through the matches.
+- **Numbers that roll.** The stencil numerals and the figures in the stat plates roll up to their value once when
+  a page opens. The figure in the page is always the real one; the roll is drawn over it.
+- **A room dossier's traps** each keep a record beside them: one mark per graded attempt in view, oldest first,
+  solid where the trap was disarmed and hollow where it sprang, each mark a link to that attempt, with the count
+  beside them. Past sixteen attempts the marks become one bar of the same two parts. On entry the traps arm one
+  after another down the wall; pointing at one, or focusing it, parts its jaws on what it has done: green when
+  every attempt disarmed it, red when any sprang.
+- **A campaign's path** runs as one line that turns at the end of each row and comes back, so the order is read
+  by following the rail. Above it, a bar shows the time the subject spent inside each room, to scale and in the
+  order entered; a segment and its room light together, and both open the attempt.
+
 ## The cube page (`#/`)
 
 - **The structure** is drawn on WebGL 2 with no library (`static/js/lib/cubescene.js`): every room is a cell in a

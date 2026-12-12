@@ -253,10 +253,24 @@
 .seal.is-blocked { border-color: var(--seam-2); background: var(--panel-2); color: var(--ink-3); cursor: not-allowed; }
 
 /* ===== campaign ========================================================================================= */
-.path { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: var(--s-4) 0; padding-top: var(--s-2); }
-.pathroom { position: relative; padding-right: 22px; }
-.pathroom::after { content: ""; position: absolute; right: 0; top: 34px; width: 22px; height: 8px; border-top: 2px solid var(--seam-2); border-bottom: 2px solid var(--seam-2); }   /* the rail to the next room */
-.pathroom.is-pass::after, .pathroom.is-fail::after { border-color: var(--ink-2); } .pathroom:last-child::after { display: none; }
+.path { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: 18px 22px; padding-top: var(--s-2); }
+/* one line of rooms that turns back at the end of each row: the rail out of a room points where the subject went next */
+.pathroom { position: relative; min-width: 0; animation: plate-in 300ms var(--e-slide) backwards; animation-delay: calc(140ms + var(--pi, 0) * 26ms); }
+.pathroom::after { content: ""; position: absolute; display: none; border: 0 solid var(--seam-2); }
+.pathroom.go-east::after, .pathroom.go-west::after { display: block; top: 34px; width: 22px; height: 8px; border-width: 2px 0; } .pathroom.go-east::after { right: -22px; } .pathroom.go-west::after { left: -22px; }
+.pathroom.go-south::after { display: block; left: 30px; bottom: -18px; width: 8px; height: 18px; border-width: 0 2px; }
+.pathroom.is-pass::after, .pathroom.is-fail::after { border-color: var(--ink-2); }
+.pathroom.is-hot .pathroom-tile { border-color: var(--ink); box-shadow: var(--raise); }
+/* the trace: the same path to scale, each room entered as wide as the time spent inside it */
+.trace { margin: 2px 0 var(--s-4); }
+.trace-bar { display: flex; height: 26px; gap: 2px; }
+.trace-seg { min-width: 3px; display: grid; place-items: center; overflow: hidden; container-type: inline-size; background: var(--pass); color: #0b0e10; transition: transform var(--d-latch) var(--e-latch); transform-origin: bottom; }
+.trace-seg b { font: 800 13px/1 var(--f-stencil); font-variant-numeric: tabular-nums; letter-spacing: .02em; } @container (max-width: 19px) { .trace-seg b { display: none; } }
+.trace-seg.is-fail { background: var(--fail-wash); box-shadow: inset 0 0 0 2px var(--fail); color: var(--fail); } .trace-seg.is-live { background: var(--lamp); animation: prog-live 1.2s steps(2) infinite; }
+.trace-seg.is-stopped, .trace-seg.is-lost { background: repeating-linear-gradient(135deg, var(--seam-2) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px var(--ink-3); color: var(--ink-2); }
+.trace-seg:hover, .trace-seg.is-hot { transform: scaleY(1.22); } .trace-seg:focus-visible { outline-offset: 3px; }
+.trace-foot { display: flex; justify-content: space-between; gap: var(--s-3); margin-top: 6px; font: 500 var(--t-11)/1 var(--f-mono); color: var(--ink-3); } .trace-say { font-family: var(--f-ui); }
+@media (prefers-reduced-motion: reduce) { .pathroom, .trace-seg.is-live { animation: none; } }
 .pathroom-tile { display: grid; gap: 6px; padding: 10px 12px 12px; border: 1px solid var(--seam-2); background: var(--panel-2); height: 100%; align-content: start; transition: transform var(--d-latch) var(--e-latch), border-color var(--d-latch); }
 .pathroom-tile:hover { border-color: var(--ink); transform: translateY(-2px); box-shadow: var(--raise); }
 .pathroom-top { display: flex; justify-content: space-between; align-items: flex-start; } .pathroom-top .numeral { font-size: 44px; line-height: .8; font-weight: 900; } .pathroom-n { font: 500 var(--t-11) var(--f-mono); color: var(--ink-3); }
@@ -293,7 +307,7 @@
 
 /* ===== the report, framed =============================================================================== */
 .view:has(.reportview) { padding: 0; }
-.reportview { display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); height: calc(100vh - var(--bar)); }
+.reportview { display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); height: calc(100vh - var(--bar) - var(--rail)); }
 .reportbar { display: flex; align-items: center; gap: var(--s-3); padding: 8px var(--gutter); border-bottom: 1px solid var(--seam-2); background: var(--panel); flex-wrap: wrap; } .reportbar b { font: 500 var(--t-12) var(--f-mono); }
 .reportbar-right { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .reportframe { width: 100%; height: 100%; border: 0; background: var(--bg); }
@@ -321,7 +335,7 @@
   .tl { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 4px 10px; } .tl-tape { grid-column: 1 / -1; grid-row: 2; } .tl .tl-num:nth-of-type(n+3) { display: none; } .tl-rule { grid-template-columns: minmax(0, 1fr); } .tl-rule > * { grid-column: 1; } .timelines-axis em { left: auto; right: 0; }
   .fields { grid-template-columns: minmax(0, 1fr); } .fields--terms { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .field .seg { flex-wrap: wrap; max-width: 100%; } .roompick { grid-template-columns: 1fr 1fr; }
   .camprow { grid-template-columns: 12px minmax(0, 1fr) auto; } .camprow > :nth-child(n+4):not(.num) { display: none; }
-  .path { grid-template-columns: 1fr 1fr; } .door { padding: 36px 22px 28px; } .readouts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .door { padding: 36px 22px 28px; } .readouts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .runtable, .runtable tbody { display: block; } .runtable thead { display: none; }
   .runtable tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; padding: 9px 12px; border-top: 1px solid var(--seam); align-items: center; }
   .runtable td, .runtable td:first-child { border: 0; padding: 0; min-width: 0; } .runtable tr.is-live td:first-child { box-shadow: none; } .runtable tr.is-live { box-shadow: inset 3px 0 0 var(--lamp); }

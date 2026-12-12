@@ -1,0 +1,49 @@
+/* The structure on the cube page (components/structure.js, lib/cubescene.js): what is hung on the canvas, not what
+   is drawn in it. The tag on the room that is pointed at, the light key over it, the tools under it, and the sheet
+   of light an opened hatch throws over the page. */
+
+/* --- the light key: one key a light, with how many rooms show it; a pressed key leaves only those lit ------- */
+.lightkeys { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lightkey { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 8px 0 7px; border: 1px solid var(--seam); background: var(--bg-2); color: var(--ink-3);
+  font: 500 var(--t-11)/1 var(--f-ui); white-space: nowrap; box-shadow: inset 0 1px 0 var(--edge); transition: color var(--d-latch), border-color var(--d-latch), background var(--d-latch), transform var(--d-latch) var(--e-latch); }
+.lightkey b { font: 600 var(--t-11)/1 var(--f-mono); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+button.lightkey:hover:not([disabled]), button.lightkey:focus-visible { color: var(--ink); border-color: var(--seam-2); background: var(--panel-2); } button.lightkey:hover:not([disabled]) b { color: var(--ink); }
+button.lightkey:active:not([disabled]) { transform: translateY(1px); box-shadow: none; }
+.lightkey.is-on { color: var(--ink); border-color: var(--ink); background: var(--panel-3); box-shadow: inset 0 -2px 0 var(--ink); } .lightkey.is-on b { color: var(--ink); }
+.lightkey[disabled] { cursor: default; opacity: .5; } .lightkey[disabled] b { color: var(--ink-3); }
+.lightkey--note { border-style: dashed; background: none; box-shadow: none; }
+/* a room whose light the key has put out, in the list */
+.roomrow { transition: background var(--d-latch), opacity var(--d-latch); } .roomrow.is-unlit { opacity: .34; }
+
+/* --- the tag: a plate hung on the room that is pointed at, on a stem that ends at the room ------------------ */
+.structure-tag { position: absolute; left: 0; top: 0; z-index: 2; display: grid; justify-items: start; max-width: min(300px, 100%); padding-bottom: 20px; pointer-events: none; visibility: hidden; will-change: transform; }
+.structure-tag.is-on { visibility: visible; }
+.structure-tag-plate { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 9px; min-width: 0; max-width: 100%; padding: 6px 10px 6px 8px; background: color-mix(in srgb, var(--bg-2) 88%, transparent); border: 1px solid var(--seam-2); border-left: 3px solid var(--ink);
+  box-shadow: inset 0 1px 0 var(--edge), 0 10px 22px -12px #000; backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: tag-latch var(--d-latch) var(--e-latch); }
+.structure-tag-plate .numeral { font-size: 26px; line-height: .9; }
+.structure-tag-text { display: grid; min-width: 0; gap: 2px; }
+.structure-tag-text b { font: 700 var(--t-13)/1.1 var(--f-stencil); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.structure-tag-text small { font: 500 var(--t-10)/1.2 var(--f-mono); letter-spacing: .04em; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.structure-tag-go { display: inline-flex; align-items: center; gap: 5px; align-self: stretch; margin: -6px -10px -6px 2px; padding: 0 10px; background: var(--lamp); color: var(--on-lamp); font: 700 var(--t-11)/1 var(--f-ui); letter-spacing: .1em; text-transform: uppercase; }
+.structure-tag-stem { position: absolute; left: var(--tag-stem, 50%); bottom: 0; width: 1px; height: 20px; background: var(--ink-2); }
+.structure-tag-stem::after { content: ""; position: absolute; left: -2px; bottom: -2px; width: 5px; height: 5px; background: var(--ink); }
+.structure-tag.is-touch.is-on { pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+@keyframes tag-latch { from { transform: translateY(5px); opacity: 0; } }
+
+/* --- the tools: big enough for a thumb where a thumb is what there is -------------------------------------- */
+.structure-tools { z-index: 3; }
+@media (pointer: coarse) { .structure-tools .toolbtn { height: 40px; min-width: 40px; } }
+@media (max-width: 480px) { .structure-tools .toolbtn > span { display: none; } }
+/* the canvas is wider than its box (its picture melts into the page past the edges): the reset must not narrow it,
+   or the structure stands off-centre */
+.structure-canvas { max-width: none; -webkit-tap-highlight-color: transparent; }
+
+/* --- the light of an opened hatch, taking the page (structure.js, flood) ------------------------------------ */
+.hatch-flood { position: fixed; inset: 0; z-index: 25; background: #f4f6f1; pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) { .structure-tag-plate { animation: none; } }
+
+/* the canvas reaches up behind the heading (its picture melts into the page there): the heading's keys stay on top */
+.cube-stage-head { position: relative; z-index: 2; }
+.plan-room { transition: opacity var(--d-latch), border-color var(--d-latch); } .plan-room.is-unlit { opacity: .3; }
+@media (max-width: 480px) { .lightkey[disabled], .lightkey--note { display: none; } }

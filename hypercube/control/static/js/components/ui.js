@@ -22,6 +22,8 @@ const P = {
   edit: 'M3 13l1-4 7-7 3 3-7 7zM9.5 3.5l3 3', trash: 'M3 4h10M6 4V2h4v2M4.5 4l.5 10h6l.5-10', save: 'M3 2h8l2 2v10H3zM5 2v4h5V2M5 14v-4h6v4',
   clock: 'M8 4.5V8l2.5 1.5M14 8A6 6 0 112 8a6 6 0 0112 0z', sort: 'M4 3v10M2 11l2 2 2-2M9 4h5M9 8h4M9 12h2',
   turnl: 'M13 12V8a3 3 0 00-3-3H3M6 2L3 5l3 3', turnr: 'M3 12V8a3 3 0 013-3h7M10 2l3 3-3 3', part: 'M6 2H2v4M10 2h4v4M14 10v4h-4M2 10v4h4M6 6h4v4H6z', 'close-up': 'M2 6h4V2M14 6h-4V2M10 14v-4h4M6 14v-4H2', home: 'M2 8l6-5.5L14 8M4 7v6.5h8V7', up: 'M4 10l4-4 4 4', skip: 'M3 3l7 5-7 5zM13 3v10', shuffle: 'M2 4.5h2.5l6 7H14M2 11.5h2.5l1.8-2.1M8.7 6.6l1.8-2.1H14M12 2.5l2 2-2 2M12 9.5l2 2-2 2',
+  rooms: 'M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM10.5 10.5h2v2h-2z', drawers: 'M2 2.5h12v4H2zM2 6.5h12v7H2zM6 4.5h4M6 9.5h4', book: 'M8 4v10M8 4C6.5 3 4.5 2.6 2 2.8v10c2.5-.2 4.5.2 6 1.2 1.5-1 3.5-1.4 6-1.2v-10C11.5 2.6 9.5 3 8 4z',
+  dial: 'M8 14A6 6 0 108 2a6 6 0 000 12zM8 8l2.6-2.6M8 4v.01M12 8h.01M8 12v.01M4 8h.01',
   file: 'M4 2h5l3 3v9H4zM9 2v3h3', download: 'M8 2v8.5M4.5 7.5L8 11l3.5-3.5M3 14h10', intake: 'M8 1.5v7M5 5.5l3 3 3-3M2 9.5v4.5h12V9.5M5.5 11.5h5', expand: 'M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4', sun: 'M8 5a3 3 0 100 6 3 3 0 000-6zM8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5L13 13M3 13l1.5-1.5M11.5 4.5L13 3',
 };
 export const Icon = ({ name, size = 16, class: c }) => html`<svg class=${cx('icon', c)} width=${size} height=${size} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d=${P[name] || P.x} /></svg>`;
@@ -50,7 +52,14 @@ export const Name = ({ text, tail, class: c, title }) => {
 
 // --- lamps, numerals, plates ---------------------------------------------------------------------------
 export const Lamp = ({ state = 'off', pulse, label, size }) => html`<span class=${cx('lamp', `lamp--${state}`, pulse && 'is-pulsing', size && `lamp--${size}`)} role=${label ? 'img' : undefined} aria-label=${label}></span>`;
-export const Numeral = ({ n, class: c }) => html`<span class=${cx('numeral', c)} aria-label=${`room ${n}`}>${n}</span>`;
+// A numeral that rolls to its value, the way a mechanical counter does. The digit in the page is the real one
+// from the first frame: what rolls is the strip of lower digits standing on it (css/shell.css). Anything that is
+// not a digit (a point, a unit, a dash) is printed plainly.
+export const Roll = ({ text }) => {
+  let k = 0;
+  return html`<span class="roll">${String(text ?? '').split('').map((c) => (c >= '0' && c <= '9' ? html`<i class="rd" style=${`--rd:${c};--rk:${k++}`}><b data-s=${c === '0' ? undefined : Array.from({ length: Number(c) }, (_, j) => j).join('\n')}>${c}</b></i>` : c))}</span>`;
+};
+export const Numeral = ({ n, class: c, roll }) => html`<span class=${cx('numeral', c)} aria-label=${`room ${n}`}>${roll ? html`<${Roll} text=${n} />` : n}</span>`;
 
 export const Plate = ({ title, meta, actions, class: c, children, tag = 'section', flush, ...rest }) => html`
   <${tag} class=${cx('plate', flush && 'plate--flush', c)} ...${rest}>
@@ -58,7 +67,7 @@ export const Plate = ({ title, meta, actions, class: c, children, tag = 'section
     ${children}
   <//>`;
 
-export const Stat = ({ label, value, unit, sub, tone }) => html`<div class=${cx('stat', tone && `stat--${tone}`)}><div class="label">${label}</div><div class="stat-value">${value}${unit && html`<span class="stat-unit">${unit}</span>`}</div>${sub && html`<div class="stat-sub">${sub}</div>`}</div>`;
+export const Stat = ({ label, value, unit, sub, tone }) => html`<div class=${cx('stat', tone && `stat--${tone}`)}><div class="label">${label}</div><div class="stat-value">${typeof value === 'string' || typeof value === 'number' ? html`<${Roll} text=${value} />` : value}${unit && html`<span class="stat-unit">${unit}</span>`}</div>${sub && html`<div class="stat-sub">${sub}</div>`}</div>`;
 
 export const Chip = ({ children, on, tone, onClick, title, ...rest }) => onClick
   ? html`<button type="button" class=${cx('chip', on && 'is-on', tone && `chip--${tone}`)} aria-pressed=${on == null ? undefined : String(!!on)} onClick=${onClick} title=${title} ...${rest}>${children}</button>`

@@ -1,0 +1,108 @@
+/* The shell's moving parts: travel between pages, the index carriage under the tabs, the phone's rail, numerals
+   that roll to their value, and how the plates of a page arrive. Everything here is mechanism: it runs at constant
+   purpose and stops dead, and with reduced motion none of it moves. */
+
+/* ===== travel: three axes through the structure (js/lib/travel.js) ======================================== */
+/* Bolted down: the top bar and the rail are their own layers, so the page travels under them. */
+.topbar { view-transition-name: hc-bar; }
+.rail { view-transition-name: hc-rail; }
+::view-transition { background: #040506; }                                    /* the wall between two chambers */
+::view-transition-group(*) { animation-duration: 0s; }
+::view-transition-old(hc-bar), ::view-transition-old(hc-rail) { display: none; }
+::view-transition-new(hc-bar), ::view-transition-new(hc-rail) { animation: none; }
+::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; animation: none var(--d-travel) var(--e-slide) both; }
+
+/* (The fourth and fifth, open and shut, are the hatch below: its own two leaves, not a view transition.) */
+/* east and west: the next chamber along the corridor slides in, a wall's width behind the one that leaves */
+html[data-travel="east"]::view-transition-old(root) { animation-name: leave-west; } html[data-travel="east"]::view-transition-new(root) { animation-name: enter-east; }
+html[data-travel="west"]::view-transition-old(root) { animation-name: leave-east; } html[data-travel="west"]::view-transition-new(root) { animation-name: enter-west; }
+@keyframes leave-west { to { transform: translateX(calc(-100% - 28px)); } } @keyframes enter-east { from { transform: translateX(calc(100% + 28px)); } }
+@keyframes leave-east { to { transform: translateX(calc(100% + 28px)); } } @keyframes enter-west { from { transform: translateX(calc(-100% - 28px)); } }
+/* down and up: one level deeper rises from below; coming back out, the level above comes down */
+html[data-travel="down"]::view-transition-old(root) { animation-name: leave-up; } html[data-travel="down"]::view-transition-new(root) { animation-name: enter-below; }
+html[data-travel="up"]::view-transition-old(root) { animation-name: leave-down; } html[data-travel="up"]::view-transition-new(root) { animation-name: enter-above; }
+@keyframes leave-up { to { transform: translateY(calc(-100% - 28px)); } } @keyframes enter-below { from { transform: translateY(calc(100% + 28px)); } }
+@keyframes leave-down { to { transform: translateY(calc(100% + 28px)); } } @keyframes enter-above { from { transform: translateY(calc(-100% - 28px)); } }
+/* open and shut: the hatch (the #hatch element). Two leaves of sheet metal with a lamp down each leading edge
+   and, when the address says which room, its number stencilled across the seam. They drive shut in a beat and stop
+   dead; then either they draw apart on the room, or, on the way out, the shut door rides up and away. */
+.hatch { position: fixed; left: 0; right: 0; top: var(--bar); bottom: var(--rail); z-index: 28; overflow: hidden; pointer-events: none; visibility: hidden; contain: strict; }
+.hatch:not([data-state="idle"]) { visibility: visible; }
+.hatch-leaf { position: absolute; top: 0; bottom: 0; width: 50%; overflow: hidden; will-change: transform; background-color: #0e1215; color: #e9ece8;
+  background-image: linear-gradient(90deg, rgba(255, 255, 255, .035), transparent 34%), linear-gradient(#1c2328 1px, transparent 1px); background-size: 100% 100%, 100% 112px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), inset 0 -1px 0 #000; }
+.hatch-leaf--l { left: 0; transform: translateX(-101%); border-right: 4px solid #ffb224; } .hatch-leaf--r { right: 0; transform: translateX(101%); border-left: 4px solid #ffb224; }
+.hatch-leaf::before { content: ""; position: absolute; top: 0; bottom: 0; width: 30px; background: #161b1f radial-gradient(circle, #46525a 0 2.5px, transparent 3.5px) center 0 / 30px 56px; }      /* the rebate, and its bolts */
+.hatch-leaf--l::before { right: 0; border-left: 1px solid #2a3237; } .hatch-leaf--r::before { left: 0; border-right: 1px solid #2a3237; }
+.hatch-leaf b { position: absolute; top: 50%; z-index: 1; font: 900 min(52vh, 46vw)/.8 var(--f-stencil); font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; }
+.hatch-leaf--l b { right: 46px; transform: translateY(-50%); } .hatch-leaf--r b { left: 46px; transform: translateY(-50%); }      /* the number parts at the seam: its first half on one leaf, the rest on the other */
+.hatch[data-state="shutting"] .hatch-leaf { transform: none; transition: transform 150ms cubic-bezier(.55, 0, 1, .45); }
+.hatch[data-state="opening"] .hatch-leaf { transition: transform 340ms var(--e-slide); }
+.hatch[data-state="leaving"] .hatch-leaf { transform: translateY(-101%); transition: transform 300ms var(--e-slide); }
+/* A page that arrived by travelling does not also play the plain entrance (base.css): that is for a first load,
+   and for a browser that cannot travel. */
+html[data-by="travel"] .view--room, html[data-by="travel"] .view--machine > * { animation: none; }
+
+/* ===== the index: a carriage on the rail under the tabs =================================================== */
+.topbar nav { position: relative; }
+.topbar nav::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: repeating-linear-gradient(90deg, var(--seam) 0 1px, transparent 1px 8px); opacity: .9; pointer-events: none; }
+.nav-index { position: absolute; left: 0; bottom: -1px; height: 3px; width: var(--nav-w, 0px); transform: translateX(var(--nav-at, 0px)); background: var(--ink); pointer-events: none; display: none; }
+.nav-index::before, .nav-index::after { content: ""; position: absolute; bottom: 0; width: 1px; height: 7px; background: var(--ink); } .nav-index::before { left: 0; } .nav-index::after { right: 0; }
+.topbar nav.has-index .nav-index { display: block; } .topbar nav.has-index a.is-here::after { display: none; }
+.topbar nav.is-riding .nav-index { transition: transform var(--d-slide) var(--e-slide), width var(--d-slide) var(--e-slide); }
+.topbar nav a:active { transform: translateY(1px); }
+/* the mark: its lit room sits in one of the tray's two vacancies and shifts to the other on every journey */
+.mark-live { animation: none; transform: translateY(3.5px); transition: transform var(--d-slide) var(--e-slide); } html[data-step="1"] .mark-live { transform: translateY(-3.5px); }
+
+/* ===== the rail: a phone's navigation, along the bottom edge ============================================== */
+.rail { display: none; }
+@media (max-width: 720px) {
+  .rail { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; height: var(--rail); padding-bottom: env(safe-area-inset-bottom, 0px); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+    background: #0b0e10; color: #e9ece8; border-top: 1px solid #2a3237; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04), 0 -12px 22px -16px rgba(0, 0, 0, .85); user-select: none; -webkit-user-select: none;
+    --ink: #e9ece8; --ink-2: #aab3b1; --ink-3: #74807f; --seam: #2a3237; --seam-2: #3e484e; --panel: #12161a; --panel-2: #181d21; --lamp: #ffb224; }
+  .rail::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: repeating-linear-gradient(90deg, var(--seam) 0 1px, transparent 1px 8px); pointer-events: none; }
+  .rail-key { position: relative; display: grid; justify-items: center; align-content: center; gap: 5px; min-width: 0; padding-top: 3px; color: var(--ink-3); font: 600 10px/1 var(--f-ui); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: color var(--d-latch); }
+  .rail-key .icon { transition: transform var(--d-latch) var(--e-latch); }
+  .rail-key.is-here { color: var(--ink); }
+  .rail-key:active { background: var(--panel-2); color: var(--ink); box-shadow: inset 0 3px 6px -2px rgba(0, 0, 0, .7); } .rail-key:active .icon { transform: translateY(2px); }
+  .rail-key:focus-visible { outline-offset: -3px; }
+  .rail-key--dial { color: var(--ink-2); border-left: 1px solid var(--seam); }
+  .rail-index { position: absolute; left: 0; top: -1px; height: 3px; width: calc(100% / var(--rail-n, 5)); background: var(--lamp); transform: translateX(calc(var(--rail-at, 0) * 100%)); transition: transform var(--d-slide) var(--e-slide); pointer-events: none; }
+  .rail-index::before, .rail-index::after { content: ""; position: absolute; top: 0; width: 1px; height: 7px; background: var(--lamp); } .rail-index::before { left: 0; } .rail-index::after { right: 0; }
+  .rail.is-nowhere .rail-index { display: none; }
+  .rail:has(.rail-key--dial) { --rail-n: 6; }
+}
+
+/* ===== numerals that roll to their value (ui.js Roll) ====================================================== */
+/* The digit in the page is the real one, always. What rolls is the strip of lower numerals standing on top of it:
+   the digit starts that many lines down and is driven home, so the window shows 0, 1, 2 and stops on the value. */
+.roll { white-space: nowrap; }
+.rd { display: inline-block; font-style: normal; position: relative; animation: rd-window calc(380ms + var(--rk, 0) * 70ms) steps(1, end) both; }
+.rd > b { display: inline-block; font-weight: inherit; position: relative; animation: rd-roll calc(380ms + var(--rk, 0) * 70ms) var(--e-slide) both; }
+.rd > b[data-s]::before { content: attr(data-s); position: absolute; left: 0; right: 0; bottom: 100%; white-space: pre; text-align: center; animation: rd-strip calc(380ms + var(--rk, 0) * 70ms) steps(1, end) both; }
+@keyframes rd-roll { from { transform: translateY(calc(var(--rd, 0) * 1lh)); } }
+@keyframes rd-window { from { clip-path: inset(0 -.04em); } to { clip-path: none; } } @keyframes rd-strip { from { visibility: visible; } to { visibility: hidden; } }
+
+/* ===== how a page's plates arrive ========================================================================== */
+/* Machine: each plate runs in on its rail a beat after the one above it. */
+.campaign > *, .guide > *, .dk > * { animation: plate-in var(--d-slide) var(--e-slide) both; animation-delay: calc(var(--ord, 0) * 55ms); }
+:is(.campaign, .guide, .dk) > :nth-child(2) { --ord: 1; } :is(.campaign, .guide, .dk) > :nth-child(3) { --ord: 2; } :is(.campaign, .guide, .dk) > :nth-child(4) { --ord: 3; }
+:is(.campaign, .guide, .dk) > :nth-child(5) { --ord: 4; } :is(.campaign, .guide, .dk) > :nth-child(n+6) { --ord: 5; }
+@keyframes plate-in { from { transform: translateX(calc(var(--rail-dir, -1) * 22px)); opacity: var(--plate-from, 0); } }
+html[data-by="travel"] { --plate-from: .35; }      /* a page that slid in whole only settles its plates; it does not fade them in from nothing */
+/* Room: the light panels strike, one after another, the way tubes do: on, a dip, then steady. */
+.roomview > :not(.dossier-head, .state) { animation: panel-strike 380ms steps(1, end) both; animation-delay: calc(var(--ord, 0) * 70ms); }
+.roomview > :nth-child(3) { --ord: 1; } .roomview > :nth-child(4) { --ord: 2; } .roomview > :nth-child(5) { --ord: 3; } .roomview > :nth-child(6) { --ord: 4; } .roomview > :nth-child(n+7) { --ord: 5; }
+@keyframes panel-strike { 0% { opacity: 0; } 30% { opacity: .85; } 48% { opacity: .3; } 64%, 100% { opacity: 1; } }
+/* lamps strike too: a lit lamp comes on with one flick */
+.lamp--pass, .lamp--fail, .lamp--live, .lamp--mixed { animation: lamp-strike 360ms steps(1, end) both; }
+@keyframes lamp-strike { 0% { opacity: 0; } 34% { opacity: 1; } 52% { opacity: .25; } 70%, 100% { opacity: 1; } }
+
+/* ===== under the finger ==================================================================================== */
+.btn:active:not([disabled]) { box-shadow: inset 0 2px 4px rgba(0, 0, 0, .35); }
+.seg-opt:active:not(:disabled), button.chip:active, .iconbtn:active:not([disabled]) { transform: translateY(1px); }
+.seg-opt, button.chip, .iconbtn { -webkit-tap-highlight-color: transparent; } .btn, .rail-key { -webkit-tap-highlight-color: transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  .campaign > *, .guide > *, .dk > *, .roomview > *, .pathroom, .traps--dossier .iris::before, .traps--dossier .iris::after, .rd, .rd > b, .rd > b::before, .lamp--pass, .lamp--fail, .lamp--live, .lamp--mixed { animation: none !important; }
+  .nav-index, .rail-index, .mark-live { transition: none !important; }
+}

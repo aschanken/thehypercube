@@ -42,6 +42,11 @@ const VOICES = {
   tripwire: () => { tone({ f: 880, type: 'square', t: 0.08, g: 0.05 }); tone({ f: 880, type: 'square', t: 0.08, g: 0.05, at: 0.14 }); },
   seal: () => { tone({ f: 70, type: 'triangle', t: 0.5, g: 0.2 }); tone({ f: 500, noise: true, t: 0.12, g: 0.1, at: 0.02 }); },
   clear: () => [392, 523, 659, 784].forEach((f, i) => tone({ f, t: 0.22, g: 0.06, at: i * 0.09 })),
+  // the structure (components/structure.js)
+  hover: () => tone({ f: 2600, noise: true, t: 0.018, g: 0.022 }),                // a room is pointed at: a relay
+  servo: () => { tone({ f: 420, f2: 150, noise: true, t: 0.5, g: 0.06 }); tone({ f: 62, f2: 88, type: 'sawtooth', t: 0.5, g: 0.035 }); tone({ f: 110, type: 'triangle', t: 0.12, g: 0.1, at: 0.48 }); },      // a room rides out on its rails and stops dead
+  hatch: () => { tone({ f: 1500, noise: true, t: 0.05, g: 0.08 }); tone({ f: 700, f2: 2400, noise: true, t: 0.38, g: 0.05, at: 0.03 }); tone({ f: 196, f2: 392, t: 0.4, g: 0.045, at: 0.03 }); },            // its hatch opens and the light comes out
+  bolt: () => [0, 0.11, 0.22].forEach((at, i) => { tone({ f: 80 - i * 8, type: 'triangle', t: 0.2, g: 0.16, at }); tone({ f: 1700, noise: true, t: 0.03, g: 0.07, at }); }),                                  // the cube is held: the bars run home, one layer after another
 };
 
 // at most 14 small voices a second, so a burst of fifty events stays a texture and not a wall
@@ -49,6 +54,6 @@ export function play(name) {
   if (!soundOn.value) return;
   const t = performance.now();
   if (t - last > 1000) { last = t; budget = 0; }
-  if (++budget > 14 && (name === 'tick' || name === 'notch')) return;
+  if (++budget > 14 && (name === 'tick' || name === 'notch' || name === 'hover')) return;
   try { VOICES[name]?.(); } catch {}
 }

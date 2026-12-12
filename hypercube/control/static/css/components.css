@@ -111,9 +111,14 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 /* --- states: loading, empty, fault -------------------------------------------------------------------- */
 .state { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-5) var(--s-4); color: var(--ink-2); }
 .state--loading { justify-content: center; min-height: 180px; flex-direction: column; }
-.loader { display: grid; grid-template-columns: repeat(2, 12px); grid-template-rows: repeat(2, 12px); gap: 3px; position: relative; }
-.loader i { background: var(--ink-3); } .loader i:nth-child(3) { background: var(--lamp); animation: slide-block 1.2s var(--e-slide) infinite alternate; }
-@keyframes slide-block { 0%, 30% { transform: none; } 70%, 100% { transform: translateX(15px); } }
+/* the loader is the mark at work: three rooms and one vacancy in a tray, and each in turn slides into the vacancy */
+.loader { display: block; position: relative; width: 27px; height: 27px; }
+.loader i { position: absolute; left: 0; top: 0; width: 12px; height: 12px; background: var(--ink-3); animation: tray-1 3.6s var(--e-slide) infinite; }
+.loader i:nth-child(2) { animation-name: tray-2; } .loader i:nth-child(3) { background: var(--lamp); animation-name: tray-3; }
+@keyframes tray-1 { 0% { transform: translate(15px, 0px); } 0.00% { transform: translate(15px, 0px); } 5.17% { transform: translate(15px, 15px); } 25.00% { transform: translate(15px, 15px); } 30.17% { transform: translate(0px, 15px); } 50.00% { transform: translate(0px, 15px); } 55.17% { transform: translate(0px, 0px); } 75.00% { transform: translate(0px, 0px); } 80.17% { transform: translate(15px, 0px); } 100% { transform: translate(15px, 0px); } }
+@keyframes tray-2 { 0% { transform: translate(0px, 0px); } 8.33% { transform: translate(0px, 0px); } 13.50% { transform: translate(15px, 0px); } 33.33% { transform: translate(15px, 0px); } 38.50% { transform: translate(15px, 15px); } 58.33% { transform: translate(15px, 15px); } 63.50% { transform: translate(0px, 15px); } 83.33% { transform: translate(0px, 15px); } 88.50% { transform: translate(0px, 0px); } 100% { transform: translate(0px, 0px); } }
+@keyframes tray-3 { 0% { transform: translate(0px, 15px); } 16.67% { transform: translate(0px, 15px); } 21.83% { transform: translate(0px, 0px); } 41.67% { transform: translate(0px, 0px); } 46.83% { transform: translate(15px, 0px); } 66.67% { transform: translate(15px, 0px); } 71.83% { transform: translate(15px, 15px); } 91.67% { transform: translate(15px, 15px); } 96.83% { transform: translate(0px, 15px); } 100% { transform: translate(0px, 15px); } }
+@media (prefers-reduced-motion: reduce) { .loader i { animation: none; } .loader i:nth-child(1) { transform: translate(15px, 0); } .loader i:nth-child(3) { transform: translate(0, 15px); } }
 .state-slot { width: 44px; height: 44px; border: 1px dashed var(--seam-2); flex: none; }
 .state-title { font: 700 var(--t-20)/1.1 var(--f-stencil); text-transform: uppercase; letter-spacing: .03em; color: var(--ink); }
 .state-text { font-size: var(--t-13); max-width: 56ch; margin: 4px 0 10px; }
@@ -150,8 +155,25 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 .trap.is-sprung.is-fresh { animation: trap-spring 700ms var(--e-latch); }
 @keyframes trap-fire { 0% { background: var(--pass); } 100% { background: transparent; } }
 @keyframes trap-spring { 0% { background: var(--fail); transform: translateX(-6px); } 20% { transform: translateX(5px); } 40% { transform: translateX(-3px); } 60%, 100% { transform: none; } }
-.traps--dossier .trap-state { display: none; } .traps--dossier .trap { grid-template-columns: 22px 46px minmax(0, 1fr); }
-.traps--dossier .iris::before, .traps--dossier .iris::after { transform: none; }
+/* in the dossier the devices are armed: on entry their jaws snap shut one after another down the wall, and under
+   the pointer (or the focus) they part on what the device has done so far: green if it has only been disarmed,
+   red once it has sprung on anyone, the bare seam if it has never fired */
+.traps--dossier .trap { grid-template-columns: 22px 46px minmax(0, 1fr) auto; transition: background var(--d-latch); } .traps--dossier .trap:hover, .traps--dossier .trap:focus-visible { background: var(--panel-3); }
+.traps--dossier .iris::before, .traps--dossier .iris::after { transform: none; transition: transform 140ms var(--e-latch); z-index: 1; }
+.traps--dossier .iris::before { animation: jaw-top 150ms var(--e-latch) backwards; } .traps--dossier .iris::after { animation: jaw-foot 150ms var(--e-latch) backwards; }
+.traps--dossier .iris::before, .traps--dossier .iris::after { animation-delay: calc(260ms + var(--ti, 0) * 55ms); }
+@keyframes jaw-top { from { transform: translateY(-100%); } } @keyframes jaw-foot { from { transform: translateY(100%); } }
+.traps--dossier .trap:hover .iris::before, .traps--dossier .trap:focus-visible .iris::before { transform: translateY(-64%); } .traps--dossier .trap:hover .iris::after, .traps--dossier .trap:focus-visible .iris::after { transform: translateY(64%); }
+.trap.was-disarmed .iris i { background: var(--pass); } .trap.was-sprung .iris i { background: var(--fail); width: 100%; height: 100%; clip-path: polygon(0 0, 25% 50%, 0 100%, 50% 75%, 100% 100%, 75% 50%, 100% 0, 50% 25%); }
+.trap-rec { display: inline-flex; align-items: center; gap: 10px; justify-content: flex-end; padding-left: 6px; } .trap-rec b { font: 500 var(--t-12)/1 var(--f-mono); font-variant-numeric: tabular-nums; min-width: 2.6em; text-align: right; } .trap-rec small { font-size: 1em; color: var(--ink-3); }
+.trap-rec.has-sprung b { color: var(--fail); } .trap-rec-none { font: 400 var(--t-11)/1 var(--f-mono); color: var(--ink-3); }
+.trap-rec-marks { display: inline-flex; gap: 3px; } .trap-rec-marks > *, .trap-rec-key i { display: block; width: 9px; height: 14px; flex: none; }
+.trap-rec .is-disarmed, .trap-rec-key .is-disarmed { background: var(--pass); } .trap-rec .is-sprung, .trap-rec-key .is-sprung { box-shadow: inset 0 0 0 2px var(--fail); background: var(--fail-wash); }
+.trap-rec .is-shrouded { background: repeating-linear-gradient(135deg, var(--seam-2) 0 2px, transparent 2px 4px); }
+.trap-rec-marks a { transition: transform var(--d-latch) var(--e-latch); } .trap-rec-marks a:hover { transform: scaleY(1.35); outline: 1px solid var(--ink); outline-offset: 1px; }
+.trap-rec-bar { display: flex; width: 120px; height: 10px; gap: 2px; } .trap-rec-bar i { display: block; min-width: 3px; }
+.trap-rec-key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: var(--s-2); } .trap-rec-key i { display: inline-block; width: 7px; height: 11px; margin-left: 4px; }
+@media (prefers-reduced-motion: reduce) { .traps--dossier .iris::before, .traps--dossier .iris::after { animation: none; } }
 .trap-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: var(--s-3); font-size: var(--t-12); color: var(--ink-2); } .trap-key span { display: inline-flex; align-items: center; gap: 6px; }
 .trapwall-head { display: flex; align-items: baseline; gap: var(--s-3); margin-bottom: var(--s-2); } .trapwall-count { font-size: var(--t-12); color: var(--ink-3); flex: 1; }
 .weigh { margin-bottom: var(--s-3); }
@@ -220,27 +242,41 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
   .livetape-strip canvas { height: 122px; }
   .phase { min-width: 0; padding: 0 2px; flex: 1; font-size: 9px; letter-spacing: .04em; } .phase-rail { width: 100%; }
   .trap { grid-template-columns: 22px 42px minmax(0, 1fr); } .trap-state { grid-column: 3; }
+  .traps--dossier .trap { grid-template-columns: 22px 42px minmax(0, 1fr); } .traps--dossier .trap-rec { grid-column: 3; justify-content: flex-start; padding-left: 0; }
   .stat-value { font-size: var(--t-28); }
 }
 
 /* --- quick dispatch: one bar that goes anywhere. Always the machine's colours, in either world. ---------- */
 .qd-shade { position: fixed; inset: 0; z-index: 950; background: rgba(8, 10, 12, .78); display: grid; justify-items: center; align-content: start; padding: 12vh var(--gutter) 0;
   --bg: #0b0e10; --bg-2: #080a0c; --panel: #12161a; --panel-2: #181d21; --panel-3: #20262b; --seam: #2a3237; --seam-2: #3e484e; --ink: #e9ece8; --ink-2: #aab3b1; --ink-3: #74807f; --lamp: #ffb224; color: var(--ink); }
-.qd { width: min(720px, 100%); background: var(--panel); border: 1px solid var(--ink-3); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: 68vh; animation: qd-in var(--d-latch) var(--e-latch); }
-@keyframes qd-in { from { transform: translateY(-8px); opacity: 0; } } @media (prefers-reduced-motion: reduce) { .qd { animation: none; } }
-.qd-in { display: flex; align-items: center; gap: 12px; padding: 0 14px; border-bottom: 1px solid var(--seam-2); color: var(--ink-3); }
-.qd-input { flex: 1; min-width: 0; height: 56px; background: transparent; border: 0; outline: 0; color: var(--ink); font: 500 18px/1 var(--f-ui); } .qd-input::placeholder { color: var(--ink-3); }
+.qd { width: min(760px, 100%); background: var(--panel); border: 1px solid var(--ink-3); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: 68vh; box-shadow: 0 30px 80px -20px #000, inset 0 1px 0 rgba(255, 255, 255, .05); animation: qd-in var(--d-latch) var(--e-latch); }
+@keyframes qd-in { from { transform: translateY(-8px); opacity: 0; } } @media (prefers-reduced-motion: reduce) { .qd { animation: none; } .qd-strip { transition: none !important; } }
+.qd-top { display: grid; grid-template-columns: auto minmax(0, 1fr); border-bottom: 1px solid var(--seam-2); }
+/* the dial: drums that roll to the number of the room under the cursor, and rest on blanks for anything else */
+.qd-dial { display: grid; justify-items: center; align-content: center; gap: 6px; min-width: 104px; padding: 10px 14px 8px; background: var(--bg-2); border-right: 1px solid var(--seam-2); }
+.qd-drums { display: inline-flex; gap: 3px; font: 900 36px/1 var(--f-stencil); font-variant-numeric: tabular-nums; }
+.qd-drum { width: .74em; height: 1.1em; overflow: hidden; position: relative; background: var(--panel-3); color: var(--ink-3); transition: background var(--d-latch), color var(--d-latch); }
+.qd-dial.is-set .qd-drum { background: var(--ink); color: var(--bg); } .qd-dial.is-live .qd-drum { background: var(--lamp); } .qd-dial.is-live .qd-dial-word { color: var(--lamp); }
+.qd-drum::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(0, 0, 0, .42), transparent 28%, transparent 72%, rgba(0, 0, 0, .42)); }
+.qd-strip { display: block; transition: transform 240ms var(--e-slide); } .qd-strip i { display: block; height: 1.1em; line-height: 1.16em; text-align: center; font-style: normal; }
+.qd-dial-word { font: 700 9px/1 var(--f-ui); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-3); white-space: nowrap; }
+.qd-in { display: flex; align-items: center; gap: 12px; padding: 0 14px 0 16px; color: var(--ink-3); min-width: 0; }
+.qd-input { flex: 1; min-width: 0; height: 64px; background: transparent; border: 0; outline: 0; color: var(--ink); font: 500 18px/1 var(--f-ui); } .qd-input::placeholder { color: var(--ink-3); }
+.qd-esc { display: grid; place-items: center; height: 32px; padding: 0 4px; }
 .qd kbd, .qd-open kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; font: 600 10px/1 var(--f-mono); color: var(--ink-2); border: 1px solid var(--seam-2); border-bottom-width: 2px; }
 .qd-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.qd-item { display: grid; grid-template-columns: 74px auto minmax(0, auto) minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 9px 14px; border-top: 1px solid var(--seam); cursor: pointer; } .qd-item:first-child { border-top: 0; }
+.qd-item { display: grid; grid-template-columns: 74px 30px minmax(0, auto) minmax(0, 1fr) 16px; gap: 10px; align-items: baseline; padding: 9px 14px; border-top: 1px solid var(--seam); cursor: pointer; } .qd-item:first-child { border-top: 0; }
 .qd-item.is-at { background: var(--panel-3); box-shadow: inset 3px 0 0 var(--ink); }
 .qd-kind { font: 800 11px/1 var(--f-stencil); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); } .qd-item--live .qd-kind { color: var(--lamp); }
-.qd-code { font: 800 20px/1 var(--f-stencil); color: var(--ink); } .qd-name { font: 600 var(--t-14)/1.2 var(--f-ui); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; grid-column: 3; }
-.qd-sub { font-size: var(--t-12); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; grid-column: 4; }
+.qd-code { font: 800 20px/1 var(--f-stencil); font-variant-numeric: tabular-nums; color: var(--ink); }
+.qd-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; font: 600 var(--t-14)/1.2 var(--f-ui); color: var(--ink); white-space: nowrap; } .qd-name > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.qd-sub { font-size: var(--t-12); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qd-go { align-self: center; color: var(--ink-2); opacity: 0; transform: translateX(-6px); transition: transform var(--d-latch) var(--e-latch), opacity var(--d-latch); } .qd-item.is-at .qd-go { opacity: 1; transform: none; }
 .qd-none { padding: 18px 14px; color: var(--ink-3); font-size: var(--t-13); }
 .qd-foot { display: flex; gap: 18px; flex-wrap: wrap; padding: 8px 14px; border-top: 1px solid var(--seam-2); background: var(--bg-2); font-size: var(--t-11); color: var(--ink-3); } .qd-foot span { display: inline-flex; gap: 4px; align-items: center; }
 .qd-open { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px 0 10px; border: 1px solid var(--seam-2); font: 500 var(--t-11)/1 var(--f-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); } .qd-open:hover { color: var(--ink); border-color: var(--ink-2); }
-@media (max-width: 720px) { .qd-open { display: none; } .qd-item { grid-template-columns: 60px auto minmax(0, 1fr); } .qd-sub { display: none; } .qd-foot span:last-child { display: none; } }
+@media (max-width: 720px) { .qd-open { display: none; } .qd-shade { padding-top: var(--s-3); } .qd { max-height: min(68vh, 460px); } .qd-item { grid-template-columns: 56px 26px minmax(0, 1fr) 16px; } .qd-sub { display: none; } .qd-foot span:last-child { display: none; }
+  .qd-dial { min-width: 0; padding: 8px 10px 6px; } .qd-drums { font-size: 28px; } .qd-input { height: 56px; font-size: 16px; } .qd-in { padding: 0 8px 0 12px; gap: 6px; } }
 
 /* --- the changelog: a plate of dated entries behind the version stamp -------------------------------------- */
 .changelog { position: fixed; inset: 0; z-index: 890; white-space: normal; cursor: default; display: grid; place-items: center; padding: clamp(0px, 3vw, 32px); background: rgba(8, 10, 12, .86); animation: viewport-in var(--d-latch) var(--e-latch);

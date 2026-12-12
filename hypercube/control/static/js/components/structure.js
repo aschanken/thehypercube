@@ -4,14 +4,17 @@
 // rides out of the lattice on its rails, and the room that goes in next waits in the bay beside it.
 // While nothing else is happening the structure shifts, as it does in the films: rows and columns of rooms slide
 // along their rails into the vacancies, several at once, shift after shift; then, after a pause, every shift is
-// taken back, last first, so the rooms end where the order put them. Where WebGL 2 is missing the same rooms are
-// laid out as a floor plan.
+// taken back, last first, so the rooms end where the order put them.
+// A room pointed at (on the structure, in the room list, or with the keys) is drawn out on its rails and gets a
+// tag hung on it; opening one presents it: it rides right out, the eye goes to its hatch, the hatch opens and its
+// light takes the page, and only then does the dossier open. Where WebGL 2 is missing the same rooms are laid out
+// as a floor plan.
 import { html, cx, useRef, useEffect, useMemo, useState, reducedMotion } from '../lib/h.js';
 import { lattice } from '../lib/lattice.js';
 import { createScene } from '../lib/cubescene.js';
 import { play } from '../lib/sound.js';
 import { onPulse } from '../lib/store.js';
-import { Icon } from './ui.js';
+import { Icon, Numeral } from './ui.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SHUFFLE = 'hc.shuffle';      // the one thing the structure remembers: whether its idle shuffle was switched off
@@ -21,21 +24,77 @@ const remembered = () => { try { return localStorage.getItem(SHUFFLE) !== 'off';
 export const annexAt = (i, L) => { const per = L.H * L.D, k = i % per; return [-1.32 - Math.floor(i / per), L.H - 1 - Math.floor(k / L.D), L.D - 1 - (k % L.D)]; };
 const entranceAt = (L) => [L.W + 0.12, L.H - 1, L.D - 0.3];     // room 00: a small room at the front corner, where a subject comes in
 
-export function Structure({ rooms, order, docked = [], next = [], lamp, hot, onHot, href, roomOfRun, annex = [], entrance = null, held = false }) {
-  const canvas = useRef(), scene = useRef(null), st = useRef({ cells: null, docks: new Map(), token: 0, L: null, moving: false });
-  const [flat, setFlat] = useState(false), [parted, setParted] = useState(false), [shuffling, setShuffling] = useState(remembered), [tidy, setTidy] = useState(0);
+// The light of an opened hatch takes the page, where the shell has no door of its own to close over it: a sheet
+// the colour of a room's inside grows from where the hatch is to the whole view, the address changes under it, and
+// it thins out over the page that has arrived.
+function flood(rect, go) {
+  const el = document.createElement('div'), vw = innerWidth, vh = innerHeight;
+  el.className = 'hatch-flood'; el.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(el);
+  const leave = () => {
+    removeEventListener('hashchange', leave); clearTimeout(timer);
+    const out = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, easing: 'linear', fill: 'forwards' }); out.finished.then(() => el.remove(), () => el.remove());
+  };
+  let timer = 0;
+  const arrive = () => { addEventListener('hashchange', leave); timer = setTimeout(leave, 600); go(); };
+  el.animate([{ clipPath: `inset(${rect.top}px ${vw - rect.left - rect.width}px ${vh - rect.top - rect.height}px ${rect.left}px)` }, { clipPath: 'inset(0px 0px 0px 0px)' }], { duration: 380, easing: 'cubic-bezier(.65, 0, .15, 1)', fill: 'forwards' }).finished.then(arrive, arrive);
+}
+
+// clocks: {room id: how much of its clock an occupied room has spent, 0 to 1}.  spot: the room ids to leave lit, or
+// null.  say(room): a few words on the room's state, for the tag.  opener: a ref this component fills with
+// (id) => true when it has taken the opening of that room on itself (the room list uses it).
+export function Structure({ rooms, order, docked = [], next = [], lamp, hot, onHot, href, roomOfRun, annex = [], entrance = null, held = false, clocks = null, spot = null, say = null, opener = null }) {
+  const canvas = useRef(), tag = useRef(), scene = useRef(null), st = useRef({ cells: null, docks: new Map(), token: 0, L: null, moving: false, opening: null, alive: true, held: null });
+  const [flat, setFlat] = useState(false), [parted, setParted] = useState(false), [shuffling, setShuffling] = useState(remembered), [tidy, setTidy] = useState(0), [touch, setTouch] = useState(false);
   const L = useMemo(() => lattice(rooms.length), [rooms.length]);
   const all = useMemo(() => [...rooms, ...annex, ...(entrance ? [entrance] : [])], [rooms, annex, entrance]);
-  const live = useRef({}); live.current = { onHot, href, all, roomOfRun, hot };
+  const live = useRef({}); live.current = { onHot, href, all, roomOfRun, hot, order, annex, entrance };
   // the bays hold the rooms with a subject inside and, while one is free, the room that goes in next
   const waiting = next.filter((id) => !docked.includes(id)), bays = [...docked, ...waiting];
 
+  // Opening a room. With the structure in view and motion allowed, it is presented first; a modified click opens
+  // it in a new tab, as a link would.
+  const open = (id, face, e) => {
+    const r = live.current.all.find((x) => x.id === id), s = st.current, sc = scene.current;
+    if (!r) return false;
+    const to = live.current.href(r);
+    if (e && (e.metaKey || e.ctrlKey || e.shiftKey)) { window.open(to, '_blank', 'noopener'); return true; }
+    if (s.opening) return true;
+    if (!sc || reducedMotion() || !sc.seen) { location.hash = to; return true; }
+    // The shell has a hatch of its own for going into a room (lib/travel.js, the #hatch element): two leaves with
+    // the room's number across them, which drive shut over the page and open on the room. The room's hatch comes
+    // to stand on the line where those leaves meet, still shut, and the shell's door closes over it. Without that
+    // door the room's own hatch opens and its light takes the page.
+    const door = !!document.getElementById('hatch');
+    s.opening = id; play('servo');
+    sc.present(id, face, { centre: door ? document.documentElement.clientWidth / 2 : null, light: !door }).then((rect) => {
+      if (!s.alive) return;
+      if (!rect || door) { location.hash = to; if (!rect) s.opening = null; }
+      else { play('hatch'); flood(rect, () => { location.hash = to; }); }
+      setTimeout(() => { if (s.alive) { s.opening = null; scene.current?.release(); } }, 1500);      // still here: it was not a way out after all
+    });
+    return true;
+  };
+  if (opener) opener.current = (id) => (flat || reducedMotion() || !scene.current?.seen ? false : open(id));
+
   useEffect(() => {
-    const sc = createScene(canvas.current, { still: reducedMotion(), onHot: (id) => live.current.onHot?.(id), onOpen: (id) => { const r = live.current.all.find((x) => x.id === id); if (r) location.hash = live.current.href(r); } });
+    const s = st.current; s.alive = true;
+    // the tag rides on the room that is pointed at: the scene says where that is on the page, every frame it moves
+    const track = (at) => {
+      const el = tag.current, cv = canvas.current; if (!el || !cv) return;
+      if (!at) { el.classList.remove('is-on'); return; }
+      const x = at[0] + cv.offsetLeft, y = at[1] + cv.offsetTop, w = el.offsetWidth, room = el.parentElement.clientWidth, left = Math.max(0, Math.min(room - w, x - w / 2));
+      el.style.transform = `translate(${Math.round(left)}px, ${Math.round(Math.max(-28, y - el.offsetHeight))}px)`;
+      el.style.setProperty('--tag-stem', `${Math.round(Math.max(8, Math.min(w - 8, x - left)))}px`);
+      el.classList.add('is-on');
+    };
+    const sc = createScene(canvas.current, { still: reducedMotion(), onTrack: track,
+      onHot: (id, how) => { if (how) setTouch(how === 'touch'); if (id != null) play('hover'); live.current.onHot?.(id); },
+      onOpen: (id, face, e) => open(id, face, e) });
     if (!sc) { setFlat(true); return undefined; }
     scene.current = sc;
     const fail = () => setFlat(true); canvas.current.addEventListener('scenefail', fail);
-    return () => { sc.destroy(); scene.current = null; };
+    return () => { s.alive = false; sc.destroy(); scene.current = null; };
   }, []);
 
   const place = (id, at, ms) => scene.current?.place(id, at, ms);
@@ -101,7 +160,11 @@ export function Structure({ rooms, order, docked = [], next = [], lamp, hot, onH
   // what each room shows: its own light, and which one is pointed at
   useEffect(() => { const sc = scene.current; if (!sc) return; for (const r of all) sc.look(r.id, docked.includes(r.id) || (r.occupied || []).length ? 'live' : waiting.includes(r.id) && st.current.docks.has(r.id) ? 'next' : lamp(r)); });
   useEffect(() => { scene.current?.hot(hot); }, [hot]);
-  useEffect(() => { scene.current?.held(held); }, [held]);
+  useEffect(() => { const s = st.current; scene.current?.held(held); if (s.held != null && s.held !== held) play(held ? 'bolt' : 'dock'); s.held = held; }, [held]);
+  // an occupied room's bay is its clock; a light key that is pressed leaves only its rooms lit
+  const spent = docked.map((id) => `${id}:${clocks?.[id] ?? ''}`).join(',');
+  useEffect(() => { const sc = scene.current; if (!sc) return; for (const r of all) sc.clock(r.id, docked.includes(r.id) && clocks?.[r.id] != null ? clocks[r.id] : null); }, [spent, flat]);
+  useEffect(() => { scene.current?.spot(spot); }, [spot ? spot.join(',') : null, flat]);
   useEffect(() => { scene.current?.part(parted); }, [parted]);
 
   // a flinch for every action a live run finishes: the docked room flashes, red when the command failed
@@ -127,7 +190,7 @@ export function Structure({ rooms, order, docked = [], next = [], lamp, hot, onH
       await sleep(longest + 40);
     };
     const episode = async () => {
-      const token = s.token, done = [], going = () => alive && s.token === token && !s.moving;
+      const token = s.token, done = [], going = () => alive && s.token === token && !s.moving && !s.opening;
       s.show = true;
       try {
         const busy = new Set([...s.docks.values()].map((d) => d.from)), n = 5 + Math.floor(Math.random() * 4);
@@ -145,7 +208,7 @@ export function Structure({ rooms, order, docked = [], next = [], lamp, hot, onH
     };
     const wait = () => { timer = setTimeout(async () => {
       first = false;
-      if (alive && !s.moving && !s.show && s.cells && !document.hidden && live.current.hot == null) await episode();
+      if (alive && !s.moving && !s.show && !s.opening && s.cells && !document.hidden && live.current.hot == null) await episode();
       if (alive) wait();
     }, first ? 2600 : 6000 + Math.random() * 5000); };
     wait();
@@ -153,14 +216,31 @@ export function Structure({ rooms, order, docked = [], next = [], lamp, hot, onH
   }, [L, held, flat, shuffling]);
   const setShuffle = (on) => { setShuffling(on); try { localStorage.setItem(SHUFFLE, on ? 'on' : 'off'); } catch { /* private mode: it lasts the visit */ } play('latch'); };
 
-  const cols = Math.ceil(annex.length / (L.H * L.D));
+  // The keys, with the structure in focus: [ and ] (or , and .) point at the rooms one after another in the order
+  // the list shows them, Enter opens the one pointed at, Escape points at none. The scene itself takes the arrows
+  // (turn), + and - (distance) and Home.
+  const onKey = (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const c = live.current, seq = [...(c.entrance ? [c.entrance.id] : []), ...c.order, ...c.annex.map((r) => r.id)], at = seq.indexOf(c.hot);
+    const by = e.key === ']' || e.key === '.' ? 1 : e.key === '[' || e.key === ',' ? -1 : 0;
+    if (by && seq.length) { const id = seq[at < 0 ? (by > 0 ? 0 : seq.length - 1) : (at + by + seq.length) % seq.length]; scene.current?.hot(id); c.onHot?.(id); play('hover'); }
+    else if ((e.key === 'Enter' || e.key === ' ') && c.hot != null) open(c.hot);
+    else if (e.key === 'Escape' && c.hot != null) { scene.current?.hot(null); c.onHot?.(null); }
+    else return;
+    e.preventDefault();
+  };
+  const cols = Math.ceil(annex.length / (L.H * L.D)), pointed = hot != null ? all.find((r) => r.id === hot) : null;
   return html`<div class=${cx('structure', cols && 'has-annex', flat && 'is-flat', held && 'is-held-cube')}>
-    <canvas class="structure-canvas" ref=${canvas} tabindex="0" role="img" hidden=${flat} aria-label=${`The structure: ${rooms.length} rooms in a ${L.W} by ${L.H} by ${L.D} lattice${docked.length ? `, ${docked.length} occupied` : ''}. Drag or use the arrow keys to turn it. The room list opens any room.`}></canvas>
+    <canvas class="structure-canvas" ref=${canvas} tabindex="0" role="img" hidden=${flat} onKeyDown=${onKey} aria-label=${`The structure: ${rooms.length} rooms in a ${L.W} by ${L.H} by ${L.D} lattice${docked.length ? `, ${docked.length} occupied` : ''}${held ? ', held' : ''}. Drag or use the arrow keys to turn it, plus and minus to come closer or stand back. The bracket keys point at one room after another and Enter opens the one pointed at. The room list opens any room too.`}></canvas>
+    ${!flat && html`<a class=${cx('structure-tag', touch && 'is-touch')} ref=${tag} href=${pointed ? href(pointed) : undefined} tabindex="-1" aria-hidden="true" onClick=${(e) => { if (pointed && open(pointed.id, null, e)) e.preventDefault(); }}>
+      ${pointed && html`<span class="structure-tag-plate"><${Numeral} n=${pointed.designation} /><span class="structure-tag-text"><b>${pointed.title}</b>${say && html`<small>${say(pointed)}</small>`}</span>${touch && html`<span class="structure-tag-go">Open <${Icon} name="arrow" size=${12} /></span>`}</span>`}<i class="structure-tag-stem"></i></a>`}
     ${flat ? html`<div class="plan" role="list" aria-label="The rooms, as a floor plan">${all.map((r) => { const l = docked.includes(r.id) ? 'live' : lamp(r); return html`
-        <a key=${r.id} role="listitem" href=${href(r)} class=${cx('plan-room', `is-${l}`, hot === r.id && 'is-hot')} title=${r.title} onMouseEnter=${() => onHot?.(r.id)} onMouseLeave=${() => onHot?.(null)} onFocus=${() => onHot?.(r.id)} onBlur=${() => onHot?.(null)}><b>${r.designation}</b><span>${r.category}</span></a>`; })}</div>`
+        <a key=${r.id} role="listitem" href=${href(r)} class=${cx('plan-room', `is-${l}`, hot === r.id && 'is-hot', spot && !spot.includes(r.id) && 'is-unlit')} title=${r.title} onMouseEnter=${() => onHot?.(r.id)} onMouseLeave=${() => onHot?.(null)} onFocus=${() => onHot?.(r.id)} onBlur=${() => onHot?.(null)}><b>${r.designation}</b><span>${r.category}</span></a>`; })}</div>`
     : html`<div class="structure-tools" role="group" aria-label="The view">
         <button type="button" class="toolbtn" title="Turn it a quarter to the left" aria-label="Turn left" onClick=${() => scene.current?.turn(-Math.PI / 2)}><${Icon} name="turnl" /></button>
         <button type="button" class="toolbtn" title="Turn it a quarter to the right" aria-label="Turn right" onClick=${() => scene.current?.turn(Math.PI / 2)}><${Icon} name="turnr" /></button>
+        <button type="button" class="toolbtn" title="Stand back" aria-label="Stand back" onClick=${() => scene.current?.zoom(1.22)}><svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" aria-hidden="true"><path d="M3 8h10" /></svg></button>
+        <button type="button" class="toolbtn" title="Come closer" aria-label="Come closer" onClick=${() => scene.current?.zoom(1 / 1.22)}><${Icon} name="plus" /></button>
         <button type="button" class=${cx('toolbtn', parted && 'is-on')} aria-pressed=${String(parted)} title=${parted ? 'Close the structure up again' : 'Part the structure, to see the rooms inside it'} onClick=${() => { setParted(!parted); play('dock'); }}><${Icon} name=${parted ? 'close-up' : 'part'} /><span>${parted ? 'Close up' : 'Part'}</span></button>
 ${!reducedMotion() && html`<button type="button" class=${cx('toolbtn', shuffling && 'is-on')} aria-pressed=${String(shuffling)} title=${shuffling ? 'Stop the idle shuffle: the rooms stay where the order puts them' : 'Let the structure shift its rooms about while nothing else is happening'} aria-label="Idle shuffle" onClick=${() => setShuffle(!shuffling)}><${Icon} name="shuffle" /></button>`}
         <button type="button" class="toolbtn" title="Back to the view it opens with" aria-label="Reset the view" onClick=${() => scene.current?.home()}><${Icon} name="home" /></button>
@@ -174,7 +254,7 @@ const SPECIMEN = { live: 'amber: a subject is inside', pass: 'lit: a subject got
 export function Specimen({ id, label, state = 'off' }) {
   const canvas = useRef(), scene = useRef(null), [flat, setFlat] = useState(false);
   useEffect(() => {
-    const sc = createScene(canvas.current, { still: reducedMotion(), spin: reducedMotion() ? 0 : 0.00017 });
+    const sc = createScene(canvas.current, { still: reducedMotion(), spin: reducedMotion() ? 0 : 0.00017, solo: true });
     if (!sc) { setFlat(true); return undefined; }
     const fail = () => setFlat(true); canvas.current.addEventListener('scenefail', fail);
     sc.frame({ W: 1, H: 1, D: 1, docks: [] }); sc.rooms([{ id, label, kind: 'room' }]); sc.place(id, [0, 0, 0]); sc.look(id, state);
