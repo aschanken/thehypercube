@@ -2,6 +2,13 @@
  "scheme": "0.MINOR.PATCH: a merged change that adds something raises MINOR; a fix raises PATCH. One entry per merged pull request, newest first.",
  "entries": [
   {
+   "version": "0.52.0",
+   "date": "2026-12-12",
+   "pr": 73,
+   "kind": "feature",
+   "title": "Make the control room something to handle: a structure you can play with, travel through hatches, a duel"
+  },
+  {
    "version": "0.51.0",
    "date": "2026-12-12",
    "pr": 72,

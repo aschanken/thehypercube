@@ -105,13 +105,17 @@ function wall(variant) {
   for (let y = 0; y < S; y++) { const row = (r() - 0.5) * 9; for (let x = 0; x < S; x++) { const o = (y * S + x) * 4; if (d[o + 1] < 40) d[o] = Math.max(0, Math.min(255, d[o] + row + (r() - 0.5) * 10)); d[o + 3] = 255; } }
   return d;
 }
-export const WALL = { size: S, layers: VARIANTS + 1, draw: wall };
+// drawn once a visit to the control room, however many times a scene is built (the cube page, every dossier)
+const WALLS = new Map();
+export const WALL = { size: S, layers: VARIANTS + 1, draw: (v) => { if (!WALLS.has(v)) WALLS.set(v, new Uint8Array(wall(v).buffer)); return WALLS.get(v); } };
 // the hatch's leaves in wall coordinates (0..1): where the renderer lets the room's light out
 export const DOOR = { half: (C - 34) / 2 / S };
 
 // A room's number, stencilled across the top of each wall: one grey channel, 256 x 128.
 export const GLYPH = { w: 256, h: 128 };
-export function glyph(label) {
+const GLYPHS = new Map();
+export function glyph(label, face = '') {      // `face`: anything that changes when the stencil face has loaded, so that numbers drawn before it are drawn again
+  const key = `${face}|${label}`; if (GLYPHS.has(key)) return GLYPHS.get(key);
   const cv = document.createElement('canvas'); cv.width = GLYPH.w; cv.height = GLYPH.h;
   const c = cv.getContext('2d', { willReadFrequently: true });
   c.fillStyle = '#000'; c.fillRect(0, 0, GLYPH.w, GLYPH.h);
@@ -121,5 +125,7 @@ export function glyph(label) {
   c.fillText(label, 4, GLYPH.h - 9 - (158 - px) * 0.35);
   const d = c.getImageData(0, 0, GLYPH.w, GLYPH.h).data, out = new Uint8Array(GLYPH.w * GLYPH.h);
   for (let i = 0; i < out.length; i++) out[i] = d[i * 4];
+  if (GLYPHS.size > 400) GLYPHS.clear();
+  GLYPHS.set(key, out);
   return out;
 }

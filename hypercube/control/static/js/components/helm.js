@@ -6,6 +6,8 @@
 //   Stop         the campaign ends
 // A key that throws work away arms first and says what will be lost; nothing destructive happens on one press.
 // The queue below it can be re-ordered (run next) and thinned (drop).
+// The helm points at the structure: a mark on the strip, or the occupied room, pointed at here is pointed at there
+// (onHot), so the room rides out of the lattice while its attempt is under the pointer.
 import { html, cx, useState, useEffect, useRef } from '../lib/h.js';
 import { api } from '../lib/api.js';
 import { rooms, campaigns, liveRuns, hold, onPulse, des, holdCube, releaseCube } from '../lib/store.js';
@@ -32,9 +34,10 @@ function Ticker({ runId }) {
 }
 
 // The room a subject is in right now.
-export function Occupied({ run }) {
+const point = (onHot, id) => (onHot ? { onMouseEnter: () => onHot(id), onMouseLeave: () => onHot(null), onFocus: () => onHot(id), onBlur: () => onHot(null) } : {});
+export function Occupied({ run, onHot }) {
   const room = rooms.value.find((r) => r.id === run.task), left = run.budget_s - run.agent_s, inside = !run.phase || run.phase === 'agent';
-  return html`<a class=${cx('occupied', run.called && 'is-called')} href=${`#/run/${run.run_id}`}>
+  return html`<a class=${cx('occupied', run.called && 'is-called')} href=${`#/run/${run.run_id}`} ...${point(onHot, run.task)}>
     <${Numeral} n=${room?.designation} />
     <div class="occupied-body"><div class="occupied-title" title=${run.title}>${run.title}</div>
       <div class="occupied-sub"><${Lamp} state="live" pulse /><b><${Name} text=${run.label} /></b></div>
@@ -48,12 +51,12 @@ export function Occupied({ run }) {
 const Key = ({ icon, label, hint, tone, onClick, ...rest }) => html`<button type="button" class=${cx('helm-key', tone && `helm-key--${tone}`)} onClick=${(e) => { play('latch'); onClick?.(e); }} ...${rest}><${Icon} name=${icon} size=${18} /><span class="helm-key-text"><b>${label}</b><small>${hint}</small></span></button>`;
 
 // The strip: one mark an attempt, in the order they run. Past sixty it thins to slivers.
-function Strip({ c, path }) {
+function Strip({ c, path, onHot }) {
   const list = rooms.value, n = path.steps.length, held = c.status === 'paused' || !!c.pausing;
   return html`<ol class=${cx('helm-strip', n > 60 && 'is-long')} aria-label=${`The path: ${n} attempts`}>${path.steps.map((s, i) => { const r = s.run, room = list.find((x) => x.id === s.task), o = r && outcome(r);
     const state = !r ? (i === path.next && held ? 'pickup' : 'ahead') : o === 'live' ? 'now' : o === 'none' ? 'fail' : o;
     const say = `Room ${room?.designation || '··'}${c.config.repeat > 1 ? `, attempt ${s.rep} of ${c.config.repeat}` : ''}: ${state === 'now' ? 'the subject is inside' : state === 'pass' ? `cleared ${score(r.score)}` : state === 'fail' ? `sealed ${score(r.score)}${r.called ? ', time called' : ''}` : state === 'pickup' ? (c.status === 'paused' ? 'picks up here' : 'pauses before this') : state === 'ahead' ? (s.cut ? 'cut off, runs again' : 'ahead') : state}`;
-    return html`<li key=${i}><a class=${cx('helm-step', `is-${state}`, r?.called && 'is-called')} href=${r ? `#/run/${r.run_id}` : `#/room/${s.task}`} title=${say} aria-label=${say}></a></li>`; })}</ol>`;
+    return html`<li key=${i}><a class=${cx('helm-step', `is-${state}`, r?.called && 'is-called')} href=${r ? `#/run/${r.run_id}` : `#/room/${s.task}`} title=${say} aria-label=${say} ...${point(onHot, s.task)}></a></li>`; })}</ol>`;
 }
 
 function Tail({ id }) {
@@ -66,7 +69,7 @@ function Tail({ id }) {
     ${open && html`<pre class="helm-tail-text" ref=${box} tabindex="0">${text == null ? 'Reading…' : lines || 'No output yet.'}</pre>`}</div>`;
 }
 
-function CampaignHelm({ c }) {
+function CampaignHelm({ c, onHot }) {
   const det = useAsync(() => api.campaign(c.id), [c.id]);
   const sig = `${c.status}/${c.resumes || 0}/${c.run_ids?.length}/${c.progress?.done}/${(c.current || []).map((x) => x.run_id + x.phase).join()}`;
   useEffect(() => { if (det.data) det.reload(); }, [sig]);
@@ -95,10 +98,10 @@ function CampaignHelm({ c }) {
       <div class="is-fail"><dt>Sealed</dt><dd>${p.failed}</dd></div>
       <div><dt>${paused ? 'Paused' : 'Elapsed'}</dt><dd class="helm-clock">${paused ? ago(c.paused?.at).replace(' ago', '') : elapsed == null ? '–' : elapsed < 3600 ? clockStr(elapsed) : `${Math.floor(elapsed / 3600)}:${String(Math.floor((elapsed % 3600) / 60)).padStart(2, '0')}`}${!paused && elapsed >= 3600 && html`<small> h</small>`}</dd></div>
     </dl>
-    <${Strip} c=${c} path=${path} />
+    <${Strip} c=${c} path=${path} onHot=${onHot} />
     <p class="helm-left">${path.toGo ? html`<b>${plural(path.toGo, 'attempt')} to go</b>${pace ? html` · about ${rough(pace * path.toGo)} at its own pace` : ''}${clockLeft ? html` · at most ${rough(clockLeft)} on the clocks` : ''}` : 'Every attempt has its verdict.'}</p>
 
-    ${mine.map((r) => html`<${Occupied} key=${r.run_id} run=${r} />`)}
+    ${mine.map((r) => html`<${Occupied} key=${r.run_id} run=${r} onHot=${onHot} />`)}
 
     ${c.stopping ? html`<p class="helm-note" role="status"><${Lamp} state="live" pulse /> Stopping: the sandbox is being torn down.</p>`
     : c.pausing ? html`<p class="helm-note" role="status">${cutting ? html`<b>Held now.</b> The attempt under way is being cut off. It is not graded and runs again from the start after release.` : html`<b>Holding.</b> The attempt under way finishes and is graded as usual; nothing starts after it${pick ? html`, so it pauses before <b>room ${des(pick.task)}</b>` : ''}.`}</p>`
@@ -164,14 +167,14 @@ export function Queue({ skip = [] }) {
 
 // The cube page's right rail, top: a helm for each campaign that is running (or the paused one that goes next), and
 // any room occupied by a run no campaign owns.
-export function Helm() {
+export function Helm({ onHot }) {
   const camps = campaigns.value, live = liveRuns.value, h = hold.value, held = !!h?.held;
   const running = camps.filter((c) => c.status === 'running'), parked = camps.filter((c) => c.status === 'paused').reverse();
   const shown = running.length ? running : parked.slice(0, 1), loose = live.filter((r) => !shown.some((c) => c.id === r.campaign));
   const act = useAct(), waiting = camps.filter((c) => c.status === 'queued').length;
-  return html`${shown.map((c) => html`<${CampaignHelm} key=${c.id} c=${c} />`)}
+  return html`${shown.map((c) => html`<${CampaignHelm} key=${c.id} c=${c} onHot=${onHot} />`)}
     ${(loose.length > 0 || !shown.length) && html`<${Plate} title="Occupied now" meta=${loose.length ? `${loose.length} live` : null} class=${cx('plate--live', loose.length && 'has-live')}>
-      ${loose.length ? loose.map((r) => html`<${Occupied} key=${r.run_id} run=${r} /><${LooseCall} run=${r} />`)
+      ${loose.length ? loose.map((r) => html`<${Occupied} key=${r.run_id} run=${r} onHot=${onHot} /><${LooseCall} run=${r} />`)
       : held ? html`<${Empty} title="The cube is held">No room is occupied and none will be until the cube is released.<//>
           <div class="helm-keys"><${Key} icon="unlock" tone="lamp" label="Release" hint=${waiting ? `${plural(waiting, 'campaign')} can start` : 'let work start again'} disabled=${!!act.busy} onClick=${() => act.run('release', releaseCube)} /></div>`
       : html`<${Empty} title="Every room is empty">Nothing is running. Send a subject in from the launch bay.<//>`}

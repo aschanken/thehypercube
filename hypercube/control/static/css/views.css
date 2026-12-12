@@ -110,18 +110,27 @@
 @keyframes stamp { from { transform: scale(1.04); opacity: 0; } }
 
 /* ===== room dossier ====================================================================================== */
-.dossier-head { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; gap: var(--s-4) var(--s-5); align-items: end; padding-top: var(--s-2); }
-.dossier-head .run-back { align-self: start; }
-.dossier-id h1 { font: 800 clamp(30px, 4.6vw, 52px)/.95 var(--f-stencil); text-transform: uppercase; margin: 6px 0; text-wrap: balance; } .dossier-sum { color: var(--ink-2); max-width: 70ch; }
-.dossier-actions { display: flex; gap: 8px; flex-wrap: wrap; align-self: start; }
+/* The file on a room. One object: a tab that says which room, the cover with its number, its name and the room
+   itself seen from outside, and the facts ruled along its foot. It opens as one piece, behind the door. */
+.dossier-file { min-width: 0; }
+.dossier-tabrow { display: flex; align-items: flex-end; gap: var(--s-2); min-width: 0; }
+.dossier-tabrow .run-back { flex: none; width: 30px; height: 30px; border-bottom: 0; }
+.dossier-tab { display: flex; align-items: center; gap: 0; min-width: 0; height: 30px; padding: 0 26px 0 14px; background: var(--ink); color: var(--panel-2); font: 600 var(--t-11)/1 var(--f-ui); letter-spacing: .13em; text-transform: uppercase; white-space: nowrap; clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 100%, 0 100%); }
+.dossier-tab b { font: 800 16px/1 var(--f-stencil); letter-spacing: .06em; } .dossier-tab span { min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: .78; } .dossier-tab span::before { content: "·"; margin: 0 8px; opacity: .6; }
+.dossier-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s-4) var(--s-6); align-items: center; padding: var(--s-5) var(--s-5) var(--s-5) var(--s-5); background: var(--panel-2); border: 1px solid var(--seam); border-top: 3px solid var(--ink); box-shadow: var(--shadow); }
+.dossier-id { align-self: center; min-width: 0; }
+.dossier-id h1 { font: 800 clamp(30px, 4.6vw, 56px)/.95 var(--f-stencil); text-transform: uppercase; margin: 0 0 8px; text-wrap: balance; } .dossier-sum { color: var(--ink-2); max-width: 70ch; }
+.dossier-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: var(--s-4); }
+.dossier-head .numeral--hero { font-size: clamp(120px, 13vw, 184px); line-height: .78; margin: 2px 0 -4px; min-width: 0; }
 /* the room from outside: one cell of the structure on a dark monitor, turning */
-.specimen { position: relative; width: 216px; height: 164px; margin: 0; align-self: end; background: #0b0e10; border: 1px solid #05070a; box-shadow: inset 0 0 0 1px #232b30, var(--shadow); overflow: hidden; }
+.specimen { position: relative; width: 264px; height: 188px; margin: 0; align-self: center; background: #0b0e10; border: 1px solid #05070a; box-shadow: inset 0 0 0 1px #232b30, var(--shadow); overflow: hidden; }
 .specimen.is-flat { display: none; }
 .specimen canvas { position: absolute; inset: 0 0 14px; width: 100%; height: calc(100% - 14px); touch-action: pan-y; cursor: grab; outline-offset: -3px; } .specimen canvas.is-held { cursor: grabbing; }
 .specimen figcaption { position: absolute; left: 8px; right: 8px; bottom: 7px; display: flex; align-items: center; gap: 7px; min-width: 0; font: 500 10px/1.2 var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: #94a1a7; pointer-events: none; }
 .specimen figcaption span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .specimen .swatch--off { background: #12171a; }
-@media (max-width: 1100px) { .dossier-head { grid-template-columns: auto auto minmax(0, 1fr) auto; } .specimen { display: none; } }
-.dossier-facts, .statrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border: 1px solid var(--seam); background: var(--panel-2); box-shadow: var(--shadow); }
+@media (max-width: 1100px) { .specimen { width: 200px; height: 150px; } .dossier-head { gap: var(--s-4) var(--s-5); } }
+.dossier-facts, .statrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border: 1px solid var(--seam); background: var(--panel-2); box-shadow: var(--shadow); overflow: hidden; }
+.dossier-facts { border-top: 0; background: var(--panel); }
 .dossier-facts .stat, .statrow .stat { border-right: 1px solid var(--seam); margin-right: -1px; }
 .statrow { background: var(--panel); margin-bottom: var(--s-4); } .stat--pass .stat-value { color: var(--pass); }
 .guide { max-width: 980px; margin: 0 auto; display: grid; gap: var(--s-4); } .guide-actions { display: flex; align-items: center; gap: var(--s-4); flex-wrap: wrap; }
@@ -253,13 +262,32 @@
 .seal.is-blocked { border-color: var(--seam-2); background: var(--panel-2); color: var(--ink-3); cursor: not-allowed; }
 
 /* ===== campaign ========================================================================================= */
-.path { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: var(--s-4) 0; padding-top: var(--s-2); }
-.pathroom { position: relative; padding-right: 22px; }
-.pathroom::after { content: ""; position: absolute; right: 0; top: 34px; width: 22px; height: 8px; border-top: 2px solid var(--seam-2); border-bottom: 2px solid var(--seam-2); }   /* the rail to the next room */
-.pathroom.is-pass::after, .pathroom.is-fail::after { border-color: var(--ink-2); } .pathroom:last-child::after { display: none; }
+.path { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: 0 22px; padding-top: var(--s-2); }
+/* the rooms read like a page, and the rail between them is the way the subject went: along a row, then down,
+   back under the row and down again on to the first room of the next. Bright where it has been, dim ahead. */
+.pathroom { position: relative; min-width: 0; }
+.pathroom::after { content: ""; position: absolute; display: none; color: var(--seam-2); } .pathroom.went::after { color: var(--ink-2); }
+.pathroom.go-east::after { display: block; top: 31px; right: -22px; width: 22px; border-top: 6px double currentColor; }
+.pathroom.go-south::after { display: block; left: 30px; bottom: -14px; height: 14px; border-left: 6px double currentColor; }
+.path-turn { grid-column: 1 / -1; position: relative; height: 30px; color: var(--seam-2); } .path-turn.went { color: var(--ink-2); }
+.path-turn::before { content: ""; position: absolute; left: 70px; right: 34px; top: 0; height: 18px; border: 0 double currentColor; border-width: 0 6px 6px 0; }
+.path-turn::after { content: ""; position: absolute; left: 34px; width: 36px; top: 12px; bottom: 0; border: 0 double currentColor; border-width: 6px 0 0 6px; }
+.path--file { gap: 14px 0; }
+.pathroom.is-hot .pathroom-tile { border-color: var(--ink); box-shadow: var(--raise); }
+/* the trace: the same path to scale, each room entered as wide as the time spent inside it */
+.trace { margin: 2px 0 var(--s-4); }
+.trace-bar { display: flex; height: 26px; gap: 2px; }
+.trace-seg { min-width: 3px; display: grid; place-items: center; overflow: hidden; container-type: inline-size; background: var(--pass); color: #0b0e10; transition: transform var(--d-latch) var(--e-latch); transform-origin: bottom; }
+.trace-seg b { font: 800 13px/1 var(--f-stencil); font-variant-numeric: tabular-nums; letter-spacing: .02em; } @container (max-width: 19px) { .trace-seg b { display: none; } }
+.trace-seg.is-fail { background: var(--fail-wash); box-shadow: inset 0 0 0 2px var(--fail); color: var(--fail); } .trace-seg.is-live { background: var(--lamp); animation: prog-live 1.2s steps(2) infinite; }
+.trace-seg.is-stopped, .trace-seg.is-lost { background: repeating-linear-gradient(135deg, var(--seam-2) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px var(--ink-3); color: var(--ink-2); }
+.trace-seg:hover, .trace-seg.is-hot { transform: scaleY(1.22); } .trace-seg:focus-visible { outline-offset: 3px; }
+.trace-scale { height: 6px; margin-top: 3px; background: repeating-linear-gradient(90deg, var(--ink-3) 0 1px, transparent 1px var(--tick, 100%)); border-left: 0; opacity: .8; }
+.trace-foot { display: flex; justify-content: space-between; gap: var(--s-3); margin-top: 6px; font: 500 var(--t-11)/1.3 var(--f-mono); color: var(--ink-3); } .trace-say { font-family: var(--f-ui); } .trace-foot > :last-child { flex: none; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .trace-seg.is-live { animation: none; } }
 .pathroom-tile { display: grid; gap: 6px; padding: 10px 12px 12px; border: 1px solid var(--seam-2); background: var(--panel-2); height: 100%; align-content: start; transition: transform var(--d-latch) var(--e-latch), border-color var(--d-latch); }
 .pathroom-tile:hover { border-color: var(--ink); transform: translateY(-2px); box-shadow: var(--raise); }
-.pathroom-top { display: flex; justify-content: space-between; align-items: flex-start; } .pathroom-top .numeral { font-size: 44px; line-height: .8; font-weight: 900; } .pathroom-n { font: 500 var(--t-11) var(--f-mono); color: var(--ink-3); }
+.pathroom-top { display: flex; justify-content: space-between; align-items: flex-start; } .pathroom-top .numeral { font-size: 44px; line-height: .8; font-weight: 900; } .pathroom-at { display: inline-flex; align-items: center; gap: 7px; } .pathroom-n { font: 500 var(--t-11)/1 var(--f-mono); font-variant-numeric: tabular-nums; color: var(--ink-3); }
 .pathroom-title { font-size: var(--t-12); line-height: 1.3; min-height: 2.6em; color: var(--ink-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .pathroom-tape { height: 22px; } .pathroom-tape .tp { height: 20px; }
 .pathroom-out { display: grid; font-size: var(--t-11); color: var(--ink-3); } .pathroom-out b { font: 600 var(--t-11)/1.5 var(--f-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
@@ -293,7 +321,7 @@
 
 /* ===== the report, framed =============================================================================== */
 .view:has(.reportview) { padding: 0; }
-.reportview { display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); height: calc(100vh - var(--bar)); }
+.reportview { display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); height: calc(100vh - var(--bar) - var(--rail)); }
 .reportbar { display: flex; align-items: center; gap: var(--s-3); padding: 8px var(--gutter); border-bottom: 1px solid var(--seam-2); background: var(--panel); flex-wrap: wrap; } .reportbar b { font: 500 var(--t-12) var(--f-mono); }
 .reportbar-right { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .reportframe { width: 100%; height: 100%; border: 0; background: var(--bg); }
@@ -316,12 +344,19 @@
   .fr-out { margin-left: 8px; } .fr--say, .fr--trip, .fr--trap { padding: 7px 8px; grid-template-columns: 38px minmax(0, 1fr); } .fr--trip { grid-template-columns: 38px auto minmax(0, 1fr); } .fr--trap { grid-template-columns: 38px 22px minmax(0, 1fr); }
   .nowline { grid-template-columns: auto minmax(0, 1fr) auto; } .nowline .label { display: none; }
   .verdict-word, .verdict-score { font-size: var(--t-28); }
-  .dossier-head { grid-template-columns: auto minmax(0, 1fr); } .dossier-head .run-back { display: none; } .dossier-actions { grid-column: 1 / -1; } .specimen { display: block; grid-column: 1 / -1; width: auto; height: 172px; } .numeral--hero { font-size: 84px; }
+  /* the file on a phone: the number and the room side by side, then its name at full width, then what to do */
+  .dossier-head { grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3) var(--s-4); padding: var(--s-4); align-items: stretch; }
+  .dossier-head .numeral--hero { font-size: 112px; align-self: center; margin: 0; } .dossier-head .specimen { grid-column: 2; grid-row: 1; width: auto; height: 128px; min-width: 0; }
+  .dossier-id { grid-column: 1 / -1; } .dossier-id h1 { font-size: 34px; } .dossier-actions .btn { flex: 1 1 auto; justify-content: center; min-height: 44px; }
+  .dossier-tab { padding-left: 12px; letter-spacing: .1em; } .dossier-tab span::before { margin: 0 6px; }
+  .dossier-facts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .dossier-facts .stat { border-top: 1px solid var(--seam); margin-top: -1px; } .dossier-facts .stat:first-child { grid-column: 1 / -1; display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: baseline; gap: 0 12px; } .dossier-facts .stat:first-child .stat-value { margin-top: 0; } .dossier-facts .stat:first-child .stat-sub { text-align: right; }
+  .path--file .pathroom-tile { grid-template-columns: 58px minmax(0, 1fr); gap: 5px 12px; } .path--file .pathroom-top { grid-row: 1 / span 4; flex-direction: column; gap: 8px; } .path--file .pathroom-top .numeral { font-size: 48px; }
+  .path--file .pathroom-title { min-height: 0; } .path--file .pathroom-tile > :not(.pathroom-top, .pathroom-enter) { grid-column: 2; } .path--file .pathroom-enter { grid-column: 1 / -1; }
   .dossier-grid, .campaign-low { grid-template-columns: minmax(0, 1fr); }
   .tl { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 4px 10px; } .tl-tape { grid-column: 1 / -1; grid-row: 2; } .tl .tl-num:nth-of-type(n+3) { display: none; } .tl-rule { grid-template-columns: minmax(0, 1fr); } .tl-rule > * { grid-column: 1; } .timelines-axis em { left: auto; right: 0; }
   .fields { grid-template-columns: minmax(0, 1fr); } .fields--terms { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .field .seg { flex-wrap: wrap; max-width: 100%; } .roompick { grid-template-columns: 1fr 1fr; }
   .camprow { grid-template-columns: 12px minmax(0, 1fr) auto; } .camprow > :nth-child(n+4):not(.num) { display: none; }
-  .path { grid-template-columns: 1fr 1fr; } .door { padding: 36px 22px 28px; } .readouts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .door { padding: 36px 22px 28px; } .readouts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .runtable, .runtable tbody { display: block; } .runtable thead { display: none; }
   .runtable tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; padding: 9px 12px; border-top: 1px solid var(--seam); align-items: center; }
   .runtable td, .runtable td:first-child { border: 0; padding: 0; min-width: 0; } .runtable tr.is-live td:first-child { box-shadow: none; } .runtable tr.is-live { box-shadow: inset 3px 0 0 var(--lamp); }

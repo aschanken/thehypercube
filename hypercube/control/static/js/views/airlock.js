@@ -1,8 +1,11 @@
 // The airlock: sign-in and the status readout. Tailscale identity signs in by itself; the fallback is the
-// access key from the link `hypercube serve` prints.
+// access key from the link `hypercube serve` prints. Going in, by Enter or by a key that is accepted, cycles the
+// airlock: the door shuts over the whole window, the control room is made ready behind it, and it opens
+// (lib/travel.js, `cycle`).
 import { html, cx, useState } from '../lib/h.js';
 import { api } from '../lib/api.js';
 import { session, boot } from '../lib/store.js';
+import { travel } from '../lib/travel.js';
 
 // What the server knows about Claude on this machine. `unknown` is not a fault: no login was found where one
 // usually is, but the first message may still work, so it reads as "will try".
@@ -34,7 +37,7 @@ export function ClaudeAccess() {
 export function AirlockView() {
   const s = session.value, cl = claudeState(s?.claude), [key, setKey] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(null);
   if (!s) return html`<div class="airlock"><${Loading} what="Cycling the airlock" /></div>`;
-  const enter = async (e) => { e.preventDefault(); setBusy(true); setErr(null); try { const k = /key=([\w-]+)/.exec(key)?.[1] || key.trim(); await api.login(k); await boot(); location.hash = '#/'; } catch (x) { setErr('That key was not accepted. Use the link printed by `hypercube serve`.'); } setBusy(false); };
+  const enter = async (e) => { e.preventDefault(); setBusy(true); setErr(null); try { const k = /key=([\w-]+)/.exec(key)?.[1] || key.trim(); await api.login(k); travel('cycle', async () => { await boot(); location.hash = '#/'; scrollTo(0, 0); }); } catch (x) { setErr('That key was not accepted. Use the link printed by `hypercube serve`.'); } setBusy(false); };
   return html`<div class="airlock">
     <div class=${cx('door', s.signed_in && 'is-open')}>
       <span class="door-bolt" aria-hidden="true"></span><span class="door-bolt" aria-hidden="true"></span><span class="door-bolt" aria-hidden="true"></span><span class="door-bolt" aria-hidden="true"></span>

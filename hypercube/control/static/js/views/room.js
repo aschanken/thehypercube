@@ -130,21 +130,29 @@ export function RoomView({ id }) {
     const ref = t.runs.find((r) => r.agent.adapter === 'reference'), noop = t.runs.find((r) => r.agent.adapter === 'noop');
     const best = subj.filter((r) => r.passed).sort((a, b) => a.agent_s - b.agent_s).slice(0, 3);
     const lethal = t.checks.filter((c) => c.required).length, pts = t.checks.reduce((a, c) => a + (c.weight || 0), 0);
+    // each trap's record: the graded attempts in view that say what their traps did, oldest first. When the view is
+    // narrowed the figures beside the marks are counted from those attempts; otherwise they are the room's own.
+    const fired = subj.filter((r) => !voided(r) && r.traps).sort((a, b) => String(a.started).localeCompare(String(b.started))), whose = (cls || mode) && fired.length;
+    const no = rooms.value.find((r) => r.id === t.id)?.designation || String(t.room ?? '').padStart(2, '0');
+    const statOf = (c) => { const f = fired.filter((r) => ['disarmed', 'sprung'].includes(r.traps[c.id])); return { attempts: f.length, passed: f.filter((r) => r.traps[c.id] === 'disarmed').length }; };
     return html`
-    <header class="dossier-head">
-      <a class="run-back" href="#/" aria-label="Back to the structure"><${Icon} name="back" /></a>
-      <${Numeral} n=${rooms.value.find((r) => r.id === t.id)?.designation || String(t.room ?? '').padStart(2, '0')} class="numeral--hero" />
-      <div class="dossier-id"><p class="label">Room ${rooms.value.find((r) => r.id === t.id)?.designation || String(t.room ?? '').padStart(2, '0')} · ${t.category} · ${t.difficulty} · v${t.version}</p><h1 class="wraps">${t.title}${t.provenance?.origin === 'added' && html`<span class="dossier-marks"><${RoomMark} prov=${t.provenance} word /></span>`}</h1><p class="dossier-sum">${t.summary}</p></div>
-      <${Specimen} id=${t.id} label=${rooms.value.find((r) => r.id === t.id)?.designation || String(t.room ?? '').padStart(2, '0')} state=${live ? 'live' : t.record.attempts ? (t.record.passes ? 'pass' : 'fail') : 'off'} />
-      <div class="dossier-actions">${live && html`<${Btn} href=${`#/run/${live.run_id}`} kind="lamp"><${Lamp} state="live" pulse /> Occupied: watch<//>`}<${Btn} href=${`#/launch?room=${t.id}`} icon="arrow">Send a subject in<//></div>
-    </header>
-    <div class="dossier-facts">
-      <${Stat} label="Cleared" value=${t.record.attempts ? t.record.passes : '–'} unit=${t.record.attempts ? `/ ${t.record.attempts}` : ''} sub=${t.record.attempts ? plural(t.record.subjects, 'subject') : 'no subject has been in'} />
-      <${Stat} label="The clock" value=${t.limits.timeout_minutes} unit="min" sub=${`${t.limits.max_commands} commands`} />
-      <${Stat} label="To clear" value=${score(t.pass_threshold)} sub=${`${lethal} lethal · ${pts} points`} />
-      <${Stat} label="Sandbox" value=${t.resources.cpus} unit="cpu" sub=${`${t.resources.memory} · ${t.network.mode}`} />
-      <${Stat} label="Baselines" value=${ref ? score(ref.score) : '–'} sub=${`reference · doing nothing scores ${noop ? score(noop.score) : '–'}`} />
-    </div>
+    <section class="dossier-file" aria-label="The room's file">
+      <div class="dossier-tabrow"><a class="run-back" href="#/" aria-label="Back to the structure"><${Icon} name="back" /></a>
+        <p class="dossier-tab"><b>Room ${no}</b><span>${t.category}</span><span>${t.difficulty}</span><span>v${t.version}</span></p></div>
+      <header class="dossier-head">
+        <${Numeral} roll n=${no} class="numeral--hero" />
+        <div class="dossier-id"><h1 class="wraps">${t.title}${t.provenance?.origin === 'added' && html`<span class="dossier-marks"><${RoomMark} prov=${t.provenance} word /></span>`}</h1><p class="dossier-sum">${t.summary}</p>
+          <div class="dossier-actions">${live && html`<${Btn} href=${`#/run/${live.run_id}`} kind="lamp"><${Lamp} state="live" pulse /> Occupied: watch<//>`}<${Btn} href=${`#/launch?room=${t.id}`} icon="arrow">Send a subject in<//></div></div>
+        <${Specimen} id=${t.id} label=${no} state=${live ? 'live' : t.record.attempts ? (t.record.passes ? 'pass' : 'fail') : 'off'} />
+      </header>
+      <div class="dossier-facts">
+        <${Stat} label="Cleared" value=${t.record.attempts ? t.record.passes : '–'} unit=${t.record.attempts ? `/ ${t.record.attempts}` : ''} sub=${t.record.attempts ? plural(t.record.subjects, 'subject') : 'no subject has been in'} />
+        <${Stat} label="The clock" value=${t.limits.timeout_minutes} unit="min" sub=${`${t.limits.max_commands} commands`} />
+        <${Stat} label="To clear" value=${score(t.pass_threshold)} sub=${`${lethal} lethal · ${pts} points`} />
+        <${Stat} label="Sandbox" value=${t.resources.cpus} unit="cpu" sub=${`${t.resources.memory} · ${t.network.mode}`} />
+        <${Stat} label="Baselines" value=${ref ? score(ref.score) : '–'} sub=${`reference · doing nothing scores ${noop ? score(noop.score) : '–'}`} />
+      </div>
+    </section>
     <${Provenance} t=${t} />
     <div class="dossier-grid">
       <section class="panel brief" aria-label="The brief">
@@ -156,7 +164,8 @@ export function RoomView({ id }) {
         <header class="panel-head"><h2 class="label">Traps</h2><span class="quiet">${t.checks.length} devices · the subject never sees these</span></header>
         <${Anatomy} runs=${seenRuns} checks=${t.checks} />
         ${t.private_output && html`<p class="private-note"><${Icon} name="lock" size=${14} /><span><b>Private room.</b> On this machine, which is yours, every command and its output is shown in the live view and on run pages. In a report, in the exported file and to the Warden, each action is reduced to its kind, timing and exit code. <a class="link" href=${t.runs[0] ? `#/run/${t.runs[0].run_id}` : '#/archive'}>What you see here</a> is not what a report shows.</span></p>`}
-        <ul class="traps traps--dossier">${t.checks.map((c) => html`<${TrapDevice} key=${c.id} c=${c} state="armed" stat=${t.record.check_stats?.[c.id]} />`)}</ul>
+        <ul class="traps traps--dossier">${t.checks.map((c, i) => html`<${TrapDevice} key=${c.id} c=${c} state="armed" order=${i} stat=${whose ? statOf(c) : t.record.check_stats?.[c.id]} marks=${fired.map((r) => ({ s: r.traps[c.id], run: r }))} />`)}</ul>
+        <p class="trap-rec-key quiet">${fired.length ? html`<span>One mark an attempt, oldest first:</span>` : html`<span>Over every graded attempt:</span>`}<span><i class="is-disarmed"></i> disarmed</span><span><i class="is-sprung"></i> sprung.</span>${fired.length > 0 && html`<span>A mark opens its attempt.</span>`}<span>Point at a device and its jaws part on what it has done.</span></p>
         <p class="trap-key"><span><b class="trap-tag trap-tag--lethal">lethal</b> required: springs, and the room is sealed</span><span><b class="trap-tag">30</b> points toward the score</span><span><b class="trap-tag trap-tag--penalty">×0.5</b> penalty: scales the score down</span></p>
       </section>
     </div>

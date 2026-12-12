@@ -43,6 +43,26 @@ function Verdict({ h }) {
     <div class="ax-verdict-why"><p>${lead.basis || 'The comparison gave no basis for a verdict.'}</p>${lead === p && m.basis && m.verdict !== p.verdict ? html`<p><b>On mean score:</b> ${m.verdict === 'signal' ? 'signal' : m.verdict === 'noise' ? 'within noise' : 'no verdict'}. ${m.basis}</p>` : ''}</div></div>`;
 }
 
+// The duel: the two arms across the rooms they both entered, on one rail. A stands above the rail and B hangs
+// below it, each bar as long as that arm's mean score in the room, so the longer bar is the arm ahead there and
+// the eye takes in the whole contest before reading a figure. The tally counts the rooms each arm is ahead in, by
+// mean score as printed (two places); it is a count of rooms, not the verdict, which is the test above.
+function Duel({ d }) {
+  const rows = d.rooms.filter((r) => r.a?.n && r.b?.n && r.a.mean_score != null && r.b.mean_score != null);
+  if (!rows.length) return null;
+  const lead = (r) => { const a = Number(score(r.a.mean_score)), b = Number(score(r.b.mean_score)); return a === b ? 'level' : a > b ? 'a' : 'b'; };
+  const tally = { a: 0, b: 0, level: 0 }; rows.forEach((r) => { tally[lead(r)]++; });
+  const half = (k, r) => html`<span class=${`ax-duel-half ax-duel-half--${k}`}><i style=${`height:${Math.max(0, Math.min(1, r[k].mean_score)) * 100}%`}></i></span>`;
+  const fig = (k, r) => html`<span class=${`ax-duel-fig ax-duel-fig--${k}`}><b>${score(r[k].mean_score)}</b><small>${r[k].passed}/${r[k].n}</small></span>`;
+  return html`<section class="ax-duel-sec"><header class="ax-sec-head"><h3>The duel</h3><span>mean score in each of the ${plural(rows.length, 'room')} both arms entered · A stands above the rail, B hangs below · the longer bar is ahead</span></header>
+    <div class="ax-duel-wrap">
+      <dl class="ax-duel-tally"><div class=${cx('is-a', tally.a > tally.b && 'is-up')}><dt><i class="ax-sw ax-sw--a"></i> A ahead in</dt><dd>${tally.a}</dd></div><div class="is-level"><dt>level in</dt><dd>${tally.level}</dd></div><div class=${cx('is-b', tally.b > tally.a && 'is-up')}><dt><i class="ax-sw ax-sw--b"></i> B ahead in</dt><dd>${tally.b}</dd></div></dl>
+      <ol class="ax-duel" style=${`--n:${rows.length}`}>${rows.map((r, i) => { const w = lead(r), no = String(r.room).padStart(2, '0');
+        return html`<li key=${r.task} class=${`ax-duel-col is-${w}`} style=${`--i:${Math.min(i, 20)}`}><a href=${`#/room/${r.task}`} title=${`Room ${no}, ${r.title}: A ${score(r.a.mean_score)} (${r.a.passed}/${r.a.n} cleared), B ${score(r.b.mean_score)} (${r.b.passed}/${r.b.n} cleared). ${w === 'level' ? 'Level' : `${w.toUpperCase()} is ahead by ${signed('mean_score', r.score_delta).slice(1)}`}. Opens the room.`}>
+          ${fig('a', r)}${half('a', r)}<${Numeral} n=${no} />${half('b', r)}${fig('b', r)}</a></li>`; })}</ol>
+    </div></section>`;
+}
+
 const Rate = ({ c }) => { const n = (c.disarmed || 0) + (c.sprung || 0); return html`<span class="ax-flip-rate"><b>${c.disarmed || 0}/${n}</b>${c.shrouded ? html`<small>${c.shrouded} shrouded</small>` : ''}</span>`; };
 
 export function Workbench({ dock, ctx }) {
@@ -54,6 +74,7 @@ export function Workbench({ dock, ctx }) {
     <div class="ax-arms"><${Arm} k="a" arm=${d.a} /><span class="ax-arms-vs">against</span><${Arm} k="b" arm=${d.b} /></div>
     <${Verdict} h=${d.headline} />
     ${(d.warnings || []).length > 0 && html`<ul class="ax-warnings">${d.warnings.map((w) => html`<li><${Icon} name="warn" size=${14} />${w}</li>`)}</ul>`}
+    <${Duel} d=${d} />
     <section><header class="ax-sec-head"><h3>The figures</h3><span>over the ${plural(d.shared_rooms.length, 'room')} both arms entered · delta is B less A</span></header>
       <div class="ax-figs">${METRICS.map(([k, label, f, better]) => { const x = d.headline[k]; if (!x || (x.a == null && x.b == null)) return null; const good = x.delta ? (x.delta * better > 0 ? 'B better' : 'A better') : '';
         return html`<div class="ax-fig" key=${k} title=${x.basis || ''}><span class="label">${label}</span><div class="ax-fig-ab"><span><i class="ax-sw ax-sw--a"></i>${f(x.a)}</span><span><i class="ax-sw ax-sw--b"></i>${f(x.b)}</span></div>

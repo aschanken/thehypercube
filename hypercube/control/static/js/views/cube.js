@@ -1,6 +1,6 @@
 // The cube (home): the structure of rooms, what is occupied right now, each room's record, the queue and
 // recent campaigns. Machine world.
-import { html, cx, useState, useMemo } from '../lib/h.js';
+import { html, cx, useState, useMemo, useRef } from '../lib/h.js';
 import { api } from '../lib/api.js';
 import { rooms, campaigns, liveRuns, hold } from '../lib/store.js';
 import { Structure } from '../components/structure.js';
@@ -37,7 +37,7 @@ export function CubeView() {
   const entrance = all.find((r) => r.room === 0 && r.origin !== 'added') || null;
   const annex = useMemo(() => all.filter(installed).sort((a, b) => a.room - b.room), [all]);
   const shown = useMemo(() => [...(entrance ? [entrance] : []), ...list, ...annex], [entrance, list, annex]);
-  const [mode, setMode] = useState('number'), [hot, setHot] = useState(null);
+  const [mode, setMode] = useState('number'), [hot, setHot] = useState(null), [only, setOnly] = useState(null), [peek, setPeek] = useState(null), opener = useRef(null);
   const runs = useAsync(() => api.runs({}), []);
   const labels = useAsync(() => api.labels(), []);
   const bySubject = useMemo(() => { const m = new Map(); for (const r of (runs.data || []).slice().reverse()) { if (r.live || isBase(r) || voided(r)) continue; const k = r.subject || r.label; if (!m.has(k)) m.set(k, new Map()); m.get(k).set(r.task, r); } return m; }, [runs.data]);
@@ -58,8 +58,20 @@ export function CubeView() {
   const held = !!hold.value?.held, parked = camps.filter((c) => c.status === 'paused').reverse();      // paused campaigns go first when the cube is released
   const helmed = camps.some((c) => c.status === 'running') ? [] : parked.slice(0, 1).map((c) => c.id);      // the paused campaign the helm is showing is not listed again in the queue
   const recent = camps.filter((c) => c.status !== 'queued' && c.status !== 'paused' && c.status !== 'running').slice(0, 6);
+  // The light key: how many rooms show each light. Pointing at one leaves only those rooms lit, in the structure
+  // and in the list; pressing it keeps them so.
+  const lights = { live: [], pass: [], fail: [], off: [] }; for (const r of shown) lights[lampOf(r)].push(r.id);
+  const lit = peek || only, spot = lit && lights[lit].length ? lights[lit] : null;
+  const key = (state, word) => html`<button type="button" class=${cx('lightkey', only === state && 'is-on')} aria-pressed=${String(only === state)} disabled=${!lights[state].length} title=${lights[state].length ? `${only === state ? 'Light every room again' : `Leave only the ${word} rooms lit`}` : `No room is ${word}`}
+      onClick=${() => setOnly(only === state ? null : state)} onMouseEnter=${() => setPeek(state)} onMouseLeave=${() => setPeek(null)} onFocus=${() => setPeek(state)} onBlur=${() => setPeek(null)}><i class=${`swatch swatch--${state}`}></i><span>${word}</span><b>${lights[state].length}</b></button>`;
+  // a few words on a room's state, for the tag the structure hangs on it
+  const say = (r) => { const s = subject && bySubject.get(subject)?.get(r.id);
+    return occupied.includes(r.id) ? 'occupied' : onDeck.includes(r.id) ? 'next in' : subject ? (s ? `${s.passed ? 'cleared' : 'sealed'} · ${score(s.score)}` : 'not entered') : r.record.attempts ? `${r.record.passes ? 'cleared' : 'sealed'} · ${r.record.passes}/${r.record.attempts} got out` : 'unvisited'; };
+  const clocks = Object.fromEntries(live.filter((r) => r.budget_s > 0).map((r) => [r.task, r.agent_s / r.budget_s]));
+  // a plain click on a room in the list presents it in the structure first, where the structure is in view
+  const present = (e, r) => { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; if (opener.current?.(r.id)) e.preventDefault(); };
   const row = (r, cls) => { const s = subject && bySubject.get(subject)?.get(r.id); return html`<li key=${r.id}>
-        <a class=${cx('roomrow', cls, hot === r.id && 'is-hot', occupied.includes(r.id) && 'is-live')} href=${`#/room/${r.id}`} onMouseEnter=${() => setHot(r.id)} onMouseLeave=${() => setHot(null)} onFocus=${() => setHot(r.id)} onBlur=${() => setHot(null)}>
+        <a class=${cx('roomrow', cls, hot === r.id && 'is-hot', occupied.includes(r.id) && 'is-live', spot && !spot.includes(r.id) && 'is-unlit')} href=${`#/room/${r.id}`} onClick=${(e) => present(e, r)} onMouseEnter=${() => setHot(r.id)} onMouseLeave=${() => setHot(null)} onFocus=${() => setHot(r.id)} onBlur=${() => setHot(null)}>
           <${Numeral} n=${r.designation} /><span class="roomrow-main"><span class="roomrow-title" title=${r.title}><span>${r.title}</span><${RoomMark} room=${r} class="roomrow-mark" /></span><span class="roomrow-sub">${r.category} · ${r.difficulty}${occupied.includes(r.id) ? html` · <em>occupied</em>` : ''}</span></span>
           <span class="roomrow-rec">${s ? html`<${Lamp} state=${s.passed ? 'pass' : 'fail'} /><b>${score(s.score)}</b>` : subject ? html`<span class="dim">–</span>` : html`<span class="pips">${pips(r).map((p) => html`<i class=${`is-${p}`}></i>`)}</span><b class=${r.record.attempts ? '' : 'dim'}>${r.record.attempts ? `${r.record.passes}/${r.record.attempts}` : 'unvisited'}</b>`}</span>
         </a></li>`; };
@@ -81,8 +93,8 @@ export function CubeView() {
     <section class="cube-stage" aria-label="The structure">
       <header class="cube-stage-head"><div><h1 class="stencil">The structure</h1>
         <p class="cube-stage-sub">${held ? html`<b class="held-word">held: nothing new starts</b> · ` : ''}${live.length ? `${live.length} room${live.length > 1 ? 's' : ''} occupied` : 'No room occupied'} · ${subject ? html`a room's light shows how <b class="cube-subject">${subject}</b> fared` : "a room's light shows whether any subject got out"}</p></div>
-        <div class="legend"><span><i class="swatch swatch--live"></i> occupied</span>${onDeck.length > 0 && html`<span title="The room the running campaign enters next waits in the bay beside the occupied one"><i class="swatch swatch--next"></i> next in</span>`}<span><i class="swatch swatch--pass"></i> cleared</span><span><i class="swatch swatch--fail"></i> sealed</span><span><i class="swatch swatch--off"></i> unvisited</span></div></header>
-      <${Structure} rooms=${list} annex=${annex} entrance=${entrance} order=${order} docked=${occupied} next=${onDeck} lamp=${lampOf} hot=${hot} onHot=${setHot} href=${(r) => `#/room/${r.id}`} held=${held} roomOfRun=${(id) => live.find((r) => r.run_id === id)?.task} />
+        <div class="lightkeys" role="group" aria-label="The rooms' lights: press one to leave only those rooms lit">${key('live', 'occupied')}${onDeck.length > 0 && html`<span class="lightkey lightkey--note" title="The room the running campaign enters next waits in the bay beside the occupied one"><i class="swatch swatch--next"></i><span>next in</span></span>`}${key('pass', 'cleared')}${key('fail', 'sealed')}${key('off', 'unvisited')}</div></header>
+      <${Structure} rooms=${list} annex=${annex} entrance=${entrance} order=${order} docked=${occupied} next=${onDeck} lamp=${lampOf} hot=${hot} onHot=${setHot} href=${(r) => `#/room/${r.id}`} held=${held} roomOfRun=${(id) => live.find((r) => r.run_id === id)?.task} clocks=${clocks} spot=${spot} say=${say} opener=${opener} />
       ${focus && html`<div class="readout" aria-live="polite">
         <${Numeral} n=${focus.designation} class="numeral--xl" />
         <div class="readout-body"><div class="readout-title" title=${focus.title}><span>${focus.title}</span><${RoomMark} room=${focus} word class="readout-mark" /></div><div class="readout-sub">${focus.summary}</div>
@@ -96,7 +108,7 @@ export function CubeView() {
     </section>
 
     <aside class="cube-rail">
-      <${Helm} />
+      <${Helm} onHot=${setHot} />
       <${Queue} skip=${helmed} />
       <${Plate} title="Recent campaigns" actions=${html`<a class="link" href="#/archive">archive</a>`}>
         ${runs.error ? html`<${Fault} error=${runs.error} retry=${runs.reload} />` : recent.length ? recent.map((c) => html`<${CampaignRow} c=${c} />`) : html`<${Empty} title=${camps.length ? 'None finished yet' : 'No campaigns yet'}>The archive fills as subjects pass through.<//>`}

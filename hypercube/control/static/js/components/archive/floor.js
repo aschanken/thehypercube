@@ -4,7 +4,7 @@
 // height is the share of its attempts that cleared. The A and B keys send the series shown to a compare bay.
 import { html, cx, useState, useEffect, useRef } from '../../lib/h.js';
 import { rooms } from '../../lib/store.js';
-import { Seg, Outcome, Tape, Icon } from '../ui.js';
+import { Seg, Outcome, Tape, Icon, Roll } from '../ui.js';
 import { ago, usd, plural, pct, score, clockStr } from '../../lib/fmt.js';
 import { realSeries, sidOf, iso, day, tally, stateOf, frac, sayCell, poolCell, poolStat, RoomCell, Stamps, BayKeys } from './parts.js';
 
@@ -57,7 +57,7 @@ function Card({ sub, at, setAt, all, hot, setHot, ctx, open, setOpen }) {
     <div class="ax-setup">${sub.setup.length ? sub.setup.map((t) => html`<span class="ax-tag">${t}</span>`) : html`<span class="ax-none">default setup</span>`}</div>
     <div class="ax-floorwrap"><div class="ax-floor" style=${`--cols:${cols}`} onMouseLeave=${() => setHot(null)}>${floor.map((f) => html`<${RoomCell} key=${f.room.id} room=${f.room} cell=${f.cell} old=${f.old} ch=${f.ch} hot=${hot === f.room.id} onHot=${setHot} onOpen=${(id) => setOpen(mine && open.room === id ? null : { key: sub.key, room: id })} />`)}</div>
       ${mine?.cell && html`<${Tray} room=${mine.room} cell=${mine.cell} ctx=${ctx} close=${() => setOpen(null)} />`}</div>
-    <div class="ax-line">${st.attempts ? html`<b>${st.passed}<small>/${st.attempts}</small></b><span class="ax-line-main">attempts cleared<i>${pct(st.rate)}</i></span>
+    <div class="ax-line">${st.attempts ? html`<b><${Roll} text=${st.passed} /><small>/${st.attempts}</small></b><span class="ax-line-main">attempts cleared<i>${pct(st.rate)}</i></span>
         <span class="ax-line-side" title="Clean: rooms where every attempt cleared. Mean: the mean score of the attempts."><b>${st.clean}</b> of ${st.entered} ${st.entered === 1 ? 'room' : 'rooms'} clean${st.mean_score != null ? html` · mean <b>${score(st.mean_score)}</b>` : ''}</span>`
       : html`<span class="ax-line-main">${st.live ? 'first attempt under way' : 'nothing graded in this series'}</span>`}
       <span class="ax-line-cost">${st.cost_usd != null ? usd(st.cost_usd) : ''}</span></div>
