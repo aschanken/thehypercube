@@ -34,11 +34,13 @@ import asyncio
 import os
 import secrets
 import shutil
+import threading
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
+from .. import needs as needsmod
 from .. import onefile
 from .. import rooms as roomsmod
 from .. import task as taskmod
@@ -74,6 +76,10 @@ def dock_agents_dir() -> str | None:
 
 def _refuse(status: int, message: str, **more):
     return JSONResponse({"error": message, **more}, status_code=status)
+
+
+# (room id, need id) -> {fetching: bool, done, total, error}: what the approved downloads are doing now
+FETCHES: dict[tuple[str, str], dict] = {}
 
 
 class Dock:
@@ -125,7 +131,8 @@ class Dock:
         source = folder or one
         out = {"id": room_id, "kind": "room", "form": form, "source": str(source), "title": None, "number": None,
                "template": None, "state": "broken", "installed": False, "provenance": None, "seal": None,
-               "proved_at": None, "paper": None, "broken": None, "job": None, "inspection": None, "attempts": 0}
+               "proved_at": None, "paper": None, "broken": None, "job": None, "inspection": None, "attempts": 0,
+               "needs": []}
         clash = (f"it is both a folder ({room_id}/) and a one-file room ({room_id}{onefile.SUFFIX}): remove one of them"
                  if folder and one else None)
         if folder and not (folder / "task.yaml").is_file():
@@ -154,6 +161,10 @@ class Dock:
         elif self.stock(room_id):
             out["broken"] = "its id is a stock room's: rename it and its id"
         if task is not None:
+            try:
+                out["needs"] = [{**n, **FETCHES.get((room_id, n["id"]), {})} for n in needsmod.state(task.needs)]
+            except needsmod.NeedsError:
+                pass   # the shape gate says so
             st = roomsmod.state(task)
             out.update(title=task.spec.get("title"), template=task.template, provenance=st, seal=st["seal"],
                        proved_at=st["proved_at"], installed=bool(st["proven"]) and not out["broken"])
@@ -378,11 +389,47 @@ def register(app: FastAPI, store, campaigns) -> None:
             return _refuse(422, f"{rid} fails on paper, so the cube would not be tried", next=row["paper"]["next"])
         if inspections.working(rid):
             return _refuse(409, f"the Warden is inspecting {rid}: prove it when the inspection is over")
+        waiting = [n["id"] for n in row.get("needs") or [] if not n["cached"]]
+        if waiting:
+            return _refuse(409, f"{rid} needs {', '.join(waiting)} downloaded first: approve the download on its crate",
+                           needs=waiting)
         try:
             job = prover.submit(rid, repeat)
         except Busy:
             return _refuse(409, f"a proof of {rid} is already queued or working", job=prover.active(rid))
         return JSONResponse({**job, "kind": "proof"}, status_code=202)
+
+    @app.post("/api/rooms/{room_id}/needs")
+    async def room_needs(room_id: str):
+        """Approve the downloads the room's `needs:` lists (the person's click is the approval): each is fetched on the
+        host, hash-checked and cached (needs.py); progress shows in the dock row's `needs` (`fetching`, `done`, `total`,
+        `error`). 202 with the row. A need already cached or being fetched is left alone."""
+        rid = _checked(room_id)
+        row = await bg(dock.row, rid)
+        if not row:
+            return unknown(rid)
+        if not row["needs"]:
+            return _refuse(422, f"{rid} lists no needs")
+        try:
+            wanted = needsmod.check(taskmod.load(Path(row["source"]) if row["form"] == "folder" else onefile.unpack(Path(row["source"])), origin="added").spec.get("needs"))
+        except (needsmod.NeedsError, taskmod.TaskError, onefile.OneFileError) as e:
+            return _refuse(422, str(e))
+        for n in wanted:
+            key = (rid, n["id"])
+            if needsmod.cached(n) or FETCHES.get(key, {}).get("fetching"):
+                continue
+            FETCHES[key] = {"fetching": True, "done": 0, "total": None, "error": None}
+
+            def run(n=n, key=key):
+                def prog(d, t):
+                    FETCHES[key].update(done=d, total=t)
+                try:
+                    needsmod.fetch(n, prog)
+                    FETCHES.pop(key, None)
+                except needsmod.NeedsError as e:
+                    FETCHES[key] = {"fetching": False, "done": 0, "total": None, "error": str(e)}
+            threading.Thread(target=run, daemon=True, name=f"needs-{key[1]}").start()
+        return JSONResponse(await bg(dock.row, rid), status_code=202)
 
     @app.get("/api/rooms/{room_id}/proof")
     async def room_proof(room_id: str):

@@ -28,6 +28,8 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from . import needs as _needs
+
 TASK_DIR = Path(__file__).parent / "calibration" / "calibrate"
 MARK = re.compile(r"@@HC-CALIB (\S+) (\d+)")
 STEPS = ["commands", "shell_loop", "shell_functions", "python_cpu", "command_writes", "own_writes", "pytest",
@@ -236,7 +238,8 @@ def _plain(task, images: dict, work: Path) -> dict:
     (work / run_id).mkdir(parents=True)
     trace = EventLog(work / run_id / "trace.jsonl", run_id)
     sb = Sandbox(run_id, images["task"], trace, resources=dict(task.resources), network_mode="offline",
-                 base_image=images["base"], env=task.spec.get("env", {}), run_dir=work / run_id)
+                 base_image=images["base"], env=task.spec.get("env", {}), run_dir=work / run_id,
+                 needs=_needs.mounts(task.needs))
     try:
         sb.start()
         sb.write_file(PROMPT_PATH, task.prompt.encode(), actor="harness")

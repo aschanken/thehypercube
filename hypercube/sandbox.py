@@ -76,8 +76,10 @@ class Sandbox:
                  env: dict[str, str] | None = None, run_dir: Path | None = None,
                  kit_image: str | None = None, agent_allow: list[str] | None = None,
                  relays: list[dict] | None = None,
-                 labels: dict[str, str] | None = None, agent_dir: str | None = None, hostname: str | None = None):
+                 labels: dict[str, str] | None = None, agent_dir: str | None = None, hostname: str | None = None,
+                 needs: list[tuple[str, str]] | None = None):
         self.run_id = run_id
+        self.needs = needs or []      # (host folder, path in the room): fetched tools, read-only (needs.py)
         self.image = image
         self.trace = trace
         self.resources = resources
@@ -149,7 +151,8 @@ class Sandbox:
                 *(x for k, v in self.labels.items() for x in ("--label", f"{k}={v}")),
                 "--network", self.net, "--network-alias", "sandbox",
                 *limit_args(self.resources.get("cpus", 2), self.resources.get("memory", "2g"),
-                            self.resources.get("pids", 1024)), *kit]
+                            self.resources.get("pids", 1024)), *kit,
+                *(x for host, at in self.needs for x in ("-v", f"{host}:{at}:ro"))]
         for k, v in env.items():
             args += ["-e", f"{k}={v}"]
         args.append(self.image)

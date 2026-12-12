@@ -19,6 +19,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import needs as _needs
 from . import shots as shotsmod
 from . import task as taskmod
 from .sandbox import Sandbox
@@ -99,7 +100,7 @@ def rebuild(run_dir: Path, task, *, say=lambda *a: None) -> dict:
             return done("the room's image has changed since this run, so its start state cannot be rebuilt")
         sb = Sandbox(f"{run_dir.name}-re", images["task"], trace, resources=dict(task.resources),
                      network_mode="offline", services=services, base_image=images["base"],
-                     env=task.spec.get("env", {}), run_dir=work)
+                     env=task.spec.get("env", {}), run_dir=work, needs=_needs.mounts(task.needs))
         sb.start()
         if task.fixtures_dir.exists():
             sb.copy_in(task.fixtures_dir, "/workspace")

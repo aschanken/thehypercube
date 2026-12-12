@@ -122,3 +122,23 @@ files:
 3. The hidden file the grader uses is under `grader/`, not `fixtures/`.
 4. `solve.sh` solves it; at least one decoy fails; a do-nothing run scores 0.
 5. No tabs in the YAML; every text is a `|` block.
+
+## A tool too big for the zip: `needs`
+
+If the room depends on a large tool (Ghidra, a JDK, a toolchain), do not put it in the file. List it in the top-level
+fields, with the exact release URL and its SHA-256:
+
+```yaml
+needs:
+  - id: ghidra            # appears read-only in the room at /opt/needs/ghidra
+    url: https://github.com/NationalSecurityAgency/ghidra/releases/download/<tag>/<file>.zip
+    sha256: "<the 64 hex characters of that file>"
+    unpack: zip           # zip, tar or file
+    strip: 1              # leading folders to drop while unpacking (the release's top folder)
+```
+
+Rules: https only, from github.com (or a host the person adds to `HC_NEEDS_HOSTS`); the hash is mandatory and a
+mismatch refuses the download. The person approves the download once on the room's crate in the Dock; it is then
+cached on the host and shared by every room that lists the same bytes. The room itself never goes online. Tools that
+need a runtime (a JDK) must list it as another need, or the grader and solve script must call it by its path under
+`/opt/needs/`. Never invent a hash: if you cannot read it from the release page, say so and leave the person to fill it in.

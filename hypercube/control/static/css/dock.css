@@ -245,3 +245,12 @@
 }
 @media (prefers-reduced-motion: reduce) { .hatch-doors i, .hatch-icon { transition: none; } .crate-slot.is-docked > .crate, .crate-slot.is-fresh > .crate, .gate.is-fresh, .gate.is-work, .crate-ask { animation: none; } }
 .warden-say code, .warden-judge code, .finding-text code { font: 500 .82em var(--f-mono); padding: 0 3px; background: var(--panel-3); overflow-wrap: anywhere; }
+
+/* tools a room depends on: downloaded once on the host after the person approves */
+.crate-needs { display: grid; gap: var(--s-2, 8px); padding: var(--s-3, 12px); border: 1px dashed var(--line, currentColor); border-radius: 4px; }
+.crate-needs-say { margin: 0; font-size: var(--t-13); overflow-wrap: anywhere; }
+.crate-needs ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.crate-needs li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: var(--t-13); min-width: 0; }
+.crate-needs li span, .crate-needs li i { overflow-wrap: anywhere; min-width: 0; }
+.crate-needs li i { font-style: normal; margin-left: auto; }
+.crate-needs li i.is-bad { color: var(--fail); }

@@ -23,6 +23,16 @@
         "max_commands": {"type": "integer", "minimum": 1}
       }
     },
+    "needs": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "url", "sha256"],
+        "properties": {
+          "id": {"type": "string"}, "url": {"type": "string"}, "sha256": {"type": "string"},
+          "unpack": {"enum": ["zip", "tar", "file"]}, "strip": {"type": "integer"}
+        }
+      }
+    },
     "resources": {
       "type": "object", "additionalProperties": false,
       "properties": {
