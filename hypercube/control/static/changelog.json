@@ -2,6 +2,13 @@
  "scheme": "0.MINOR.PATCH: a merged change that adds something raises MINOR; a fix raises PATCH. One entry per merged pull request, newest first.",
  "entries": [
   {
+   "version": "0.56.0",
+   "date": "2026-12-12",
+   "pr": 77,
+   "kind": "feature",
+   "title": "A Ghidra room: read a lock's foreign firmware, proven on the real downloads"
+  },
+  {
    "version": "0.55.0",
    "date": "2026-12-12",
    "pr": 76,

@@ -141,4 +141,6 @@ Rules: https only, from github.com (or a host the person adds to `HC_NEEDS_HOSTS
 mismatch refuses the download. The person approves the download once on the room's crate in the Dock; it is then
 cached on the host and shared by every room that lists the same bytes. The room itself never goes online. Tools that
 need a runtime (a JDK) must list it as another need, or the grader and solve script must call it by its path under
-`/opt/needs/`. Never invent a hash: if you cannot read it from the release page, say so and leave the person to fill it in.
+`/opt/needs/`. A `tar` may hold symbolic links only when they are relative and stay inside it (a JDK's do); a `zip`
+may hold none. Environment variables the tool wants (`JAVA_HOME`) go in the top-level `env:` map. A whole room built
+this way is in the repository at `examples/rooms/ghidra-foreign-lock`. Never invent a hash: if you cannot read it from the release page, say so and leave the person to fill it in.
