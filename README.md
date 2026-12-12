@@ -846,7 +846,9 @@ series stay comparable; `added` means every proven added room.
 prompt under `prompt: |`, and every other file under `files:`. `hypercube room new <id> --one-file` starts one,
 `hypercube room pack <id>` and `hypercube room unpack <id>` convert between the forms, and nothing is lost: binary
 files are carried as base64, modes and empty folders are kept, and both forms have the same seal hash. Symlinks are
-refused, and a one-file room is at most 2 MB.
+refused, and a one-file room is at most 2 MB. The Dock also takes a `.zip` of a room folder (or of one `.room.yaml`):
+it is unpacked in memory, every path checked, and installed like a pasted room. An LLM can be handed
+[docs/making-a-room-file.md](docs/making-a-room-file.md) to produce either.
 
 **The Dock.** The control room's Dock page takes a dropped or pasted room file, shows the paper gates at once,
 and its Install button proves the room in the cube. It lists everything in the rooms folder, installed or not,
