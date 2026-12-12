@@ -49,7 +49,8 @@ function TopBar({ tab }) {
   useLayoutEffect(() => {
     const el = nav.current; if (!el) return undefined;
     const put = () => { const a = el.querySelector('.is-here'); el.classList.toggle('has-index', !!a); if (a) { el.style.setProperty('--nav-at', `${a.offsetLeft}px`); el.style.setProperty('--nav-w', `${a.offsetWidth}px`); } };
-    put(); requestAnimationFrame(() => el.classList.add('is-riding'));       // placed first, then it rides document.fonts?.ready.then(put);
+    put(); requestAnimationFrame(() => el.classList.add('is-riding'));       // placed first, then it rides
+    document.fonts?.ready.then(put);                                          // the words weigh something else once the face has loaded
     const ro = new ResizeObserver(put); ro.observe(el);
     return () => ro.disconnect();
   }, [tab]);
@@ -119,7 +120,7 @@ function App() {
     <main id="main" class=${`view view--${world}`} key=${route.path}>
       ${bootError.value ? html`<${Fault} error=${bootError.value} retry=${() => { bootError.value = null; boot(); }} />` : !s ? html`<${Loading} what="Waking the mechanism" />` : hit ? html`<${Guard} key=${route.path}>${hit.el()}<//>` : html`<${Fault} error=${`There is no room at ${route.path}`} />`}
     </main>
-    <div id="hatch" class="hatch" data-state="idle" aria-hidden="true"><div class="hatch-leaf hatch-leaf--l"><b>${doorSays.value.slice(0, Math.ceil(doorSays.value.length / 2))}</b></div><div class="hatch-leaf hatch-leaf--r"><b>${doorSays.value.slice(Math.ceil(doorSays.value.length / 2))}</b></div></div>
+    <div id="hatch" class="pagedoor" data-state="idle" aria-hidden="true"><div class="pagedoor-leaf pagedoor-leaf--l"><b>${doorSays.value.slice(0, Math.ceil(doorSays.value.length / 2))}</b></div><div class="pagedoor-leaf pagedoor-leaf--r"><b>${doorSays.value.slice(Math.ceil(doorSays.value.length / 2))}</b></div></div>
     ${hit?.tab !== 'airlock' && html`<${Rail} tab=${hit?.tab} dial=${!!s?.signed_in} />`}
     ${s?.signed_in && hit?.tab !== 'airlock' && html`<${Dispatch} />`}
     <div class="notices" role="status" aria-live="polite">${notices.value.map((n) => html`<div key=${n.id} class=${cx('notice', n.tone && `notice--${n.tone}`)}><a href=${n.href} onClick=${() => dismiss(n.id)}>${n.text}</a><button type="button" class="iconbtn" aria-label="Dismiss" onClick=${() => dismiss(n.id)}><${Icon} name="x" size=${12} /></button></div>`)}</div></div>`;

@@ -13,10 +13,11 @@ import { html, cx, useRef, useEffect, useMemo, useState, reducedMotion } from '.
 import { lattice } from '../lib/lattice.js';
 import { createScene } from '../lib/cubescene.js';
 import { play } from '../lib/sound.js';
-import { onPulse } from '../lib/store.js';
+import { onPulse, rooms as roomStore } from '../lib/store.js';
 import { Icon, Numeral } from './ui.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const LEAD = 60;                   // ms a room has been riding out when the page is changed and the shell's door starts to shut
 const SHUFFLE = 'hc.shuffle';      // the one thing the structure remembers: whether its idle shuffle was switched off
 const remembered = () => { try { return localStorage.getItem(SHUFFLE) !== 'off'; } catch { return true; } };
 // The annex: added rooms, bolted onto the structure's left flank after it was built, a column at a time, the lower
@@ -33,11 +34,11 @@ function flood(rect, go) {
   document.body.appendChild(el);
   const leave = () => {
     removeEventListener('hashchange', leave); clearTimeout(timer);
-    const out = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, easing: 'linear', fill: 'forwards' }); out.finished.then(() => el.remove(), () => el.remove());
+    const out = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'linear', fill: 'forwards' }); out.finished.then(() => el.remove(), () => el.remove());
   };
   let timer = 0;
   const arrive = () => { addEventListener('hashchange', leave); timer = setTimeout(leave, 600); go(); };
-  el.animate([{ clipPath: `inset(${rect.top}px ${vw - rect.left - rect.width}px ${vh - rect.top - rect.height}px ${rect.left}px)` }, { clipPath: 'inset(0px 0px 0px 0px)' }], { duration: 380, easing: 'cubic-bezier(.65, 0, .15, 1)', fill: 'forwards' }).finished.then(arrive, arrive);
+  el.animate([{ clipPath: `inset(${rect.top}px ${vw - rect.left - rect.width}px ${vh - rect.top - rect.height}px ${rect.left}px)` }, { clipPath: 'inset(0px 0px 0px 0px)' }], { duration: 260, easing: 'cubic-bezier(.65, 0, .15, 1)', fill: 'forwards' }).finished.then(arrive, arrive);
 }
 
 // clocks: {room id: how much of its clock an occupied room has spent, 0 to 1}.  spot: the room ids to leave lit, or
@@ -59,20 +60,25 @@ export function Structure({ rooms, order, docked = [], next = [], lamp, hot, onH
     if (!r) return false;
     const to = live.current.href(r);
     if (e && (e.metaKey || e.ctrlKey || e.shiftKey)) { window.open(to, '_blank', 'noopener'); return true; }
-    if (s.opening) return true;
+    if (s.opening) { s.opening.go(); return true; }      // pressed again while it plays: straight in
     if (!sc || reducedMotion() || !sc.seen) { location.hash = to; return true; }
     // The shell has a hatch of its own for going into a room (lib/travel.js, the #hatch element): two leaves with
-    // the room's number across them, which drive shut over the page and open on the room. The room's hatch comes
-    // to stand on the line where those leaves meet, still shut, and the shell's door closes over it. Without that
-    // door the room's own hatch opens and its light takes the page.
+    // the room's number across them, which drive shut over the page and open on the room. Nothing queues in
+    // front of that door: the room rides out and the eye sets off for its hatch, and the page is changed while
+    // it is still on its way, so the leaves shut over the move. Without that door the room's own hatch opens and
+    // its light takes the page. Any key or a second press while this plays goes straight in.
     const door = !!document.getElementById('hatch');
-    s.opening = id; play('servo');
-    sc.present(id, face, { centre: door ? document.documentElement.clientWidth / 2 : null, light: !door }).then((rect) => {
-      if (!s.alive) return;
-      if (!rect || door) { location.hash = to; if (!rect) s.opening = null; }
-      else { play('hatch'); flood(rect, () => { location.hash = to; }); }
-      setTimeout(() => { if (s.alive) { s.opening = null; scene.current?.release(); } }, 1500);      // still here: it was not a way out after all
-    });
+    const rect = sc.present(id, face, { centre: door ? document.documentElement.clientWidth / 2 : null, light: !door });
+    if (!rect) { location.hash = to; return true; }
+    let went = false, timer = 0;
+    const skip = (ev) => { if (ev.type !== 'keydown' || !(ev.metaKey || ev.ctrlKey || ev.altKey || ['Shift', 'Tab'].includes(ev.key))) go(); };
+    const done = () => { clearTimeout(timer); removeEventListener('keydown', skip, true); removeEventListener('pointerdown', skip, true); };
+    const go = () => { if (went) return; went = true; done(); location.hash = to; };
+    s.opening = { id, go, done };
+    play('servo');
+    timer = setTimeout(() => { if (!s.alive) return; if (door) go(); else { play('hatch'); flood(rect, go); } }, door ? LEAD : 170);
+    setTimeout(() => { if (s.alive && s.opening?.go === go) { addEventListener('keydown', skip, true); addEventListener('pointerdown', skip, true); } }, 0);      // not the press that started it
+    setTimeout(() => { if (s.alive && s.opening?.go === go) { done(); s.opening = null; scene.current?.release(); } }, 1500);      // still here: it was not a way out after all
     return true;
   };
   if (opener) opener.current = (id) => (flat || reducedMotion() || !scene.current?.seen ? false : open(id));
@@ -94,7 +100,7 @@ export function Structure({ rooms, order, docked = [], next = [], lamp, hot, onH
     if (!sc) { setFlat(true); return undefined; }
     scene.current = sc;
     const fail = () => setFlat(true); canvas.current.addEventListener('scenefail', fail);
-    return () => { s.alive = false; sc.destroy(); scene.current = null; };
+    return () => { s.alive = false; s.opening?.done(); s.opening = null; sc.destroy(); scene.current = null; };
   }, []);
 
   const place = (id, at, ms) => scene.current?.place(id, at, ms);
@@ -249,20 +255,33 @@ ${!reducedMotion() && html`<button type="button" class=${cx('toolbtn', shuffling
 }
 
 // One room out of the structure, turning on its rails: how a dossier shows the room from outside. Its light
-// says the same thing as on the cube page. Without WebGL 2 there is nothing to show, and nothing is shown.
+// says the same thing as on the cube page; an occupied room stands with its hatches open. Round it is a ring of
+// studs, one for each of its traps, the lethal ones larger and red. Pointing at a trap in the dossier's list
+// (anything with the class `trap`, in the order the room lists its traps) makes its stud burn; pressing the room
+// holds its hatches open; it leans to the pointer. Without WebGL 2 there is nothing to show, and nothing is shown.
 const SPECIMEN = { live: 'amber: a subject is inside', pass: 'lit: a subject got out', fail: 'red: nobody has got out', off: 'dark: nobody has been in' };
 export function Specimen({ id, label, state = 'off' }) {
   const canvas = useRef(), scene = useRef(null), [flat, setFlat] = useState(false);
+  const checks = roomStore.value.find((r) => r.id === id)?.checks || [], lethal = checks.filter((c) => c.required).length, shape = checks.map((c) => (c.required ? 'L' : '.')).join('');
   useEffect(() => {
-    const sc = createScene(canvas.current, { still: reducedMotion(), spin: reducedMotion() ? 0 : 0.00017, solo: true });
+    const cv = canvas.current, sc = createScene(cv, { still: reducedMotion(), spin: reducedMotion() ? 0 : 0.00017, solo: true });
     if (!sc) { setFlat(true); return undefined; }
-    const fail = () => setFlat(true); canvas.current.addEventListener('scenefail', fail);
+    const fail = () => setFlat(true); cv.addEventListener('scenefail', fail);
     sc.frame({ W: 1, H: 1, D: 1, docks: [] }); sc.rooms([{ id, label, kind: 'room' }]); sc.place(id, [0, 0, 0]); sc.look(id, state);
     scene.current = sc;
-    return () => { scene.current = null; sc.destroy(); };
+    // pressed, its hatches stand open; let go, they shut
+    const down = () => sc.press(true), up = () => sc.press(false);
+    // which trap is pointed at, by its place among the traps listed on the page
+    const at = (e) => { const li = e.target?.closest?.('.trap'); sc.flare(li ? [...li.parentElement.querySelectorAll(':scope > .trap')].indexOf(li) : -1); };
+    const away = (e) => { if (!e.relatedTarget?.closest?.('.trap')) sc.flare(-1); };
+    const wires = [[cv, 'pointerdown', down], [window, 'pointerup', up], [window, 'pointercancel', up], [document, 'pointerover', at], [document, 'focusin', at], [document, 'pointerout', away], [document, 'focusout', away]];
+    wires.forEach(([on, type, fn]) => on.addEventListener(type, fn));
+    return () => { scene.current = null; wires.forEach(([on, type, fn]) => on.removeEventListener(type, fn)); sc.destroy(); };
   }, [id, label]);
   useEffect(() => { scene.current?.look(id, state); }, [state]);
+  useEffect(() => { scene.current?.studs(checks.map((c) => ({ lethal: !!c.required }))); }, [id, label, shape]);
   return html`<figure class=${cx('specimen', flat && 'is-flat')} aria-hidden=${flat ? 'true' : undefined}>
-    <canvas ref=${canvas} tabindex="0" role="img" aria-label=${`Room ${label} seen from outside, ${SPECIMEN[state] || SPECIMEN.off}. Drag or use the arrow keys to turn it.`}></canvas>
+    <canvas ref=${canvas} tabindex="0" role="img" aria-label=${`Room ${label} seen from outside, ${SPECIMEN[state] || SPECIMEN.off}${checks.length ? `, ringed by its ${checks.length} traps` : ''}. Drag or use the arrow keys to turn it; press it to open its hatches.`}></canvas>
+    ${checks.length > 0 && html`<span class="specimen-traps">${checks.length} trap${checks.length > 1 ? 's' : ''}${lethal ? html` · <b>${lethal} lethal</b>` : ''}</span>`}
     <figcaption><i class=${`swatch swatch--${state}`}></i><span>${SPECIMEN[state] || SPECIMEN.off}</span></figcaption></figure>`;
 }

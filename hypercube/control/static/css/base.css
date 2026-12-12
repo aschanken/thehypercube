@@ -93,6 +93,8 @@ a.livechip.is-idle:hover { border-color: var(--seam-2); }
   .topbar-right:has(.is-lost) > .livechip--claude, .topbar-right:has(.is-lost) > .iconbtn[aria-label^="Browser notifications"], .topbar-right:has(.is-lost) > .livechip--run b { display: none; }
   .topbar-right { overflow: hidden; } .topbar-right > .livechip--run { min-width: 44px; }
   .stencil { font-size: var(--t-28); }
+  /* a room's wall is ruled across only: on a narrow page an upright rule lands in the middle of the words */
+  .view--room { background-image: linear-gradient(var(--seam) 1px, transparent 1px); background-size: 100% 320px; background-position: 0 -1px; }
 }
 @media (max-width: 350px) { .rail-key { letter-spacing: .02em; } .topbar-right:has(.livechip--run) > .livechip--claude span { display: none; } }
 @media (prefers-reduced-motion: reduce) {

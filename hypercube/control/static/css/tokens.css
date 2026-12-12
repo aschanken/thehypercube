@@ -26,7 +26,7 @@
   --e-slide: cubic-bezier(.65, 0, .15, 1);   /* a room or panel travelling on a rail */
   --e-latch: cubic-bezier(.2, 0, 0, 1);      /* a bolt driving home */
   --d-latch: 120ms; --d-slide: 420ms; --d-iris: 560ms;
-  --d-travel: 380ms;                         /* a page travelling to the next along a rail (css/shell.css) */
+  --d-travel: 260ms;                         /* a page travelling to the next along a rail (css/shell.css): quick, and at rest when it stops */
 
   /* MACHINE */
   --bg: #0b0e10; --bg-2: #080a0c; --panel: #12161a; --panel-2: #181d21; --panel-3: #20262b;

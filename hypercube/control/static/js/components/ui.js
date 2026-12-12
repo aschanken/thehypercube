@@ -67,7 +67,9 @@ export const Plate = ({ title, meta, actions, class: c, children, tag = 'section
     ${children}
   <//>`;
 
-export const Stat = ({ label, value, unit, sub, tone }) => html`<div class=${cx('stat', tone && `stat--${tone}`)}><div class="label">${label}</div><div class="stat-value">${typeof value === 'string' || typeof value === 'number' ? html`<${Roll} text=${value} />` : value}${unit && html`<span class="stat-unit">${unit}</span>`}</div>${sub && html`<div class="stat-sub">${sub}</div>`}</div>`;
+// A figure on a plate. `roll` is for a tally that is a counter (rooms done, rooms cleared): it rolls up once. A
+// clock, a cost or anything that changes while it is read is printed plainly, so it is never mid-roll.
+export const Stat = ({ label, value, unit, sub, tone, roll }) => html`<div class=${cx('stat', tone && `stat--${tone}`)}><div class="label">${label}</div><div class="stat-value">${roll && (typeof value === 'string' || typeof value === 'number') ? html`<${Roll} text=${value} />` : value}${unit && html`<span class="stat-unit">${unit}</span>`}</div>${sub && html`<div class="stat-sub">${sub}</div>`}</div>`;
 
 export const Chip = ({ children, on, tone, onClick, title, ...rest }) => onClick
   ? html`<button type="button" class=${cx('chip', on && 'is-on', tone && `chip--${tone}`)} aria-pressed=${on == null ? undefined : String(!!on)} onClick=${onClick} title=${title} ...${rest}>${children}</button>`
