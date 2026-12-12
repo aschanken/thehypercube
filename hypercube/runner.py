@@ -285,6 +285,15 @@ def usage_of(reported: dict, run_dir: Path) -> dict:
     return out
 
 
+def _needs_mounts(task: Task) -> list[tuple[str, str]]:
+    """The room's fetched tools (needs.py) as mounts; refuses before anything starts when one is not downloaded."""
+    from . import needs
+    try:
+        return needs.mounts(task.needs)
+    except needs.NeedsError as e:
+        raise RuntimeError(str(e)) from None
+
+
 def _room_names(adapter: Adapter, task: Task) -> dict:
     """Console mode's room is named like any machine (observe v3): its hostname is the room's id."""
     if adapter.name != "console":
@@ -375,7 +384,7 @@ def run(task: Task, adapter: Adapter, *, keep: bool = False, runs_dir: Path | No
         sb = Sandbox(run_id, images["task"], trace, resources=resources,
                      network_mode=task.network["mode"], allow_hosts=task.network["allow"],
                      services=services, base_image=images["base"], env=task.spec.get("env", {}), run_dir=run_dir,
-                     **adapter.sandbox_options(), **_room_names(adapter, task))
+                     needs=_needs_mounts(task), **adapter.sandbox_options(), **_room_names(adapter, task))
         sb.start()
         if task.fixtures_dir.exists():
             sb.copy_in(task.fixtures_dir, "/workspace")

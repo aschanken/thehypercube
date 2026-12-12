@@ -69,6 +69,11 @@ class Task:
         return {"mode": "offline", "allow": [], **self.spec.get("network", {})}
 
     @property
+    def needs(self) -> list[dict]:
+        from .needs import check
+        return check(self.spec.get("needs"))
+
+    @property
     def watch(self) -> list[str]:
         return self.spec.get("watch", ["/workspace"])
 

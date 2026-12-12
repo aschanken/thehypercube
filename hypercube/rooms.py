@@ -522,7 +522,12 @@ def gate_shape(room: Room) -> Gate:
         other = next((i for num, i in _declared_numbers_all() if num == n and i != t.id), None)
         if other:
             return _fail(g, f"room number {n} is taken by {other}", f"set `room: {next_number()}` in task.yaml (a free number)")
-    g.detail = f"task.yaml loads; {len(t.grading['checks'])} checks"
+    from . import needs as needsmod
+    try:
+        wants = needsmod.check(t.spec.get("needs"))
+    except needsmod.NeedsError as e:
+        return _fail(g, str(e), "fix `needs:` in task.yaml: each need is {id, url, sha256, unpack, strip}")
+    g.detail = f"task.yaml loads; {len(t.grading['checks'])} checks" + (f"; needs {', '.join(n['id'] for n in wants)}" if wants else "")
     return g
 
 

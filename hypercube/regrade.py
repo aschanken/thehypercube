@@ -13,6 +13,7 @@ import shlex
 import time
 from pathlib import Path
 
+from . import needs as _needs
 from . import checkpoints as cpmod
 from . import docker as dk
 from . import runner, snapshot
@@ -81,7 +82,7 @@ def open_room(man: dict, task, out: Path, trace: EventLog, rid: str,
     services = [{**s, "image": images["services"][s["name"]]} for s in task.spec.get("services", [])]
     sb = Sandbox(rid, image, trace, resources=man.get("resources") or task.resources,
                  network_mode=task.network["mode"], allow_hosts=task.network["allow"], services=services,
-                 base_image=images["base"], env=task.spec.get("env", {}), run_dir=out, labels=labels)
+                 base_image=images["base"], env=task.spec.get("env", {}), run_dir=out, labels=labels, needs=_needs.mounts(task.needs))
     try:
         sb.start()
         if task.fixtures_dir.exists():

@@ -596,3 +596,73 @@ def test_a_zip_that_could_harm_is_refused_before_anything_is_written(dock):
         assert r.status_code in (413, 422) and words in r.json()["error"], (words, r.status_code, r.json())
     after = sorted(p.name for p in settings.rooms_dir.iterdir()) if settings.rooms_dir.exists() else []
     assert after == before
+
+
+# ---------------- needs: tools a room depends on, fetched once after approval ----------------
+def _fake_web(monkeypatch, body: bytes):
+    import io
+    import urllib.request
+
+    class Resp(io.BytesIO):
+        headers = {"content-length": str(len(body))}
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    class Opener:
+        def open(self, req, timeout=None): return Resp(body)
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *h: Opener())
+
+
+def _need(body: bytes, **kw) -> dict:
+    import hashlib
+    return {"id": "ghidra", "url": "https://github.com/x/y/releases/download/1/g.zip",
+            "sha256": hashlib.sha256(body).hexdigest(), "unpack": "zip", "strip": 1, **kw}
+
+
+def test_needs_are_validated_fetched_hash_checked_and_unpacked_safely(tmp_path, monkeypatch):
+    from hypercube import needs
+    monkeypatch.setenv("HC_NEEDS_DIR", str(tmp_path / "cache"))
+    body = _zip({"g-1/bin/run": "#!/bin/sh\n", "g-1/lib/a.txt": "a"}, {"g-1/bin/run": 0o755})
+    good = _need(body)
+    assert needs.check([good])[0]["id"] == "ghidra"
+    for bad, words in (({**good, "url": "http://github.com/x"}, "https"),
+                       ({**good, "url": "https://evil.example/x"}, "not an allowed"),
+                       ({**good, "sha256": "abc"}, "sha256"),
+                       ({**good, "id": "../x"}, "id"),
+                       ({**good, "unpack": "rar"}, "unpack")):
+        with pytest.raises(needs.NeedsError, match=words):
+            needs.check([bad])
+    assert not needs.cached(good)
+    with pytest.raises(needs.NeedsError, match="not been downloaded"):
+        needs.mounts([good])
+    _fake_web(monkeypatch, b"wrong bytes")
+    with pytest.raises(needs.NeedsError, match="hash"):
+        needs.fetch(good)
+    assert not any((tmp_path / "cache").iterdir())          # nothing half-done is kept
+    _fake_web(monkeypatch, body)
+    got = needs.fetch(good)
+    assert (got / "bin" / "run").read_bytes() == b"#!/bin/sh\n" and os.access(got / "bin" / "run", os.X_OK)
+    assert needs.mounts([good]) == [(str(got), "/opt/needs/ghidra")]
+    evil = _zip({"../escape": "x"})
+    _fake_web(monkeypatch, evil)
+    with pytest.raises(needs.NeedsError, match="'..'"):
+        needs.fetch(_need(evil, strip=0))
+
+
+def test_a_room_with_needs_is_proved_only_after_the_download_is_approved(dock, tmp_path, monkeypatch):
+    c, app = dock
+    monkeypatch.setenv("HC_NEEDS_DIR", str(tmp_path / "cache"))
+    body = _zip({"g/tool": "x"})
+    n = _need(body)
+    text = room_text("uses-a-tool", f"needs:\n  - {{id: ghidra, url: \"{n['url']}\", sha256: \"{n['sha256']}\", unpack: zip, strip: 1}}\n")
+    row = c.post("/api/rooms", json={"text": text}).json()
+    assert row["paper"]["ok"], row["paper"]
+    assert [x["cached"] for x in row["needs"]] == [False]
+    r = c.post("/api/rooms/uses-a-tool/prove")
+    assert r.status_code == 409 and r.json()["needs"] == ["ghidra"]
+    _fake_web(monkeypatch, body)
+    assert c.post("/api/rooms/uses-a-tool/needs").status_code == 202
+    until(lambda: c.get("/api/rooms/uses-a-tool").json()["needs"][0]["cached"], "the download")
+    bad = room_text("bad-need", "needs:\n  - {id: x, url: \"http://nope\", sha256: \"00\"}\n")
+    row = c.post("/api/rooms", json={"text": bad}).json()
+    assert not row["paper"]["ok"] and "https" in row["paper"]["gates"][0]["detail"]

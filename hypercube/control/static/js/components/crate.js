@@ -134,6 +134,12 @@ export function Crate({ row, kind = 'room', onChanged, onInstalled }) {
     return undefined;
   }, [job, shown]);
 
+  // tools the room depends on (task.yaml needs:): fetched on the host once the person approves, never by the room
+  const needs = row.needs || [], waiting = needs.filter((n) => !n.cached), fetching = waiting.some((n) => n.fetching);
+  useEffect(() => { if (!fetching) return undefined; const t = setInterval(() => onChanged?.(), 1200); return () => clearInterval(t); }, [fetching]);
+  const approve = () => act.run(async () => { await api.approveNeeds(id); play('latch'); onChanged?.(); });
+  const host = (u) => { try { return new URL(u).host; } catch { return u; } };
+  const mb = (b) => `${(b / 1048576).toFixed(b > 1e7 ? 0 : 1)} MB`;
   const install = () => act.run(async () => { const j = await api.install(kind, id); setLast(null); setShown(0); left.current = false; setJob(j); play('latch'); });
   const del = () => act.run(async () => { await api.remove(kind, id); setSure(null); onChanged?.(); });
 
@@ -174,10 +180,15 @@ export function Crate({ row, kind = 'room', onChanged, onInstalled }) {
     </div>
     ${gates.length || kind === 'room' ? html`<${GateStrip} gates=${gates} expect=${kind === 'room' ? [...PAPER, ...CUBE] : []} working=${working} say=${say} label=${`Gates of ${id}`} />` : html`<p class="gates-read">${say}</p>`}
     ${next && html`<${Next} text=${next} />`}
+    ${needs.length > 0 && html`<div class="crate-needs" aria-label="Tools this room needs">
+      <p class="crate-needs-say">${waiting.length ? `Needs ${waiting.length === 1 ? 'a download' : `${waiting.length} downloads`} before it can be proved. Approving fetches ${waiting.length === 1 ? 'it' : 'them'} once onto this machine; the room never goes online.` : 'Its tools are on this machine.'}</p>
+      <ul>${needs.map((n) => html`<li key=${n.id}><b>${n.id}</b> <span>${host(n.url)} · <code>${n.sha256.slice(0, 12)}</code></span> <i class=${cx(n.error && 'is-bad')}>${n.cached ? 'ready' : n.error ? n.error : n.fetching ? `${mb(n.done || 0)}${n.total ? ` of ${mb(n.total)}` : ''}` : 'not downloaded'}</i></li>`)}</ul>
+      ${waiting.length > 0 && html`<${Btn} kind="lamp" icon="download" disabled=${act.busy || fetching} onClick=${approve}>${fetching ? 'Downloading' : 'Approve download'}<//>`}
+    </div>`}
     <${Fail} text=${act.err} />
     ${sure === 'delete' ? html`<${Confirm} say=${html`Delete <b>${fileOf(row)}</b>? It is removed from the ${kind === 'room' ? 'rooms' : 'agents'} folder for good.`} act="Delete" busy=${act.busy} onYes=${del} onNo=${() => setSure(null)} />`
       : html`<footer class="crate-acts">
-        ${!active && html`<${Btn} kind=${row.broken || !paperOk ? undefined : 'lamp'} icon="arrow" disabled=${act.busy || !!row.broken || !paperOk} onClick=${install} title=${row.broken ? row.broken : !paperOk ? 'Its gates on paper must pass first' : kind === 'room' ? 'Prove it in the cube: build it, then the idle subject, the reference and every decoy' : 'Install it'}>${last ? 'Install again' : 'Install'}<//>`}
+        ${!active && html`<${Btn} kind=${row.broken || !paperOk ? undefined : 'lamp'} icon="arrow" disabled=${act.busy || !!row.broken || !paperOk || waiting.length > 0} onClick=${install} title=${row.broken ? row.broken : waiting.length ? 'Approve its downloads first' : !paperOk ? 'Its gates on paper must pass first' : kind === 'room' ? 'Prove it in the cube: build it, then the idle subject, the reference and every decoy' : 'Install it'}>${last ? 'Install again' : 'Install'}<//>`}
         ${active && html`<span class="crate-busy"><${Lamp} state=${sealed ? 'pass' : 'live'} pulse=${!sealed} />${sealed ? 'sealed' : job.state === 'working' || job.state === 'done' ? `${revealed.filter((g) => g.stage === 'cube' || CUBE.includes(g.id)).length} of ${CUBE.length} in the cube` : job.state}</span>`}
         ${kind === 'room' && !row.broken && html`<a class="link crate-read" href=${`#/room/${id}`}>Read it</a>`}
         <span class="crate-tools">

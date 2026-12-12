@@ -763,6 +763,8 @@ folder; it has no manifest.json, so it is not a run the archive can count.
 | variable | purpose |
 |---|---|
 | `HC_BASE_IMAGE` | base image (default `ubuntu:24.04`; a mirror such as `mirror.gcr.io/library/ubuntu:24.04` avoids Docker Hub limits) |
+| `HC_NEEDS_DIR` | where tools a room `needs:` are cached after you approve their download (default `~/.cache/hypercube/needs`) |
+| `HC_NEEDS_HOSTS` | comma-separated hosts a need may download from (default: github.com and its release hosts) |
 | `HC_BUILD_PROXY`, `HC_BUILD_CA` | for builds behind a proxy: the proxy URL and a CA bundle to trust while building |
 | `HC_TASKS_DIR`, `HC_RUNS_DIR` | where tasks and runs live (default `tasks/` and `runs/` in the repo) |
 | `HC_ROOMS_DIR` | where rooms you add live (default `local/rooms/` in the repo, git-ignored) |
@@ -848,7 +850,8 @@ prompt under `prompt: |`, and every other file under `files:`. `hypercube room n
 files are carried as base64, modes and empty folders are kept, and both forms have the same seal hash. Symlinks are
 refused, and a one-file room is at most 2 MB. The Dock also takes a `.zip` of a room folder (or of one `.room.yaml`):
 it is unpacked in memory, every path checked, and installed like a pasted room. An LLM can be handed
-[docs/making-a-room-file.md](docs/making-a-room-file.md) to produce either.
+[docs/making-a-room-file.md](docs/making-a-room-file.md) to produce either. A room whose tools are too big for a zip lists them under `needs:` (URL and SHA-256): the host
+downloads each once, after you approve it on the room's crate, and mounts it read-only at `/opt/needs/<id>`.
 
 **The Dock.** The control room's Dock page takes a dropped or pasted room file, shows the paper gates at once,
 and its Install button proves the room in the cube. It lists everything in the rooms folder, installed or not,

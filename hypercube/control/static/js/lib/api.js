@@ -138,6 +138,7 @@ const realApi = {
   // the Dock: added rooms, custom presets and agents. A room or an agent is addressed by its kind's route;
   // an agent's install is its own word where a room's is `prove`.
   dock: () => get('/api/dock'),
+  approveNeeds: (id) => send('POST', `/api/rooms/${encodeURIComponent(id)}/needs`),   // the person's click: fetch what the room lists
   addZip: (buf, replace) => send('POST', `/api/rooms/zip${replace ? '?replace=1' : ''}`, buf),   // a zip of a room: raw bytes
   addFile: (kind, text, replace) => send('POST', `/api/${kind}s`, { text, replace: !!replace }),
   // an agent's install may say where to try it and whether to build its kit first: {model_server?, build?}
