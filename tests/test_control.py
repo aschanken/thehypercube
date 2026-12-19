@@ -1204,7 +1204,7 @@ def test_long_names_and_untimed_actions_do_not_break_the_pages():
     assert "a.dur == null" in run and "link === 'missing'" in run
     ui = (static / "js" / "components" / "ui.js").read_text()
     assert "export const Name" in ui and "export const split" in ui
-    for page in ("app.js", "views/cube.js", "views/room.js", "components/archive/ledger.js", "components/archive/matrix.js"):
+    for page in ("components/occupant.js", "views/cube.js", "views/room.js", "components/archive/ledger.js", "components/archive/matrix.js"):
         assert "${Name}" in (static / "js" / page).read_text(), page
     base = (static / "css" / "base.css").read_text()
     assert ".topbar, .topbar a, .topbar button { white-space: nowrap; }" in base
@@ -1265,3 +1265,15 @@ def test_hold_popup_keeps_long_names_inside():
     assert "overflow-wrap: anywhere" in who
     bar = next(line for line in css.splitlines() if line.startswith(".holdbar-text {"))
     assert "minmax(0, 1fr)" in bar and "overflow-wrap: anywhere" in bar
+
+
+def test_the_occupied_room_plate_is_three_places_and_drops_the_helm():
+    """The occupied-room plate in the top bar: its room part opens the room, its name the campaign, and while a
+    campaign runs a latch (or, on a phone, pressing and holding) drops that campaign's helm under the bar."""
+    static = Path(__file__).resolve().parents[1] / "hypercube" / "control" / "static"
+    occ = (static / "js" / "components" / "occupant.js").read_text()
+    assert "#/room/${run.task}" in occ and "#/campaign/${camp.id}" in occ and "<${CampaignHelm}" in occ
+    assert "HOLD_MS" in occ and "onPointerDown" in occ and "onClickCapture" in occ
+    assert "export function CampaignHelm" in (static / "js" / "components" / "helm.js").read_text()
+    assert "<${Occupant} />" in (static / "js" / "app.js").read_text()
+    assert ".occupant-charge" in (static / "css" / "helm.css").read_text()

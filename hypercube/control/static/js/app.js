@@ -6,6 +6,7 @@ import { session, liveRuns, hold, boot, bootError, des, roomById, link, notices,
 import { soundOn, toggleSound } from './lib/sound.js';
 import { Mark, Icon, Lamp, Fault, Loading, Name } from './components/ui.js';
 import { HoldControl, HoldBar } from './components/hold.js';
+import { Occupant } from './components/occupant.js';
 import { Dispatch, openDispatch } from './components/dispatch.js';
 import { travel, course, doorSays } from './lib/travel.js';
 import { Version } from './components/changelog.js';
@@ -58,7 +59,7 @@ function TopBar({ tab }) {
     <span class="brandrow"><a class="brand" href="#/" aria-label="TheHypercube, home"><${Mark} /><span>TheHypercube</span></a><${Version} /></span>
     <nav aria-label="Main" ref=${nav}>${NAV.map(([id, href, name, short]) => html`<a href=${href} class=${cx(tab === id && 'is-here')} aria-current=${tab === id ? 'page' : undefined}>${short !== name ? html`<span class="nav-long">${name}</span><span class="nav-short" aria-hidden="true">${short}</span>` : name}</a>`)}<i class="nav-index" aria-hidden="true"></i></nav>
     <span class="topbar-right">
-      ${live.length ? html`<a class="livechip livechip--run" href=${`#/run/${live[0].run_id}`} title=${`Room ${des(live[0].task)} is occupied by ${live[0].label}${live.length > 1 ? `, and ${live.length - 1} more ${live.length > 2 ? 'rooms are' : 'room is'} occupied` : ''}`}><${Lamp} state="live" pulse /><span>room ${des(live[0].task)}</span><b><${Name} text=${live[0].label} tail=${12} title=${false} /></b>${live.length > 1 && html`<i class="livechip-more">+${live.length - 1}</i>`}</a>` : html`<span class="livechip is-idle"><${Lamp} state="off" /><span>idle</span></span>`}
+      <${Occupant} />
       ${s?.signed_in && html`<${HoldControl} />`}
       ${link.value === 'lost' && html`<span class="livechip is-lost" role="status" title="The connection to the server dropped. The page keeps trying; what you see may be stale."><${Lamp} state="fail" pulse /><span class="lost-long">reconnecting</span><span class="lost-short" aria-hidden="true">offline</span></span>`}
       ${s?.signed_in && html`<button type="button" class="qd-open" title="Go to a room, a subject, a campaign or a report" aria-label="Quick dispatch" onClick=${openDispatch}><span>go to</span><kbd>/</kbd></button>`}
