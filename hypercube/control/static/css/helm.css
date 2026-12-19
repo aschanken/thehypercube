@@ -91,3 +91,47 @@
 .verdict-called { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; font-size: var(--t-12); line-height: 1.4; color: var(--ink-2); } .verdict-called .icon { flex: none; align-self: center; }
 .verdict.is-called { border-style: dashed; }
 .outcome-called { padding: 2px 5px 1px; border: 1px dashed currentColor; font: 600 10px/1 var(--f-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
+
+/* --- the occupied-room plate in the top bar, and the helm it drops (components/occupant.js) ------------------
+   One lit plate, three places: the room, the campaign, and the latch that lets the helm down out of the bar. On a
+   phone there is no latch: the plate is pressed and held, and a band burns along its lower edge, the way an
+   occupied room's bay burns through its clock, until the helm drops. */
+.occupant { position: relative; gap: 0; padding: 0; align-items: stretch; touch-action: manipulation; }
+.livechip--run.occupant:hover { background: none; }
+.occupant > a, .occupant-latch { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 10px; transition: background var(--d-latch), color var(--d-latch);
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.occupant-room { flex: none; } .occupant-room:hover { color: var(--ink); }
+.occupant-name { flex: 0 1 auto; overflow: hidden; border-left: 1px solid color-mix(in srgb, var(--lamp) 38%, transparent); }
+.occupant > a:hover, .occupant-latch:hover { background: var(--lamp-wash); }
+.occupant > a:focus-visible, .occupant-latch:focus-visible { outline: 2px solid var(--lamp); outline-offset: -3px; }
+.occupant-latch { flex: none; padding: 0 7px; color: var(--lamp); border-left: 1px solid color-mix(in srgb, var(--lamp) 38%, transparent); }
+.occupant-latch .icon { transition: transform var(--d-slide) var(--e-slide); }
+.occupant.is-open { box-shadow: 0 0 0 1px var(--lamp), 0 0 20px -6px var(--lamp); }
+.occupant.is-open .occupant-latch { background: var(--lamp); color: var(--on-lamp); } .occupant.is-open .occupant-latch .icon { transform: rotate(180deg); }
+/* the stem the helm hangs from, under the latch */
+.occupant.is-open::after { content: ""; position: absolute; top: 100%; right: 12px; width: 2px; height: 12px; background: var(--lamp); }
+
+/* the band: empty at rest, burning across while the plate is held, gone the moment it is let go */
+.occupant-charge { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--lamp); box-shadow: 0 0 8px var(--lamp); transform: scaleX(0); transform-origin: left; pointer-events: none; }
+.occupant.is-charging { background: var(--lamp-wash); }
+.occupant.is-charging .occupant-charge { transform: scaleX(1); transition: transform var(--hold, 480ms) linear; }
+
+/* the helm, let down out of the bar like a shutter */
+.occupant-pop { position: absolute; right: -1px; top: calc(100% + 12px); z-index: 40; width: 420px; max-width: calc(100vw - 2 * var(--gutter)); max-height: calc(100vh - var(--bar) - 28px);
+  display: grid; grid-template-columns: minmax(0, 1fr); overflow: auto; overscroll-behavior: contain; white-space: normal; font-size: var(--t-14); color: var(--ink); cursor: auto;
+  background: var(--panel); box-shadow: 0 22px 44px -22px rgba(0, 0, 0, .9); animation: occupant-drop var(--d-slide) var(--e-slide) backwards; }
+.occupant-pop a, .occupant-pop button { white-space: normal; } .occupant-pop .helm-key, .occupant-pop .helm-name { white-space: nowrap; }
+.occupant-pop .helm { margin: 0; border-bottom: 0; }
+@keyframes occupant-drop { from { clip-path: inset(0 0 100% 0); transform: translateY(-10px); } to { clip-path: inset(0 -120px -120px -120px); } }
+.occupant-fold { display: flex; align-items: center; justify-content: center; gap: 8px; height: 36px; border: 1px solid var(--lamp); border-top: 1px solid var(--seam); background: var(--bg-2);
+  font: 600 var(--t-11)/1 var(--f-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); transition: color var(--d-latch), background var(--d-latch); }
+.occupant-fold:hover { color: var(--ink); background: var(--lamp-wash); }
+.occupant-fold kbd { display: inline-grid; place-items: center; height: 18px; padding: 0 5px; font: 600 10px/1 var(--f-mono); letter-spacing: 0; color: var(--ink-3); border: 1px solid var(--seam-2); border-bottom-width: 2px; }
+
+@media (max-width: 720px) {
+  .occupant-latch, .occupant.is-open::after, .occupant-fold kbd { display: none; }
+  .occupant > a { padding: 0 8px; }
+  .occupant-pop { position: fixed; left: var(--gutter); right: var(--gutter); top: calc(var(--bar) + 8px); width: auto; max-width: none; max-height: calc(100dvh - var(--bar) - var(--rail) - 16px); }
+  .occupant-fold { height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .occupant-pop { animation: none; } }

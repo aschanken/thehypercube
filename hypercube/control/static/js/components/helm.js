@@ -69,7 +69,7 @@ function Tail({ id }) {
     ${open && html`<pre class="helm-tail-text" ref=${box} tabindex="0">${text == null ? 'Reading…' : lines || 'No output yet.'}</pre>`}</div>`;
 }
 
-function CampaignHelm({ c, onHot }) {
+export function CampaignHelm({ c, onHot }) {
   const det = useAsync(() => api.campaign(c.id), [c.id]);
   const sig = `${c.status}/${c.resumes || 0}/${c.run_ids?.length}/${c.progress?.done}/${(c.current || []).map((x) => x.run_id + x.phase).join()}`;
   useEffect(() => { if (det.data) det.reload(); }, [sig]);

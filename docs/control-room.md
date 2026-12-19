@@ -88,6 +88,12 @@ picks them up again when it comes back.
 - **The top bar** marks the open tab with an index that rides along the bar to the tab you pick.
 - **On a phone** the tabs move to a rail along the bottom edge, in thumb's reach, with **Go to** as its last key;
   the top bar keeps the mark, the version, the occupied room, Hold and the sound switch.
+- **The occupied room** in the top bar is one plate with three places (`static/js/components/occupant.js`): the
+  lamp and `room 02` open the room, the name opens the campaign the subject is on (a bare run's name opens the
+  attempt), and, while a campaign is running, a latch at its end lets that campaign's helm down out of the bar:
+  Call time, Hold after, Hold now, Stop, the path and the console, on any page. On a phone there is no latch: press
+  and hold the plate, a band burns along its lower edge, and the helm drops when it is full. A short tap is an
+  ordinary tap. Escape, a press elsewhere or **Fold away** puts the helm back.
 - **Go to** (`/`, or the key in the bar) is a dial. Type a room's number or part of any name: the drums roll to
   the first match's number, the word under them says what it is (a room, a subject, a campaign, a page) or
   `occupied` when a subject is inside it now, and Enter goes there. Arrow keys move through the matches.
