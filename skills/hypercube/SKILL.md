@@ -25,8 +25,8 @@ Where a copy kept elsewhere and the repo disagree, the repo wins: follow it and 
   reach it needs a session started on the machine, in the folder the owner has approved.
 - **Don't change the install** from another project: don't pull, edit or restart the checkout; if something is broken,
   tell the owner what and where.
-- Before running anything, read in the repo: `CLAUDE.md`, `hypercube/control/static/guide.md`, and README sections
-  "Console mode" and "Harness diagnostics". Check the version with `git log -1 --oneline` in the checkout.
+- Before running anything, read in the repo: `CLAUDE.md`, `hypercube/control/static/guide.md`, and
+  `docs/agents-and-kits.md` ("Console mode in full") and `docs/diagnostics.md`. Check the version with `git log -1 --oneline` in the checkout.
 
 ## Campaign or run?
 
@@ -77,7 +77,7 @@ curl -s -X POST $BASE/api/campaigns -H 'content-type: application/json' -d '{
 `GET $BASE/api/presets` lists the launches the owner saved by name in the Launch bay: a `saved[]` entry's `config` is a
 whole launch without its note, so adding `notes` and posting it to `/api/campaigns` runs that preset.
 `$BASE/#/launch?preset=<name>` opens the Launch bay with it loaded.
-`GET $BASE/api/presets` also has `builtin[]`: the live presets the machine defines (README, "Live presets"), each on
+`GET $BASE/api/presets` also has `builtin[]`: the live presets the machine defines (`docs/presets.md`, "Live presets"), each on
 whatever model its server is serving (`served.model`, read at that moment); each `config` is ready to post, with empty
 `tasks`.
 `GET $BASE/api/campaigns/<id>` follows one; `POST $BASE/api/campaigns/<id>/stop` stops it. If you stop one, tell

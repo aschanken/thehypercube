@@ -711,7 +711,7 @@ def build_parser():
                            help="with --campaign: run only the attempts that campaign has no graded run for yet")
             r.add_argument("--attempt", type=int, metavar="I",
                            help="with --repeat N: run only attempt I of each task (set by the control room for experiments)")
-            c = r.add_argument_group("console mode (--agent console: the agent works inside the room; README, \"Console mode\")")
+            c = r.add_argument_group("console mode (--agent console: the agent works inside the room; docs/agents-and-kits.md)")
             c.add_argument("--agent-kit", metavar="NAME", help="the agent's kit, built with `hypercube kit` (or any image with an /opt/agent volume)")
             c.add_argument("--agent-dir", metavar="PATH", help="a harness folder on this machine (with a bin/ folder), mounted read-only at "
                            "/opt/agent instead of a kit, so a one-line change needs no image build. A development run: its manifest says "
@@ -720,7 +720,7 @@ def build_parser():
             c.add_argument("--agent-relay", action="append", metavar="PORT", help="forward model-host:PORT in the room to that port on this machine (or PORT=HOST:PORT)")
             c.add_argument("--agent-env", action="append", metavar="NAME[=VALUE]", help="a variable for the agent process only, such as an API key; a bare NAME is taken from this environment")
             c.add_argument("--console-size", metavar="COLSxROWS", help="the recorded terminal's size (default 120x36)")
-            d = r.add_argument_group("harness diagnostics (all off by default; README, \"Harness diagnostics\")")
+            d = r.add_argument_group("harness diagnostics (all off by default; docs/diagnostics.md)")
             d.add_argument("--diagnose", action="store_true",
                            help="turn on --checkpoints, --phases and --grader-detail together")
             d.add_argument("--checkpoints", action="store_true",

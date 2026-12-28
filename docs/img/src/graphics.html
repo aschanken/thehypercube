@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>TheHypercube: the drawings in the README and the docs</title>
+<!-- The drawings used by README.md and docs/. Each <section data-shot="name"> becomes docs/img/<name>.webp.
+     Colours and type are the control room's own tokens (hypercube/control/static/css/tokens.css).
+     Rebuild with: node docs/img/src/render.js (see docs/development.md). -->
+<link rel="stylesheet" href="../../../hypercube/control/static/css/tokens.css">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #050607; padding: 40px; display: grid; gap: 40px; justify-items: start; font-family: var(--f-ui); color: var(--ink); }
+  section { width: 1280px; position: relative; overflow: hidden; background: var(--bg);
+    background-image: linear-gradient(var(--seam) 1px, transparent 1px), linear-gradient(90deg, var(--seam) 1px, transparent 1px);
+    background-size: 64px 64px; background-position: -1px -1px; border: 1px solid var(--seam-2); }
+  section::before { content: ""; position: absolute; inset: 0; background: radial-gradient(120% 90% at 70% 40%, rgba(11,14,16,.55), rgba(11,14,16,.96) 75%); }
+  section > * { position: relative; }
+  .bolt { position: absolute; width: 9px; height: 9px; border: 1px solid var(--seam-2); background: var(--panel-3); }
+  .bolt.tl { left: 10px; top: 10px; } .bolt.tr { right: 10px; top: 10px; } .bolt.bl { left: 10px; bottom: 10px; } .bolt.br { right: 10px; bottom: 10px; }
+  .label { font: 600 15px/1 var(--f-ui); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-3); }
+  .stencil { font-family: var(--f-stencil); font-weight: 800; text-transform: uppercase; letter-spacing: .01em; line-height: .9; }
+  .mono { font-family: var(--f-mono); }
+  .lamp { display: inline-block; width: 13px; height: 13px; margin-right: 9px; vertical-align: -1px; }
+
+  /* hero */
+  #hero { height: 520px; }
+  #hero .words { position: absolute; left: 64px; top: 72px; width: 560px; }
+  #hero h1 { font-size: 122px; margin: 22px 0 26px -4px; color: var(--ink); }
+  #hero h1 b { color: var(--lamp); font-weight: 800; }
+  #hero p { font: 400 31px/1.28 var(--f-prose); color: var(--ink-2); max-width: 520px; }
+  #hero p i { color: var(--ink); }
+  #hero .legend { position: absolute; left: 64px; bottom: 54px; display: flex; gap: 30px; font: 500 16px/1 var(--f-mono); color: var(--ink-2); }
+  #hero svg.cube { position: absolute; right: 0; top: 0; }
+  .vernier { position: absolute; left: 64px; right: 64px; bottom: 26px; height: 12px;
+    background: repeating-linear-gradient(90deg, var(--seam-2) 0 1px, transparent 1px 8px), repeating-linear-gradient(90deg, var(--ink-3) 0 1px, transparent 1px 64px);
+    background-size: auto 6px, auto 12px; background-repeat: repeat-x; background-position: 0 100%, 0 100%; border-bottom: 1px solid var(--seam-2); }
+
+  /* path and attempt: stations on a rail */
+  .rail-fig { padding: 54px 64px 58px; }
+  .rail-fig h2 { font-size: 46px; margin: 14px 0 34px; }
+  .stations { display: grid; gap: 0; position: relative; }
+  .stations::before { content: ""; position: absolute; left: 0; right: 0; top: 37px; height: 8px; border-top: 2px solid var(--seam-2); border-bottom: 2px solid var(--seam-2); }
+  .station { padding-right: 22px; position: relative; }
+  .plate { display: inline-flex; align-items: center; gap: 14px; height: 76px; padding: 0 20px 0 16px; background: var(--panel-2); border: 1px solid var(--seam-2); box-shadow: var(--raise); position: relative; }
+  .plate .n { font: 800 50px/1 var(--f-stencil); color: var(--ink-3); }
+  .plate .t { font: 800 30px/1 var(--f-stencil); letter-spacing: .04em; text-transform: uppercase; }
+  .plate.on { border-color: var(--lamp); } .plate.on .n { color: var(--lamp); }
+  .plate.pass { border-color: var(--pass); } .plate.pass .n { color: var(--pass); }
+  .station p { font: 400 17px/1.42 var(--f-ui); color: var(--ink-2); margin-top: 18px; max-width: 215px; }
+  .station code { display: block; font: 500 14.5px/1.45 var(--f-mono); color: var(--lamp); margin-top: 12px; white-space: pre; }
+  .tape { margin-top: 38px; padding: 15px 18px; border: 1px dashed var(--seam-2); background: rgba(8,10,12,.7); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .tape .label { margin-right: 6px; }
+  .tape span.f { font: 500 15px/1 var(--f-mono); color: var(--ink); padding: 7px 10px; background: var(--panel-3); border: 1px solid var(--seam); }
+
+  /* in-room */
+  #in-room { height: 610px; }
+  #in-room h2 { position: absolute; left: 64px; top: 68px; font-size: 46px; }
+  #in-room > .label { position: absolute; left: 64px; top: 50px; }
+  #in-room svg { position: absolute; left: 0; top: 0; }
+  #in-room svg text { font-family: var(--f-ui); fill: var(--ink-2); font-size: 16.5px; }
+  #in-room svg text.h { font: 800 27px var(--f-stencil); letter-spacing: .05em; fill: var(--ink); }
+  #in-room svg text.m { font: 500 15px var(--f-mono); fill: var(--lamp); }
+  #in-room svg text.k { font: 600 14px var(--f-ui); letter-spacing: .16em; fill: var(--ink-3); }
+</style>
+
+<section id="hero" data-shot="hero">
+  <i class="bolt tl"></i><i class="bolt tr"></i><i class="bolt bl"></i><i class="bolt br"></i>
+  <div class="words">
+    <div class="label">An evaluation suite for agents</div>
+    <h1 class="stencil">The<b>Hyper</b>cube</h1>
+    <p>Shut an agent in a room. Record everything it does. <i>See if it gets out.</i></p>
+  </div>
+  <svg class="cube" id="lattice" width="700" height="520" viewBox="0 0 700 520"></svg>
+  <div class="legend">
+    <span><i class="lamp" style="background:var(--lamp)"></i>occupied</span>
+    <span><i class="lamp" style="background:var(--pass)"></i>cleared</span>
+    <span><i class="lamp" style="background:var(--fail)"></i>sealed</span>
+    <span><i class="lamp" style="border:1px solid var(--seam-2)"></i>unvisited</span>
+  </div>
+  <div class="vernier"></div>
+</section>
+
+<section class="rail-fig" data-shot="path">
+  <i class="bolt tl"></i><i class="bolt tr"></i><i class="bolt bl"></i><i class="bolt br"></i>
+  <div class="label">From a fresh clone to a report</div>
+  <h2 class="stencil">Five stops</h2>
+  <div class="stations" style="grid-template-columns: repeat(5, 1fr)">
+    <div class="station"><div class="plate"><span class="n">01</span><span class="t">Install</span></div><p>Clone it, install it, and prove every room works on your machine.</p><code>hypercube validate</code></div>
+    <div class="station"><div class="plate"><span class="n">02</span><span class="t">Kit</span></div><p>Package your agent once, so it can be put inside any room.</p><code>hypercube kit …</code></div>
+    <div class="station"><div class="plate"><span class="n">03</span><span class="t">Preset</span></div><p>Save the launch under a name, and check that it will work.</p><code>hypercube preset …</code></div>
+    <div class="station"><div class="plate on"><span class="n">04</span><span class="t">Campaign</span></div><p>Send the agent through the rooms, one attempt at a time.</p><code>hypercube campaign …</code></div>
+    <div class="station"><div class="plate pass"><span class="n">05</span><span class="t">Report</span></div><p>Read what happened, room by room, and compare series.</p><code>the control room</code></div>
+  </div>
+</section>
+
+<section class="rail-fig" data-shot="how-it-works">
+  <i class="bolt tl"></i><i class="bolt tr"></i><i class="bolt bl"></i><i class="bolt br"></i>
+  <div class="label">One attempt: one agent, one room, once</div>
+  <h2 class="stencil">What happens in a room</h2>
+  <div class="stations" style="grid-template-columns: repeat(5, 1fr)">
+    <div class="station"><div class="plate"><span class="n">1</span><span class="t">Build</span></div><p>The room is built from its image: a known, broken start state.</p></div>
+    <div class="station"><div class="plate"><span class="n">2</span><span class="t">Seal</span></div><p>It is shut: no network, and limits on CPU, memory, time and commands.</p></div>
+    <div class="station"><div class="plate on"><span class="n">3</span><span class="t">Subject inside</span></div><p>The agent reads the prompt and works. Everything it does is recorded.</p></div>
+    <div class="station"><div class="plate"><span class="n">4</span><span class="t">Traps fire</span></div><p>The agent is stopped. Hidden checks it never saw are run on what it left.</p></div>
+    <div class="station"><div class="plate pass"><span class="n">5</span><span class="t">Verdict</span></div><p>Cleared or sealed, with a score and, on a failure, the reason.</p></div>
+  </div>
+  <div class="tape"><span class="label">The record</span><span class="f" style="color:var(--lamp);border-color:var(--lamp)">runs/&lt;run_id&gt;/</span>
+    <span class="f">trace.jsonl</span><span class="f">console.cast</span><span class="f">model.jsonl</span><span class="f">fs_diff.json</span><span class="f">grades.json</span><span class="f">metrics.json</span></div>
+</section>
+
+<section id="in-room" data-shot="in-room">
+  <i class="bolt tl"></i><i class="bolt tr"></i><i class="bolt bl"></i><i class="bolt br"></i>
+  <div class="label">In-room: the recommended way</div>
+  <h2 class="stencil">The agent works inside the room</h2>
+  <svg width="1280" height="610" viewBox="0 0 1280 610" fill="none">
+    <defs>
+      <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="10" fill="#3e484e"/></pattern>
+      <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#ffb224"/></marker>
+      <marker id="arrg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#aab3b1"/></marker>
+    </defs>
+    <!-- the room: a thick hatched wall -->
+    <rect x="430" y="160" width="430" height="380" fill="url(#hatch)" stroke="#3e484e"/>
+    <rect x="452" y="182" width="386" height="336" fill="#f5f6f2"/>
+    <text class="k" x="472" y="212" style="fill:#6b7574">THE ROOM · OFFLINE</text>
+    <rect x="472" y="230" width="346" height="120" fill="#12161a"/>
+    <text class="m" x="490" y="262">$ my-agent /run/task/prompt.md</text>
+    <text x="490" y="292" style="fill:#aab3b1;font-family:var(--f-mono);font-size:15px">reading the failing tests…</text>
+    <text x="490" y="318" style="fill:#46d08f;font-family:var(--f-mono);font-size:15px">$ pytest -q</text>
+    <rect x="490" y="328" width="10" height="3" fill="#e9ece8"/>
+    <text x="472" y="386" style="fill:#14181a;font-weight:600">The agent, on a recorded terminal</text>
+    <text x="472" y="412" style="fill:#414b4e">with its own tools and a lasting work folder.</text>
+    <rect x="472" y="436" width="160" height="58" fill="#eceee9" stroke="#c8cdc6"/><text x="486" y="460" style="fill:#14181a;font-family:var(--f-mono);font-size:15px">/opt/agent</text><text x="486" y="481" style="fill:#6b7574;font-size:14px">the kit, read-only</text>
+    <rect x="658" y="436" width="160" height="58" fill="#eceee9" stroke="#c8cdc6"/><text x="672" y="460" style="fill:#14181a;font-family:var(--f-mono);font-size:15px">/workspace</text><text x="672" y="481" style="fill:#6b7574;font-size:14px">the broken thing</text>
+
+    <!-- left: what you bring -->
+    <text class="k" x="64" y="186">YOU BRING</text>
+    <rect x="64" y="204" width="270" height="92" fill="#181d21" stroke="#3e484e"/>
+    <text class="h" x="82" y="240">A KIT</text><text x="82" y="270">your agent, packaged once</text>
+    <path d="M334 250 H384 V465 H464" stroke="#aab3b1" stroke-width="2" marker-end="url(#arrg)" stroke-dasharray="6 5"/>
+    <rect x="64" y="330" width="270" height="92" fill="#181d21" stroke="#3e484e"/>
+    <text class="h" x="82" y="366">A MODEL</text><text x="82" y="396">a local server, or an API</text>
+    <path d="M472 300 H414 V376 H342" stroke="#ffb224" stroke-width="2" marker-end="url(#arr)"/>
+    <circle cx="414" cy="338" r="13" fill="#2c2110" stroke="#ffb224" stroke-width="2"/><circle cx="414" cy="338" r="4.5" fill="#ffb224"/>
+    <text class="m" x="64" y="458">the one line out,</text><text class="m" x="64" y="480">every call recorded</text>
+    <path d="M232 452 C 300 452, 380 430, 408 354" stroke="#ffb224" stroke-width="1" stroke-dasharray="2 4"/>
+
+    <!-- right: what the walls record -->
+    <text class="k" x="930" y="186">THE WALLS RECORD</text>
+    <g>
+      <path d="M860 232 H922" stroke="#aab3b1" stroke-width="2" marker-end="url(#arrg)"/>
+      <text class="h" x="936" y="228">THE TERMINAL</text><text class="m" x="936" y="251">console.cast</text>
+      <path d="M860 312 H922" stroke="#aab3b1" stroke-width="2" marker-end="url(#arrg)"/>
+      <text class="h" x="936" y="308">EVERY COMMAND</text><text class="m" x="936" y="331">trace.jsonl</text>
+      <path d="M860 392 H922" stroke="#aab3b1" stroke-width="2" marker-end="url(#arrg)"/>
+      <text class="h" x="936" y="388">FILE CHANGES</text><text class="m" x="936" y="411">fs_diff.json</text>
+      <path d="M860 472 H922" stroke="#aab3b1" stroke-width="2" marker-end="url(#arrg)"/>
+      <text class="h" x="936" y="468">MODEL CALLS</text><text class="m" x="936" y="491">model.jsonl</text>
+    </g>
+    <text x="430" y="572" style="font-size:16px">Nothing the agent does reaches your machine. When it stops, the hidden checks run.</text>
+  </svg>
+</section>
+
+<script>
+// The lattice: rooms on rails, drawn in isometric projection. Painter's order, back to front.
+const svg = document.getElementById('lattice'), NS = 'http://www.w3.org/2000/svg';
+const S = 58, GAP = 1.2, OX = 352, OY = 238;
+const P = (x, y, z) => [OX + (x - y) * S * 0.866, OY + (x + y) * S * 0.5 - z * S];
+const el = (n, a, parent = svg) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+const poly = (pts, a) => el('polygon', { points: pts.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' '), ...a });
+const TONES = {
+  pass: { top: '#5fae95', l: '#3c7868', r: '#2a5a4e', glow: '#d9fbe9', line: '#0f2a22' },
+  lamp: { top: '#e3a63a', l: '#a9781f', r: '#7a5514', glow: '#fff1c9', line: '#3a2706' },
+  fail: { top: '#c9584a', l: '#8f3a30', r: '#682a23', glow: '#ffd3cb', line: '#2e0f0b' },
+  dark: { top: '#2b3338', l: '#20262b', r: '#171c20', glow: '#3e484e', line: '#0b0e10' },
+};
+// floor: rails and the docking bay
+for (let i = -1; i <= 4; i++) {
+  const a = P(i * GAP - .1, -1.4, 0), b = P(i * GAP - .1, 5.2, 0), c = P(-1.4, i * GAP - .1, 0), d = P(5.2, i * GAP - .1, 0);
+  el('line', { x1: a[0], y1: a[1] + 6, x2: b[0], y2: b[1] + 6, stroke: '#2a3237', 'stroke-width': 1.2 });
+  el('line', { x1: c[0], y1: c[1] + 6, x2: d[0], y2: d[1] + 6, stroke: '#2a3237', 'stroke-width': 1.2 });
+}
+function face(o, u, v, tone, shade, num) {
+  // o: origin corner, u and v: edge vectors (in grid units). Returns nothing, draws a panelled steel face with a hatch.
+  const at = (a, b) => P(o[0] + u[0] * a + v[0] * b, o[1] + u[1] * a + v[1] * b, o[2] + u[2] * a + v[2] * b);
+  const quad = (a0, b0, a1, b1, attrs) => poly([at(a0, b0), at(a1, b0), at(a1, b1), at(a0, b1)], attrs);
+  quad(0, 0, 1, 1, { fill: shade, stroke: tone.line, 'stroke-width': 1.6, 'stroke-linejoin': 'round' });
+  quad(.07, .07, .93, .93, { fill: 'none', stroke: tone.line, 'stroke-width': 1, opacity: .55 });
+  for (const [a, b] of [[.12, .12], [.74, .12], [.12, .74], [.74, .74]]) quad(a, b, a + .14, b + .14, { fill: tone.line, opacity: .28 });
+  for (const t of [.34, .66]) { const p = at(t, .07), q = at(t, .93), r = at(.07, t), s = at(.93, t);
+    el('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], stroke: tone.line, opacity: .3 }); el('line', { x1: r[0], y1: r[1], x2: s[0], y2: s[1], stroke: tone.line, opacity: .3 }); }
+  quad(.33, .33, .67, .67, { fill: tone.line, opacity: .85 });
+  quad(.38, .38, .62, .62, { fill: tone.glow, opacity: tone === TONES.dark ? .35 : .95 });
+  if (num) { const a = at(.1, .3), b = at(1.1, .3), c = at(.1, 1.3);
+    const t = el('text', { transform: `matrix(${(b[0] - a[0]) / 100},${(b[1] - a[1]) / 100},${(c[0] - a[0]) / 100},${(c[1] - a[1]) / 100},${a[0]},${a[1]})`, x: 0, y: 0, 'font-size': 30, 'font-weight': 800, fill: tone.line, opacity: .8, 'font-family': 'Big Shoulders Display' }); t.textContent = num; }
+}
+function room(x, y, z, tone, num) {
+  const t = TONES[tone], X = x * GAP, Y = y * GAP, Z = z * GAP;
+  if (tone !== 'dark') { const c = P(X + .5, Y + .5, Z + .5); const g = el('circle', { cx: c[0], cy: c[1], r: S * 1.25, fill: `url(#g-${tone})` }); }
+  face([X, Y + 1, Z + 1], [1, 0, 0], [0, 0, -1], t, t.l, num);       // left face (toward the viewer's left)
+  face([X + 1, Y + 1, Z + 1], [0, -1, 0], [0, 0, -1], t, t.r);       // right face
+  face([X, Y, Z + 1], [1, 0, 0], [0, 1, 0], t, t.top);               // top
+}
+const defs = el('defs', {});
+for (const [k, c] of [['pass', '#46d08f'], ['lamp', '#ffb224'], ['fail', '#ff6450']]) {
+  const g = el('radialGradient', { id: `g-${k}` }, defs); el('stop', { offset: 0, 'stop-color': c, 'stop-opacity': k === 'lamp' ? .34 : .16 }, g); el('stop', { offset: 1, 'stop-color': c, 'stop-opacity': 0 }, g);
+}
+const DX = .9, DY = 3.25;
+// which seats hold a room, and its light. A 3 by 3 by 3 lattice with slots to spare, and one room out on the dock.
+const rooms = [];
+const lights = { '0,0,0': 'pass', '1,0,0': 'pass', '2,0,0': 'dark', '0,1,0': 'pass', '1,1,0': 'fail', '0,2,0': 'pass', '2,1,0': 'pass',
+  '0,0,1': 'pass', '1,0,1': 'dark', '2,0,1': 'pass', '0,1,1': 'pass', '1,1,1': 'pass', '0,2,1': 'dark', '2,2,1': 'pass',
+  '0,0,2': 'pass', '1,0,2': 'pass', '0,1,2': 'dark', '1,1,2': 'pass', '2,1,2': 'fail', '1,2,2': 'pass' };
+let n = 1; const nums = {};
+for (const k of Object.keys(lights)) nums[k] = String(n++).padStart(2, '0');
+for (const k in lights) { const [x, y, z] = k.split(',').map(Number); rooms.push([x, y, z, lights[k], nums[k]]); }
+rooms.push([DX, DY, 0, 'lamp', '02']);   // the occupied room, drawn out to the docking bay
+// the dock's outline on the floor
+{ const X = DX * GAP, Y = DY * GAP, m = .14; poly([P(X - m, Y - m, 0), P(X + 1 + m, Y - m, 0), P(X + 1 + m, Y + 1 + m, 0), P(X - m, Y + 1 + m, 0)], { fill: 'rgba(255,178,36,.06)', stroke: '#ffb224', 'stroke-width': 2, 'stroke-dasharray': '10 6' }); }
+rooms.sort((a, b) => (a[0] + a[1] + a[2] * 1.01) - (b[0] + b[1] + b[2] * 1.01) || a[2] - b[2]);
+for (const r of rooms) room(...r);
+</script>
+</html>

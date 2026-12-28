@@ -1,3 +1,5 @@
+[TheHypercube](../README.md) / [Docs](README.md) / The control room
+
 # The control room
 
 `hypercube serve` runs a web interface on the machine that holds the runs: browse past evaluations, launch new
@@ -6,7 +8,7 @@ every run shows up whether it was launched from the interface or from a terminal
 
 ```bash
 pip install -e '.[control]'
-hypercube serve                       # http://127.0.0.1:7480, prints a one-time login link
+hypercube serve                       # http://127.0.0.1:7480, prints a login link
 tailscale serve --bg 7480             # optional: https://<machine>.<tailnet>.ts.net for your tailnet only
 ```
 
@@ -199,7 +201,7 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `GET /api/runs/{id}/diagnostics?withhold=0\|1` | what the run kept beyond the basics, in one call; see "Run diagnostics" below |
 | `GET /api/runs/{id}/model/{n}?withhold=0\|1` | one model call in full (`n` counts from 1, as in `diagnostics.model.list`); 404 when the run kept no model log or `n` is out of range |
 | `POST /api/runs/{id}/timeline` | starts a bisect (`hypercube timeline`: regrade at every checkpoint, narrowing each change down) as a background job and returns `{state, note, started}`. 409, with `{error}` as a sentence, when one is already running for the run, the run kept no checkpoints, the run is still going, or the cube is held |
-| `GET /api/runs/{id}/context?calls=1\|0` | from the run's model log (hypercube/context.py, README "Harness diagnostics"): `{run_id, available, why?, log: {lines, unreadable, analysed, other_paths, errors, truncated, streamed, whole, no_request}, shared_missing, seats: [{id, tag, endpoint, schema, calls, first_seq, last_seq, last_chars, system_starts, first_message_starts}], context: {peak: {seq, seat, total_chars, largest: {category, chars, est_tokens}, chars, est_tokens}, growth: {<seat>: {calls, mean_chars_per_call, last_chars}}, largest_tool_result, compactions: [{seq, seat, from_chars, to_chars, shrank_by, share}]}, prefix: {breaks: [{seq, seat, after_seq, element, what, before, after, shared_chars, previous_chars, not_reusable_chars, not_reusable_share, cache?}], seat_switches, cache_checks: {agrees, less, more}}, tool_calls: {calls, ok, model_malformed, harness_rejected, command_failed, not_attributable, unanswered, by_tool, attributed, failures: [{seq, seat, tool, id, class, why, evidence, by_wording?, exit?}]}, calls: [{seq, seat, status, error, finish, stream, chars: {system, tools, user, assistant_text, reasoning, tool_args, tool_results, other}, total_chars, tokens: {prompt, completion, cached}, est_tokens, prefix: {kind: "new conversation"\|"extends"\|"break", ...}, switched, tool_calls}], method}`. Characters are exact; `est_tokens` is an estimate; masked like every run view. `available: false` when the run kept no model log |
+| `GET /api/runs/{id}/context?calls=1\|0` | from the run's model log (hypercube/context.py, [diagnostics.md](diagnostics.md#context)): `{run_id, available, why?, log: {lines, unreadable, analysed, other_paths, errors, truncated, streamed, whole, no_request}, shared_missing, seats: [{id, tag, endpoint, schema, calls, first_seq, last_seq, last_chars, system_starts, first_message_starts}], context: {peak: {seq, seat, total_chars, largest: {category, chars, est_tokens}, chars, est_tokens}, growth: {<seat>: {calls, mean_chars_per_call, last_chars}}, largest_tool_result, compactions: [{seq, seat, from_chars, to_chars, shrank_by, share}]}, prefix: {breaks: [{seq, seat, after_seq, element, what, before, after, shared_chars, previous_chars, not_reusable_chars, not_reusable_share, cache?}], seat_switches, cache_checks: {agrees, less, more}}, tool_calls: {calls, ok, model_malformed, harness_rejected, command_failed, not_attributable, unanswered, by_tool, attributed, failures: [{seq, seat, tool, id, class, why, evidence, by_wording?, exit?}]}, calls: [{seq, seat, status, error, finish, stream, chars: {system, tools, user, assistant_text, reasoning, tool_args, tool_results, other}, total_chars, tokens: {prompt, completion, cached}, est_tokens, prefix: {kind: "new conversation"\|"extends"\|"break", ...}, switched, tool_calls}], method}`. Characters are exact; `est_tokens` is an estimate; masked like every run view. `available: false` when the run kept no model log |
 | `GET /api/runs/{id}/tape` | the run's fingerprint: `{agent_s, budget_s, marks: [[t, dur, kind, exit], ...]}`, one mark per action. A test run's mark has a fifth element, 1 or 0: whether the run held by the runner's own summary, since a pipe can hide its exit code |
 | `GET /api/tapes?ids=a,b,c` | `{<run id>: tape}` for up to 80 distinct runs in one call; more is a 422, not a short answer. An id named twice is answered once and one that is no run is left out. A finished run's tape is built once (`tape.json` in its folder) and then served from memory, so small batches for the rows on screen are cheap |
 | `GET /api/runs/{id}/shots/{file}` | an image |
@@ -230,7 +232,7 @@ All JSON. Everything under `/api` needs a session (cookie) except `/api/session`
 | `GET /api/forecast?tasks=a,b&label=x&repeat=n` | `{minutes, cost_usd, tokens, basis: "label"|"all"|"limits", per_task: {...}}` |
 | `GET /api/presets` | `{saved: [{name, label, agent, notes, config?, saved}], archive: [{label, agent, runs, last}]}`: launch presets saved by name, and every subject the archive has seen. `config` is the whole launch as the form held it (a LaunchConfig without its note); a preset without one is a subject only |
 | `PUT /api/presets/{name}`, `DELETE /api/presets/{name}` | save (or replace) and remove a preset: `{label, config: LaunchConfig}`, or `{label, agent: AgentConfig, notes}` for a subject only. A name is letters, digits, spaces and `. , - _ + ( )`, up to 64. No key is ever kept |
-| `GET /api/presets` (built in) | adds `builtin: [...]`: the machine's live presets, made by the server from its live presets file (README, "Live presets") and never stored; empty without one. Each runs in the room with the model log on its model server; `served: {url, model, part, detail}` is what that server's `/v1/models` said at that moment, and `config.subject.model` is that id (empty when it did not answer). The launch bay asks again when the preset is loaded. Set `HC_KIT_SYNC_<KIT>` to run a refresh command when a console run, campaign or experiment starts (until it has succeeded once for that series, never after an attempt is graded), so the kit holds its latest build. |
+| `GET /api/presets` (built in) | adds `builtin: [...]`: the machine's live presets, made by the server from its live presets file ([presets.md](presets.md#live-presets)) and never stored; empty without one. Each runs in the room with the model log on its model server; `served: {url, model, part, detail}` is what that server's `/v1/models` said at that moment, and `config.subject.model` is that id (empty when it did not answer). The launch bay asks again when the preset is loaded. Set `HC_KIT_SYNC_<KIT>` to run a refresh command when a console run, campaign or experiment starts (until it has succeeded once for that series, never after an attempt is graded), so the kit holds its latest build. |
 | `GET /api/dock` | `{rooms_dir, presets_dir, rooms: [DockRow], presets: [PresetRow], agents?}`. A `DockRow` is `{id, kind, form, source, title, number, template, state: "on the dock"\|"installed"\|"changed"\|"broken"\|"unrecognised", installed, provenance, seal, proved_at, paper: {gates, next, ok}, broken, job, inspection, attempts}`. A stray entry has `id: null` and its `name`. `agents` is a list of `AgentRow`s (below), `agents_dir` where added agent files go |
 | `POST /api/rooms` | `{text, replace?}`: add a one-file room. The text is parsed and its gates on paper run before anything is written. Returns 201 and its `DockRow`. 409 `{error, exists}` when the name is taken, 422 when it is not a room, 413 when it is too big |
 | `POST /api/rooms/zip[?replace=1]` | the raw bytes of a zip (at most 4 MB) holding a room folder or one `.room.yaml`; unpacked in memory (no links, no `..`, no absolute paths, at most 2000 entries and 2 MB), then as `POST /api/rooms`. 422 says what is wrong |
@@ -296,7 +298,7 @@ nothing is under way, so the control room and the machine can go down without cu
   "limits": {"timeout_minutes": null, "max_commands": null},   // null keeps each task's own
   "resources": {"cpus": null, "memory": null},                 // null keeps each task's own
   "diagnostics": {"checkpoints": false, "phases": false, "grader_detail": false, "audit_scripts": false,
-                  "model_log": null},    // as the flags on `hypercube run` (README, "Harness diagnostics")
+                  "model_log": null},    // as the flags on `hypercube run` (docs/diagnostics.md)
   "keep": false,                         // leave containers up afterwards
   "warden": {"enabled": true},           // judge and write the report when the campaign ends
   "notes": ""
@@ -877,7 +879,7 @@ Archive with one label:
 
 ```sh
 hypercube campaign start --label sonnet-low --agent-cmd 'claude -p "$(cat {prompt_file})"' --repeat 3   # every room, three times
-hypercube campaign start calc-web ci-pipeline --label my-agent --agent-cmd './agent.sh' --wait
+hypercube campaign start calc-web ci-pipeline-fix --label my-agent --agent-cmd './agent.sh' --wait
 hypercube campaign list
 hypercube campaign status <id>
 ```
@@ -885,3 +887,7 @@ hypercube campaign status <id>
 It talks to the running control room (`--url` or `HC_CONTROL_URL`, by default `http://127.0.0.1:7480`), which
 launches and tracks it exactly as the launch form does. The full guide, written for people and for agents, is
 the Guide page of the control room (`hypercube/control/static/guide.md`).
+
+---
+
+← [Reading results](results.md) · [All the docs](README.md) · [Harness diagnostics](diagnostics.md) →

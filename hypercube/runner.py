@@ -82,7 +82,7 @@ class RunStopped(RuntimeError):
 @dataclass
 class Diagnostics:
     """Opt-in recording for whoever debugs an agent harness. Everything is off by default; a run with all of it
-    off writes exactly what it wrote before. See README, "Harness diagnostics"."""
+    off writes exactly what it wrote before. See docs/diagnostics.md."""
     checkpoints: bool = False              # a content-addressed copy of the changed paths after each command
     phase_types: list[str] | None = None   # stdout event types that set the phase; None = no phase labels
     grader_detail: bool = False            # full assertion, expected, actual and output for each failed check

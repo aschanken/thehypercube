@@ -121,6 +121,7 @@ export function fixtureApi(framePump, params) {
     run: (id) => F(`run/${id}.json`),
     field: async () => ({ graded: false }),   // the design board has no field: the panel stays away
     steps: async (id) => (await F(`run/${id}.json`)).steps,
+    reading: async () => ({ reading: null }),   // the design board has no thinking reader
     tape: async (id) => (await F('tapes.json'))[id] || [],
     runConsole: async () => ({ available: false, live: false, reason: 'The design board has no recordings.' }), runCast: async () => '',
     tapes: async (ids) => { const t = await F('tapes.json'); return Object.fromEntries(ids.map((i) => [i, t[i] || []])); },

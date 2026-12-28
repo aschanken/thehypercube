@@ -11,7 +11,7 @@ This repository is public, and someone else must be able to clone it and get it 
   records, personal notes, reviews and audits, and anything taken from a private project or a real log.
 - **Settings come from outside the repository**: an `HC_*` environment variable, or a file under
   `~/.config/hypercube/` (`control.env`, `presets.json`). The default must work on a fresh clone, or the feature must
-  say plainly what to set. Document each setting in `README.md`.
+  say plainly what to set. Document each setting in `docs/reference.md`.
 - **A local file that has to sit in the checkout** goes in `local/`, or is named `*.local` or `*.local.<ext>`. All are
   git-ignored. If others need such a file, track a `*.example` beside it with made-up values.
 - **Examples use made-up values** (`/home/me`, `box.example.ts.net`).

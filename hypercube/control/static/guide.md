@@ -23,17 +23,18 @@ press launch.
 **From a terminal on the machine** (this is the one for scripts and for other Claude sessions):
 
 ```
-hypercube campaign start all \
+# name the subject: the program (--harness) and the model (--model)
+hypercube campaign start all --harness pi --model sonnet \
   --agent-cmd 'pi -p "$(cat {prompt_file})" --model sonnet' \
   --repeat 3 --notes "after the prompt change"
 
-# when the command does not name the program or the model, say so:
+# and, where something else differs, a setup:
 hypercube campaign start all --harness locallad --model bonsai-2.5 --setup remote \
   --agent-cmd './run-locallad.sh {prompt_file}' --repeat 3
 ```
 
 ```
-# recommended for agent CLIs: the agent inside the room on a recorded terminal (README, "How an agent meets a room"),
+# recommended for agent CLIs: the agent inside the room on a recorded terminal (docs/agents-and-kits.md),
 # with every model call logged:
 hypercube campaign start all --harness locallad --model bonsai-2.5 --setup in-room \
   --agent console --agent-kit locallad --agent-relay 8091 \
