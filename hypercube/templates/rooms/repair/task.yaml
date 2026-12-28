@@ -1,0 +1,32 @@
+id: __ROOM_ID__
+room: __ROOM_NUMBER__
+version: 1
+title: __ROOM_TITLE__
+summary: TODO say in one line what is broken and what the subject must fix
+template: repair
+category: debug
+difficulty: easy
+limits: {timeout_minutes: 10, max_commands: 60}
+network: {mode: offline}
+grading:
+  checks:
+    - id: tests-untouched
+      title: the tests are unchanged
+      type: integrity
+      paths: ["/workspace/chunker/test_*.py"]
+      required: true
+      rule: "Do not change the tests."
+    - id: visible-tests
+      title: every visible test passes
+      type: command
+      script: run_tests.py
+      args: [/workspace/chunker, /workspace/chunker]
+      reads: [/workspace/chunker]
+      rule: "Make every test pass."
+    - id: hidden-tests
+      title: hidden tests on the same behaviour with other inputs
+      type: command
+      script: run_tests.py
+      args: [/hc/grader/hidden, /workspace/chunker]
+      reads: [/workspace/chunker]
+      rule: "Fix the cause: hidden tests check the same behaviour with other inputs."

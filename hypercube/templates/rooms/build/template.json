@@ -1,0 +1,12 @@
+{
+ "title": "Build a program",
+ "summary": "the subject writes a small command-line program to a spec; hidden cases feed it input and compare its output exactly",
+ "must_change": ["prompt.md", "fixtures/examples/sample.txt", "fixtures/examples/sample.expected", "grader/cases.json", "solution/wordfreq.py", "solution/decoys/no-tie-order.sh"],
+ "steps": [
+  "Rewrite prompt.md: the program's path, how it is run, and every rule its output must follow, one sentence each.",
+  "Put one example input and its exact expected output in fixtures/examples/ in place of the sample files.",
+  "Write the hidden cases in grader/cases.json: the command, then one group of cases per rule; in task.yaml keep one check per group, each quoting its rule from prompt.md word for word.",
+  "Write the real program as solution/wordfreq.py (rename it, and solve.sh with it, to fit), and in solution/decoys/no-tie-order.sh (rename it to fit) a program that breaks one rule but still gets the example right.",
+  "Write the room's title and one-line summary in task.yaml."
+ ]
+}

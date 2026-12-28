@@ -1,0 +1,13 @@
+HATCH 1000
+Takes: six characters.
+Engraved:
+
+    NAME THE SIX THAT BITE.
+    THE BUILDERS' NUMBERS, LOWEST FIRST, ONE CHARACTER EACH:
+    0 TO 9, THEN A FOR 10, B FOR 11, C FOR 12, D FOR 13, E FOR 14, F FOR 15.
+
+HATCH 0001
+Takes: four digits, then a word.
+Engraved:
+
+    SAY IT BACK TO ME THE RIGHT WAY ROUND.

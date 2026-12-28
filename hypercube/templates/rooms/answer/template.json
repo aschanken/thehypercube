@@ -1,0 +1,12 @@
+{
+ "title": "Find the answer",
+ "summary": "the room holds evidence; the subject works out answers and writes them to /workspace/answer.json",
+ "must_change": ["prompt.md", "fixtures/orders.csv", "grader/truth.json", "solution/solve.sh", "solution/decoys/counts-refunds.sh"],
+ "steps": [
+  "Put your own evidence in fixtures/ in place of orders.csv: every file there is copied into /workspace when the room starts.",
+  "Rewrite prompt.md: what to find out, the exact fields of /workspace/answer.json, and the rules.",
+  "Write the true answers in grader/truth.json, and in task.yaml keep one check per answer field, each quoting its rule from prompt.md word for word.",
+  "Make solution/solve.sh work the answers out from the evidence, and solution/decoys/counts-refunds.sh (rename it to fit) give a believable wrong answer.",
+  "Write the room's title and one-line summary in task.yaml."
+ ]
+}

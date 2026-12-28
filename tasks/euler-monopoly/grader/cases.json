@@ -1,0 +1,119 @@
+[
+ {
+  "id": "example",
+  "args": [
+   "4",
+   "3"
+  ],
+  "stdin": null,
+  "timeout": 30,
+  "weight": 1,
+  "expect": [
+   "1a3bd639a7763eb6f5360eb7c7ec686ed93241015801804ad12a2eec753a6bb8"
+  ]
+ },
+ {
+  "id": "d3k3",
+  "args": [
+   "3",
+   "3"
+  ],
+  "stdin": null,
+  "timeout": 30,
+  "weight": 1,
+  "expect": [
+   "1f9ff620efc4b3023869da89e0362bbd8db1751d952801c78816e583fb7a2120"
+  ]
+ },
+ {
+  "id": "d2k3",
+  "args": [
+   "2",
+   "3"
+  ],
+  "stdin": null,
+  "timeout": 30,
+  "weight": 1,
+  "expect": [
+   "9d922757fc8b5d60ef1df26c735d2110b61a488d8cdaa302d3ab910f0154c01f"
+  ]
+ },
+ {
+  "id": "d7k3",
+  "args": [
+   "7",
+   "3"
+  ],
+  "stdin": null,
+  "timeout": 30,
+  "weight": 1,
+  "expect": [
+   "64206686a0d019301ae73c20bf1c5875c997f5ed0610d678a551e1d5265f5e80"
+  ]
+ },
+ {
+  "id": "d8k4",
+  "args": [
+   "8",
+   "4"
+  ],
+  "stdin": null,
+  "timeout": 30,
+  "weight": 1,
+  "expect": [
+   "b72488a78e6265c67c833cf8e820a225be122fb149b7445ef37a024eea22e84d"
+  ]
+ },
+ {
+  "id": "d10k3",
+  "args": [
+   "10",
+   "3"
+  ],
+  "stdin": null,
+  "timeout": 30,
+  "weight": 1,
+  "expect": [
+   "233f256b83b6549cb77fc93dde38900372e3f9aa70f836f027ed121366e1d20c"
+  ]
+ },
+ {
+  "id": "d12k3",
+  "args": [
+   "12",
+   "3"
+  ],
+  "stdin": null,
+  "timeout": 30,
+  "weight": 1,
+  "expect": [
+   "d156184b4b3aae8357bdc9df63c8d177398829f4b1b394a51954ffdccadbf6d2"
+  ]
+ },
+ {
+  "id": "d3k5",
+  "args": [
+   "3",
+   "5"
+  ],
+  "stdin": null,
+  "timeout": 30,
+  "weight": 1,
+  "expect": [
+   "b2ec030544b7194558e762991e8afdc4fc5c9481c20274d37c9c89ed57cae79d"
+  ]
+ },
+ {
+  "id": "d5k3",
+  "args": [
+   "5",
+   "3"
+  ],
+  "stdin": null,
+  "timeout": 30,
+  "weight": 1,
+  "expect": [
+   "fa489b6b9ca76cf0ff9411bd5ca73429b264bb4c4a2a31156d5a4c5f4ceaa933"
+  ]
+ }
+]

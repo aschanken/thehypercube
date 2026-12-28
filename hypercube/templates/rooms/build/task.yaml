@@ -1,0 +1,34 @@
+id: __ROOM_ID__
+room: __ROOM_NUMBER__
+version: 1
+title: __ROOM_TITLE__
+summary: TODO say in one line what program the subject must write
+template: build
+category: build
+difficulty: easy
+limits: {timeout_minutes: 10, max_commands: 60}
+network: {mode: offline}
+report: {outputs: ["/workspace/wordfreq.py"]}
+grading:
+  checks:
+    - id: counts
+      title: one line per word, with its count
+      type: command
+      script: check_cases.py
+      args: [counts]
+      reads: [/workspace/wordfreq.py]
+      rule: "Print one line per word: the count, a space, the word."
+    - id: case
+      title: upper and lower case are one word
+      type: command
+      script: check_cases.py
+      args: [case]
+      reads: [/workspace/wordfreq.py]
+      rule: "Upper and lower case are the same word; print words in lower case."
+    - id: ties
+      title: equal counts in alphabetical order
+      type: command
+      script: check_cases.py
+      args: [ties]
+      reads: [/workspace/wordfreq.py]
+      rule: "Words that occur equally often are listed in alphabetical order."

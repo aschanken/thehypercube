@@ -1,0 +1,11 @@
+{
+ "presets": [
+  {
+   "name": "pi on the local model",
+   "harness": "pi",
+   "kit": "pi",
+   "command": "pi-room {prompt_file}",
+   "model_server": "http://127.0.0.1:8080"
+  }
+ ]
+}

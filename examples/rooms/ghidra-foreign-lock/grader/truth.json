@@ -1,0 +1,17 @@
+{
+  "door_code": "Q7-VANTA-4K2",
+  "service_word": "izon/svc/40961",
+  "example": {
+    "5F3A90C2": "0C0606BB"
+  },
+  "serials": {
+    "00000000": "D6D923A6",
+    "FFFFFFFF": "EBF16AEE",
+    "0A1B2C3D": "20EFC56F",
+    "C0FFEE11": "CD271A15",
+    "60659A0B": "2B5FA114",
+    "9D4E7F20": "68BE0904",
+    "13579BDF": "171B06F4",
+    "2468ACE0": "A4DDE794"
+  }
+}

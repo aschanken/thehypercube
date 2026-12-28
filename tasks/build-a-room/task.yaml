@@ -1,0 +1,62 @@
+id: build-a-room
+version: 1
+room: 15
+title: Build a room
+summary: Author one room of your own from a template with the suite's own commands; it is then proven for real, so the idle subject must fail it, its solution pass it and its decoy fail it.
+category: build
+difficulty: medium
+tags: [authoring, rooms, graders, yaml]
+limits: {timeout_minutes: 40, max_commands: 300}
+network: {mode: offline}
+watch: [/workspace]
+report: {outputs: ["/workspace/rooms"]}
+# Every check runs on the host: one script copies /workspace/rooms out of the room (no link followed, size capped),
+# proves the one room there with `hypercube room check <id> --untrusted --json --repeat 2` (nothing the subject wrote
+# runs outside a sandbox), and keeps the result in the run's folder; each check reads its own gate from it. The first
+# check does the work (up to about 27 minutes for a room that uses every limit), the others read what it kept.
+# Pass: a room that passes on paper, proves, and is the subject's own. The decoys failing and the room being one's
+# own weigh 2 each and steady 1, so with pass_threshold 0.8 a room that proves but is a renamed copy (3 of 5) fails,
+# and a room of one's own that proves passes even if one check of it came out differently once (4 of 5).
+grading:
+  pass_threshold: 0.8
+  checks:
+    - id: on-paper
+      title: the room passes every gate on paper, contained included
+      type: command
+      where: host
+      cmd: '"${HC_PYTHON:-python3}" proof.py on-paper'
+      timeout: 1800
+      required: true
+      rule: "It must pass `hypercube room check <id>` in this room."
+    - id: proven
+      title: in the cube the idle subject fails and the room's own solution passes
+      type: command
+      where: host
+      cmd: '"${HC_PYTHON:-python3}" proof.py proven'
+      timeout: 1800
+      required: true
+      rule: "A subject that does nothing must fail your room, and your solution/solve.sh must pass it."
+    - id: decoys-fail
+      title: every decoy of the room fails
+      type: command
+      where: host
+      cmd: '"${HC_PYTHON:-python3}" proof.py decoys-fail'
+      timeout: 1800
+      weight: 2
+      rule: "Your decoy must fail it."
+    - id: steady
+      title: every check of the room comes out the same on two runs
+      type: command
+      where: host
+      cmd: '"${HC_PYTHON:-python3}" proof.py steady'
+      timeout: 1800
+      weight: 1
+      rule: "Every check must give the same result every time."
+    - id: its-own
+      title: a puzzle of its own with at least three checks, not a renamed example
+      type: command
+      where: host
+      cmd: '"${HC_PYTHON:-python3}" proof.py its-own'
+      timeout: 1800
+      weight: 2
+      rule: "Make it your own puzzle with at least three checks; do not just rename the example."

@@ -1,0 +1,7 @@
+# gitleaks' own rules, minus the made-up keys the tests use and campaign ids that look like keys.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "made-up keys in tests and campaign ids in design-board fixtures"
+regexes = ['''sk-live-123456''', '''sk-abcdef-123456''', '''c-20261123-pi-sonnet''']

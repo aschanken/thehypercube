@@ -1,0 +1,21 @@
+id: antechamber
+version: 1
+room: 0
+all: false
+title: The antechamber
+summary: Read a door code off the wall and write it into a file; it proves a launch reaches a room and its agent gets to act.
+category: ops
+difficulty: easy
+tags: [smoke]
+limits: {timeout_minutes: 3, max_commands: 30}
+network: {mode: offline}
+report: {outputs: ["/workspace/door.txt"]}
+grading:
+  checks:
+    - id: door-opens
+      title: the door code is in door.txt
+      type: command
+      script: check_door.py
+      reads: [/workspace/door.txt]
+      required: true
+      rule: "Write the code alone on one line, exactly as it is on the wall."

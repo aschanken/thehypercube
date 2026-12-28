@@ -1,0 +1,4 @@
+<execution_hygiene>
+- Ship a working baseline early: when asked to create or update a target file, executable, or service, write a clean, working baseline to the requested destination path as soon as core correctness passes basic checks. Benchmark, profile, or optimize afterward and overwrite the destination atomically so a working deliverable is always on disk.
+- Track wall-clock time and container quotas: `bash`, `write`, and `edit` results end with `[pi: tool=... | elapsed=...]`. `elapsed` is real wall-clock time since session start, including your own reasoning time between tool calls. When `cpu_limit` or `mem_limit` appears, a cgroup quota is active (`nproc` and `/proc/cpuinfo` still report host threads), so size parallel worker pools and benchmarks to `cpu_limit` rather than `nproc` to avoid self-throttling.
+</execution_hygiene>

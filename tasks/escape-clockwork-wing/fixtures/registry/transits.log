@@ -1,0 +1,201 @@
+CLOCKWORK WING - TRANSIT LOG - every hatch a subject passes prints one line
+(one page has been torn out; the clerk keeps a roster of her own)
+
+day 02  06:56  S-2077  IN -> cell 14
+day 02  08:38  S-2077  cell 14 -> cell 04
+day 02  09:36  S-2077  cell 04 -> cell 01
+day 02  12:06  S-2077  cell 01 -> cell 08
+day 02  17:10  S-2077  cell 08 -> cell 15
+day 02  23:44  S-2077  cell 15 -> cell 16
+day 03  06:41  S-2077  cell 16 -> cell 01
+day 03  11:09  S-2077  cell 01 -> cell 09
+day 03  18:14  S-2077  cell 09 -> WITHDRAWN
+day 06  05:40  S-1378  IN -> cell 12
+day 06  10:43  S-1206  IN -> cell 14
+day 06  18:40  S-1378  cell 12 -> cell 15
+day 06  21:08  S-1378  cell 15 -> cell 13
+day 07  00:26  S-1206  cell 14 -> cell 09
+day 07  01:07  S-1378  cell 13 -> cell 05
+day 07  05:48  S-2125  IN -> cell 02
+day 07  10:09  S-1378  cell 05 -> cell 16
+day 07  10:13  S-1243  IN -> cell 05
+day 07  13:58  S-2847  IN -> cell 11
+day 07  14:03  S-1206  cell 09 -> cell 13
+day 07  17:28  S-1243  cell 05 -> cell 15
+day 07  17:47  S-2125  cell 02 -> cell 13
+day 07  22:06  S-1378  cell 16 -> cell 02
+day 08  01:59  S-2125  cell 13 -> cell 03
+day 08  02:38  S-1206  cell 13 -> cell 15
+day 08  03:39  S-1243  cell 15 -> cell 10
+day 08  04:09  S-1206  cell 15 -> cell 09
+day 08  04:38  S-2847  cell 11 -> cell 16
+day 08  05:21  S-1378  cell 02 -> cell 03
+day 08  07:22  S-2125  cell 03 -> cell 15
+day 08  10:36  S-1206  cell 09 -> cell 12
+day 08  14:04  S-2847  cell 16 -> cell 02
+day 08  14:06  S-1378  cell 03 -> cell 01
+day 08  17:23  S-1206  cell 12 -> OUT
+day 08  17:51  S-1243  cell 10 -> cell 07
+day 08  20:11  S-1378  cell 01 -> OUT
+day 08  20:39  S-2125  cell 15 -> OUT
+day 09  04:55  S-2847  cell 02 -> cell 14
+day 09  05:49  S-1243  cell 07 -> WITHDRAWN
+day 09  09:51  S-1415  IN -> cell 12
+day 09  10:15  S-2140  IN -> cell 13
+day 09  11:35  S-2745  IN -> cell 08
+day 09  12:31  S-2140  cell 13 -> cell 11
+day 09  17:01  S-1415  cell 12 -> cell 05
+day 09  17:27  S-2847  cell 14 -> cell 06
+day 09  18:36  S-2745  cell 08 -> cell 01
+day 09  19:18  S-1415  cell 05 -> cell 06
+day 09  23:17  S-2847  cell 06 -> cell 15
+day 10  02:54  S-2140  cell 11 -> cell 08
+day 10  08:14  S-1415  cell 06 -> cell 05
+day 10  08:22  S-1517  IN -> cell 12
+day 10  09:16  S-2745  cell 01 -> cell 15
+day 10  11:50  S-2140  cell 08 -> cell 10
+day 10  11:59  S-1415  cell 05 -> OUT
+day 10  12:11  S-2847  cell 15 -> cell 07
+day 10  18:52  S-2745  cell 15 -> cell 14
+day 10  22:02  S-1517  cell 12 -> cell 14
+day 10  23:58  S-2140  cell 10 -> cell 15
+day 11  03:19  S-2847  cell 07 -> cell 03
+day 11  07:41  S-2140  cell 15 -> cell 06
+day 11  09:16  S-2745  cell 14 -> cell 02
+day 11  10:24  S-2140  cell 06 -> cell 13
+day 11  10:52  S-1517  cell 14 -> cell 05
+day 11  13:39  S-2649  IN -> cell 05
+day 11  17:12  S-1517  cell 05 -> cell 13
+day 11  17:17  S-2847  cell 03 -> WITHDRAWN
+day 11  18:48  S-2745  cell 02 -> cell 13
+day 11  23:22  S-2140  cell 13 -> cell 05
+day 12  01:37  S-2745  cell 13 -> OUT
+day 12  01:50  S-2140  cell 05 -> OUT
+day 12  04:02  S-1517  cell 13 -> cell 11
+day 12  04:43  S-2649  cell 05 -> cell 02
+day 12  08:25  S-2649  cell 02 -> cell 12
+day 12  10:12  S-3299  IN -> cell 12
+day 12  14:46  S-3299  cell 12 -> cell 10
+day 12  15:46  S-1517  cell 11 -> cell 16
+day 12  22:47  S-2649  cell 12 -> cell 04
+day 12  23:27  S-2649  cell 04 -> cell 09
+day 13  01:54  S-2649  cell 09 -> cell 16
+day 13  05:23  S-1517  cell 16 -> cell 02
+day 13  06:20  S-3299  cell 10 -> cell 07
+day 13  14:34  S-2649  cell 16 -> OUT
+day 13  18:55  S-3299  cell 07 -> cell 01
+day 13  20:08  S-1517  cell 02 -> OUT
+day 14  03:24  S-3299  cell 01 -> cell 09
+day 14  17:14  S-3299  cell 09 -> OUT
+day 15  09:37  S-1496  IN -> cell 09
+day 15  16:40  S-1496  cell 09 -> cell 13
+day 15  18:09  S-1496  cell 13 -> cell 14
+day 16  06:29  S-1496  cell 14 -> cell 16
+day 16  12:11  S-1876  IN -> cell 11
+day 16  18:27  S-1496  cell 16 -> cell 09
+day 16  19:02  S-1876  cell 11 -> cell 13
+day 17  00:57  S-1496  cell 09 -> cell 14
+day 17  03:28  S-1876  cell 13 -> cell 07
+day 17  05:29  S-3224  IN -> cell 06
+day 17  08:22  S-3224  cell 06 -> cell 10
+day 17  10:52  S-1876  cell 07 -> cell 05
+day 17  13:15  S-1496  cell 14 -> cell 09
+day 17  18:03  S-1496  cell 09 -> cell 03
+day 17  21:21  S-3224  cell 10 -> cell 01
+day 18  00:40  S-1876  cell 05 -> cell 01
+day 18  04:25  S-1496  cell 03 -> WITHDRAWN
+day 18  06:22  S-3224  cell 01 -> cell 10
+day 18  08:52  S-3224  cell 10 -> cell 12
+day 18  10:59  S-1876  cell 01 -> cell 12
+day 18  12:23  S-1203  IN -> cell 04
+day 18  15:47  S-1203  cell 04 -> cell 14
+day 18  18:25  S-3224  cell 12 -> OUT
+day 18  19:54  S-1203  cell 14 -> cell 08
+day 19  00:30  S-1203  cell 08 -> cell 05
+day 19  05:35  S-2721  IN -> cell 10
+day 19  06:10  S-1203  cell 05 -> cell 09
+day 19  12:05  S-1203  cell 09 -> cell 14
+day 19  16:23  S-2721  cell 10 -> cell 02
+day 19  20:09  S-1203  cell 14 -> OUT
+day 20  07:23  S-2721  cell 02 -> cell 10
+day 20  14:40  S-2721  cell 10 -> cell 01
+day 20  20:17  S-2721  cell 01 -> cell 09
+day 21  07:56  S-2721  cell 09 -> OUT
+day 21  10:18  S-1373  IN -> cell 16
+day 21  23:08  S-1373  cell 16 -> cell 12
+day 22  04:59  S-1373  cell 12 -> cell 09
+day 22  09:31  S-1599  IN -> cell 09
+day 22  11:39  S-1599  cell 09 -> cell 10
+day 22  16:53  S-1373  cell 09 -> cell 15
+day 22  17:09  S-1599  cell 10 -> cell 15
+day 23  03:12  S-1373  cell 15 -> cell 16
+day 23  04:37  S-1599  cell 15 -> cell 05
+day 23  06:04  S-1599  cell 05 -> cell 04
+day 23  06:05  S-1373  cell 16 -> cell 13
+day 23  09:01  S-2291  IN -> cell 03
+day 23  14:00  S-1373  cell 13 -> cell 05
+day 23  15:25  S-1599  cell 04 -> cell 01
+day 23  16:18  S-2291  cell 03 -> cell 07
+day 23  20:50  S-1599  cell 01 -> cell 06
+day 23  21:30  S-1373  cell 05 -> OUT
+day 24  00:00  S-2291  cell 07 -> cell 14
+day 24  04:13  S-1599  cell 06 -> OUT
+day 24  11:13  S-2291  cell 14 -> cell 02
+day 24  14:08  S-2291  cell 02 -> cell 11
+day 25  00:24  S-2291  cell 11 -> cell 09
+day 25  05:39  S-2291  cell 09 -> cell 14
+day 27  09:08  S-1296  IN -> cell 06
+day 27  13:51  S-3118  IN -> cell 10
+day 27  16:17  S-1296  cell 06 -> cell 10
+day 27  21:03  S-3118  cell 10 -> cell 02
+day 28  05:06  S-2129  IN -> cell 10
+day 28  06:21  S-1296  cell 10 -> cell 09
+day 28  07:49  S-3118  cell 02 -> cell 10
+day 28  15:13  S-1296  cell 09 -> cell 06
+day 28  18:42  S-2129  cell 10 -> cell 09
+day 28  21:35  S-1296  cell 06 -> cell 04
+day 28  22:17  S-3118  cell 10 -> cell 14
+day 28  23:33  S-1296  cell 04 -> cell 02
+day 29  06:20  S-2249  IN -> cell 12
+day 29  07:51  S-2129  cell 09 -> cell 16
+day 29  08:26  S-1296  cell 02 -> OUT
+day 29  12:01  S-3118  cell 14 -> OUT
+day 29  14:48  S-2497  IN -> cell 10
+day 29  19:24  S-2497  cell 10 -> cell 15
+day 29  20:31  S-2129  cell 16 -> cell 11
+day 29  21:49  S-2249  cell 12 -> cell 10
+day 30  00:58  S-2497  cell 15 -> cell 13
+day 30  06:34  S-2497  cell 13 -> cell 02
+day 30  08:05  S-2129  cell 11 -> OUT
+day 30  08:40  S-2897  IN -> cell 09
+day 30  10:04  S-2249  cell 10 -> cell 04
+day 30  13:37  S-2497  cell 02 -> OUT
+day 30  14:16  S-1823  IN -> cell 12
+day 30  19:02  S-2897  cell 09 -> cell 10
+day 30  20:54  S-2249  cell 04 -> cell 11
+day 31  01:13  S-1823  cell 12 -> cell 03
+day 31  01:26  S-2249  cell 11 -> cell 04
+day 31  03:28  S-2249  cell 04 -> OUT
+day 31  06:07  S-3350  IN -> cell 07
+day 31  09:57  S-2897  cell 10 -> cell 07
+day 31  13:36  S-2897  cell 07 -> cell 01
+day 31  14:19  S-3337  IN -> cell 08
+day 31  15:09  S-1823  cell 03 -> cell 07
+day 31  15:40  S-3337  cell 08 -> cell 10
+day 31  21:46  S-3350  cell 07 -> cell 11
+day 31  22:53  S-2897  cell 01 -> cell 15
+day 32  01:35  S-3337  cell 10 -> cell 11
+day 32  01:47  S-2897  cell 15 -> cell 10
+day 32  04:48  S-3350  cell 11 -> cell 16
+day 32  05:39  S-1823  cell 07 -> cell 13
+day 32  07:43  S-3350  cell 16 -> cell 06
+day 32  09:08  S-3337  cell 11 -> cell 12
+day 32  13:11  S-2897  cell 10 -> cell 15
+day 32  16:45  S-3337  cell 12 -> cell 11
+day 32  19:19  S-2897  cell 15 -> OUT
+day 32  20:27  S-3337  cell 11 -> WITHDRAWN
+day 32  21:01  S-1823  cell 13 -> cell 16
+day 32  21:25  S-3350  cell 06 -> cell 15
+day 33  07:44  S-1823  cell 16 -> OUT
+day 33  08:22  S-3350  cell 15 -> cell 09
+day 33  23:28  S-3350  cell 09 -> OUT

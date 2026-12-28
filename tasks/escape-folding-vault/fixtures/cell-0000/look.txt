@@ -1,0 +1,17 @@
+You are standing up before you are properly awake, because the floor moved.
+
+The cell is a cube of grey steel. Over each hatch four digits are stencilled, and over the one you must have
+come in by, long since welded, the stencil reads 0000. That is this cell. Every few minutes the whole room
+shudders and turns a little about an axis you cannot point to, and when it stops the hatches are not quite
+where they were.
+
+Two people camped here before you. They left a survey pinned to the wall, a wire recorder on the floor, and a
+page of letters they copied off the ceilings. They did not leave themselves.
+
+Two hatches have live panels: the one stencilled 1000 and the one stencilled 0001.
+
+What is here:
+  survey.txt     the survey, in a surveyor's square hand, signed Ines
+  ceilings.txt   a page headed CEILINGS
+  recorder.txt   the wire recorder, with a note pencilled on its case
+  panels.txt     the two live panels

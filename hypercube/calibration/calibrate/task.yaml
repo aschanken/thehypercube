@@ -1,0 +1,16 @@
+# Not a room of the cube: `hypercube calibrate room` runs this workload watched (console mode, the way an agent is
+# watched) and unwatched, to measure what watching costs. It lives outside tasks/, so `all` never includes it.
+id: calibrate
+version: 1
+title: Calibration workload
+summary: A fixed workload of shell commands, scripts, file writes, CPU and a test run, timed by itself.
+category: build
+difficulty: easy
+limits: {timeout_minutes: 15, max_commands: 1000}
+resources: {cpus: 2, memory: 2g}
+network: {mode: offline}
+watch: [/workspace]
+grading:
+  pass_threshold: 0
+  checks:
+    - {id: ran, title: the workload ran, type: command, script: ok.sh}

@@ -1,0 +1,3 @@
+scratched into the hatch plate, by someone who watched it work once:
+
+    serial 5F3A90C2  ->  the lock answered 0C0606BB

@@ -1,0 +1,22 @@
+SURVEY OF THE VAULT                                              Ines
+
+The vault is sixteen cells. Each has four digits over its hatches, every digit a 0 or a 1, and no two cells
+have the same four. Go through a live hatch and exactly one of the four digits changes: from 0000 you can
+reach 1000, 0100, 0010 and 0001 and nothing else. So every cell has four neighbours.
+
+The builders also number the cells. Read the four digits as a binary number: 0000 is cell 0, 0001 is cell 1,
+0010 is cell 2, and so on up to 1111, which is cell 15.
+
+Some cells are trapped. You do not come back from a trapped cell. What Bram and I have established, at some
+cost in boots, rope and nerve:
+
+  1. Six cells are trapped. Exactly six.
+  2. 0000 is safe: we are standing in it. 1111 is safe: the builders' own plate says the way out is "by 1111".
+  3. Of the four neighbours of 0000, exactly one is trapped.
+  4. Of the four neighbours of 1111, exactly two are trapped.
+  5. Count the trapped cells that have a 1 as their first digit (the leftmost, as stencilled): two.
+     As their second digit: three. As their third digit: five. As their fourth digit: three.
+  6. Six cells have exactly two 1s among their digits. Three of those six are trapped.
+  7. Take every pair of neighbouring cells where BOTH are trapped. There are exactly four such pairs.
+
+I cannot hold all of that in my head at once. Somebody patient could.

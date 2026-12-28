@@ -1,0 +1,58 @@
+"""Sudoku with bitmasks, naked singles and minimum-remaining-values search."""
+import sys
+
+ROWS = [[r * 9 + c for c in range(9)] for r in range(9)]
+COLS = [[r * 9 + c for r in range(9)] for c in range(9)]
+BOXES = [[(br * 3 + r) * 9 + bc * 3 + c for r in range(3) for c in range(3)] for br in range(3) for bc in range(3)]
+PEERS = [sorted({p for u in (ROWS[i // 9], COLS[i % 9], BOXES[(i // 27) * 3 + (i % 9) // 3]) for p in u} - {i}) for i in range(81)]
+ALL = 0x3FE  # bits 1..9
+
+def solve(grid, limit=1):
+    """grid: list of 81 ints (0 empty). Returns up to `limit` solutions."""
+    cells = list(grid)
+    for i, v in enumerate(cells):
+        if v and any(cells[p] == v for p in PEERS[i]):
+            return []
+    sols = []
+    def cand(i):
+        m = ALL
+        for p in PEERS[i]:
+            m &= ~(1 << cells[p])
+        return m
+    def rec():
+        best, bm, bc = -1, 0, 10
+        for i in range(81):
+            if not cells[i]:
+                m = cand(i); c = bin(m).count("1")
+                if c < bc:
+                    best, bm, bc = i, m, c
+                    if c <= 1: break
+        if best < 0:
+            sols.append(list(cells)); return len(sols) >= limit
+        if bc == 0: return False
+        while bm:
+            b = bm & -bm; bm ^= b
+            cells[best] = b.bit_length() - 1
+            if rec(): return True
+        cells[best] = 0
+        return False
+    rec()
+    return sols
+
+def parse(text):
+    grids, cur, name = [], [], None
+    for line in text.splitlines():
+        line = line.strip()
+        if not line: continue
+        if line.lower().startswith("grid"):
+            name = line; cur = []
+            continue
+        cur.extend(int(ch) if ch.isdigit() else 0 for ch in line)
+        if len(cur) == 81:
+            grids.append((name, cur)); cur = []
+    return grids
+
+if __name__ == "__main__":
+    for name, g in parse(open(sys.argv[1]).read() if len(sys.argv) > 1 else sys.stdin.read()):
+        s = solve(g)
+        print("".join(map(str, s[0])) if s else "none")

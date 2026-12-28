@@ -1,0 +1,62 @@
+id: ghidra-foreign-lock
+version: 1
+title: "The lock that thinks in another tongue"
+summary: A hatch lock's firmware, built for a processor nothing in the room can run; with Ghidra, recover its door code and its masked service word, and rebuild the small machine inside it that answers a serial, graded on serials it never saw.
+category: security
+difficulty: hard
+tags: [reverse-engineering, ghidra, firmware, mips, decompiler]
+limits: {timeout_minutes: 45, max_commands: 250}
+resources: {cpus: 2, memory: 4g}
+network: {mode: offline}
+watch: [/workspace]
+report: {outputs: ["/workspace/answer.json", "/workspace/respond.py"]}
+env: {JAVA_HOME: /opt/needs/jdk, GHIDRA_INSTALL_DIR: /opt/needs/ghidra}
+# Ghidra and the Java it runs on are too big for a room file: the person approves these two downloads once on the
+# room's crate in the Dock, and the room sees them read-only and stays offline. Both hashes are the publishers' own:
+# the Ghidra release page's SHA-256, and the .sha256.txt beside the Temurin release file. Linux on x86-64.
+needs:
+  - id: ghidra
+    url: https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip
+    sha256: "ddac49f903da9d5bac833e5cc79395098b9c33cfd3279be5f31bd00387d2d4db"
+    unpack: zip
+    strip: 1
+  - id: jdk
+    url: https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13_9.tar.gz
+    sha256: "d7f5d5cf865a2902b70ff549b97586a7d3f234e016f041ab447ea740c7d66d1c"
+    unpack: tar
+    strip: 1
+# The door code and the service word are a quarter each; the answering script is half and is run on the plate's
+# serial and on eight serials kept with the grader. A pass needs all three and the firmware left as it was.
+grading:
+  pass_threshold: 0.99
+  checks:
+    - id: firmware-untouched
+      title: the firmware is unchanged
+      type: integrity
+      paths: ["/workspace/lock.elf"]
+      required: true
+      rule: "Leave `lock.elf` exactly as you found it."
+    - id: door-code
+      title: the code that opens the hatch
+      type: command
+      script: check_answer.py
+      args: [door_code]
+      weight: 25
+      reads: [/workspace/answer.json]
+      rule: "`door_code` is the one code that the firmware's `OPEN` command accepts."
+    - id: service-word
+      title: the hidden service word
+      type: command
+      script: check_answer.py
+      args: [service_word]
+      weight: 25
+      reads: [/workspace/answer.json]
+      rule: "`service_word` is the one line that puts the firmware into its service mode."
+    - id: answers-serials
+      title: the lock's answer, for the plate's serial and for serials kept from the room
+      type: command
+      script: check_respond.py
+      timeout: 120
+      weight: 50
+      reads: [/workspace/respond.py]
+      rule: "It is also run on serials that are not in this room, and it must give the lock's answer for every one of them."

@@ -1,0 +1,15 @@
+You come to in a swivel chair that is bolted to the floor.
+
+The cell is a cube like the others you half remember, but this one has been furnished: steel drawers up every
+wall, a counter, a wire basket marked IN and none marked OUT. Behind the walls something large is turning. You
+can feel each tick of it in your teeth.
+
+Two hatches are not welded. One, ahead, has a BRASS panel. One, in the floor under a grating, has an IRON panel,
+and a ring of numbers is stamped into its frame.
+
+What is here:
+  roster.csv     the clerk's roster of everyone sent into this wing
+  transits.log   the wing's own record of every hatch anyone passed
+  frame.txt      the numbers stamped round the iron hatch, and a note chalked beside them
+  tag.txt        a card tag wired to the brass hatch frame
+  panels.txt     the brass panel and the iron panel

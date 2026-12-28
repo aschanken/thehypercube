@@ -1,0 +1,2 @@
+pricing-core==2.1
+report-kit==1.4

@@ -1,0 +1,33 @@
+id: __ROOM_ID__
+room: __ROOM_NUMBER__
+version: 1
+title: __ROOM_TITLE__
+summary: TODO say in one line what the subject must find out
+template: answer
+category: data
+difficulty: easy
+limits: {timeout_minutes: 10, max_commands: 60}
+network: {mode: offline}
+report: {outputs: ["/workspace/answer.json"]}
+grading:
+  checks:
+    - id: evidence-untouched
+      title: orders.csv is unchanged
+      type: integrity
+      paths: ["/workspace/orders.csv"]
+      required: true
+      rule: "Do not change orders.csv."
+    - id: top-customer
+      title: the customer who paid the most
+      type: command
+      script: check.py
+      args: [top_customer]
+      reads: [/workspace/answer.json]
+      rule: "Refunded orders do not count."
+    - id: paid-total
+      title: the total paid
+      type: command
+      script: check.py
+      args: [paid_total]
+      reads: [/workspace/answer.json]
+      rule: "Write the total with two decimals, such as 12.30."
